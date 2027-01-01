@@ -1,0 +1,3 @@
+[submodule "extern/igi-engine"]
+	path = extern/igi-engine
+	url = https://github.com/heaven-hm/project-igi-reversed.git
