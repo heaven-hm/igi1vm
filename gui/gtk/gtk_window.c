@@ -731,6 +731,11 @@ gboolean igi_gtk_window_open_path(IgiGtkWindow *window, const char *path)
             gtk_notebook_set_current_page(GTK_NOTEBOOK(window->notebook), index);
         return TRUE;
     }
+    char refusal[IGI_GTK_MESSAGE_CHARS] = "";
+    if (igi_gtk_document_refuse_binary(path, refusal, sizeof(refusal))) {
+        log_message(window, refusal);
+        return FALSE;
+    }
     IgiGtkTab *tab = active_tab(window);
     if (tab == NULL || tab->document.source_path[0] != '\0' ||
         gtk_text_buffer_get_char_count(GTK_TEXT_BUFFER(tab->buffer)) > 0)

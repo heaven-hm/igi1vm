@@ -173,6 +173,80 @@ int main(int argc, char **argv)
           "opening a missing file fails with a message");
     igi_gtk_document_release(&missing);
 
+    const char *resource_path = "/tmp/igi1vm_gtk_editor_LEVEL1.RES";
+    const char *control_path = "/tmp/igi1vm_gtk_editor_control.bin";
+    remove(resource_path);
+    remove(control_path);
+    {
+        const unsigned char resource_header[] = {
+            'I', 'L', 'F', 'F', ' ', 0xaa, 0x65, 0x00, 0x04, 0x00, 0x00, 0x00,
+        };
+        FILE *stream = fopen(resource_path, "wb");
+        if (stream == NULL) {
+            fprintf(stderr, "cannot write %s\n", resource_path);
+            exit(2);
+        }
+        fwrite(resource_header, 1, sizeof(resource_header), stream);
+        fclose(stream);
+    }
+    CHECK(igi_gtk_file_is_binary(resource_path),
+          "an ILFF resource header marks a file as binary");
+    IgiGtkDocument resource;
+    igi_gtk_document_init(&resource);
+    message[0] = '\0';
+    CHECK(igi_gtk_document_open(&resource, resource_path, message,
+                                sizeof(message)) == 0 &&
+              resource.text == NULL && resource.text_length == 0 &&
+              resource.source_path[0] == '\0',
+          "a binary resource is refused and stays out of the script document");
+    CHECK(strstr(message, "binary resource") != NULL &&
+              strstr(message, "LEVEL1.RES") != NULL,
+          "the refusal message names the file as a binary resource");
+    igi_gtk_document_release(&resource);
+
+    {
+        const char nul_sample[] = "Task_New(1, 2);\0GOStart(0);\n";
+        FILE *stream = fopen(control_path, "wb");
+        if (stream == NULL) {
+            fprintf(stderr, "cannot write %s\n", control_path);
+            exit(2);
+        }
+        fwrite(nul_sample, 1, sizeof(nul_sample) - 1, stream);
+        fclose(stream);
+    }
+    CHECK(igi_gtk_file_is_binary(control_path),
+          "a NUL byte marks a file as binary without any container magic");
+    {
+        unsigned char control_sample[64];
+        for (size_t index = 0; index < sizeof(control_sample); index++)
+            control_sample[index] = 0x01;
+        FILE *stream = fopen(control_path, "wb");
+        if (stream == NULL) {
+            fprintf(stderr, "cannot write %s\n", control_path);
+            exit(2);
+        }
+        fwrite(control_sample, 1, sizeof(control_sample), stream);
+        fclose(stream);
+    }
+    CHECK(igi_gtk_file_is_binary(control_path),
+          "a sample that is mostly control bytes is treated as binary");
+
+    IgiGtkDocument prior;
+    igi_gtk_document_init(&prior);
+    CHECK(igi_gtk_document_open(&prior, qsc_path, message, sizeof(message)) == 1,
+          "a text document opens before the binary refusal");
+    CHECK(igi_gtk_document_open(&prior, resource_path, message,
+                                sizeof(message)) == 0 &&
+              prior.text != NULL && strcmp(prior.text, sample_source) == 0 &&
+              ends_with(prior.source_path, "igi1vm_gtk_editor_sample.qsc"),
+          "a refused binary keeps the open document's text and path");
+    igi_gtk_document_release(&prior);
+
+    CHECK(igi_gtk_document_refuse_binary(qvm_path, message, sizeof(message)) == 0,
+          "a LOOP QVM image is not refused by the binary guard");
+    remove(resource_path);
+    remove(control_path);
+
     IgiGtkDocument unnamed;
     igi_gtk_document_init(&unnamed);
     igi_gtk_document_update_text(&unnamed, "GOStart(0);\n", 12);
