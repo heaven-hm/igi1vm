@@ -67,27 +67,27 @@ static const GuiPalette gui_dark_palette = {
 };
 
 static const GuiPalette gui_light_palette = {
-    { 241, 245, 249 },  /* backdrop */
-    { 248, 250, 252 },  /* window */
-    { 203, 213, 225 },  /* panel_border */
-    { 255, 255, 255 },  /* input */
-    { 241, 245, 249 },  /* input_hover */
-    { 226, 232, 240 },  /* row_hover */
-    { 186, 230, 253 },  /* row_selected */
-    { 148, 163, 184 },  /* scroll_thumb */
-    { 2, 132, 199 },    /* accent */
-    { 3, 105, 161 },    /* accent_strong */
-    { 15, 23, 42 },     /* text */
-    { 2, 6, 23 },       /* text_bright */
-    { 71, 85, 105 },    /* text_muted */
-    { 100, 116, 139 },  /* text_dim */
-    { 22, 163, 74 },    /* success */
-    { 180, 83, 9 },     /* warning */
-    { 185, 28, 28 },    /* error */
-    { 2, 132, 199 },    /* button */
-    { 3, 105, 161 },    /* button_hover */
-    { 7, 89, 133 },     /* button_active */
-    { 255, 255, 255 },  /* button_text */
+    { 241, 244, 239 },  /* backdrop    #f1f4ef */
+    { 255, 255, 255 },  /* window      #ffffff */
+    { 208, 217, 202 },  /* panel_border #d0d9ca */
+    { 255, 255, 255 },  /* input       #ffffff */
+    { 237, 242, 232 },  /* input_hover #edf2e8 */
+    { 237, 242, 232 },  /* row_hover   #edf2e8 */
+    { 222, 232, 214 },  /* row_selected */
+    { 208, 217, 202 },  /* scroll_thumb #d0d9ca */
+    { 66, 109, 34 },    /* accent      #426d22 */
+    { 52, 88, 26 },     /* accent_strong */
+    { 32, 41, 29 },     /* text        #20291d */
+    { 16, 22, 14 },     /* text_bright */
+    { 82, 99, 76 },     /* text_muted  #52634c */
+    { 100, 116, 94 },   /* text_dim    #64745e */
+    { 66, 109, 34 },    /* success     #426d22 */
+    { 138, 92, 12 },    /* warning */
+    { 165, 45, 28 },    /* error       #a52d1c */
+    { 255, 255, 255 },  /* button      #ffffff */
+    { 237, 242, 232 },  /* button_hover */
+    { 222, 232, 214 },  /* button_active */
+    { 32, 41, 29 },     /* button_text */
 };
 
 static GuiPalette gui_active_palette = {
