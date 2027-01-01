@@ -51,14 +51,14 @@ runtime through libunicorn.
 | **Runtime profiles** | `igi1vm.ini` holds one section per environment/subsystem (`weapon`, `player`, `ui`, `mission`, `sound`, ...); `--section <name>` selects it. |
 | **Hybrid runtime** | `--mode hybrid` loads `IGI.EXE` into the guest image, runs the game's script registrations, and dispatches script-native CALLs to the retail x86 implementations in libunicorn. |
 | **Stub-native sandbox** | `--mode stub` resolves every script identifier to a recording stub and logs each call with evaluated arguments; VM-level verification only. |
-| **GTK4 editor** | A GTK4 + GtkSourceView desktop editor window: syntax-highlighted QSC and QVM assembly buffers, open/save, QSC compile and QVM decompile, find/replace, an OUTPUT log and an image inspector, with a dark/light theme persisted in `igi1vm.ini`. |
+| **GTK4 virtual machine** | **Project IGI - VM**, a GTK4 + GtkSourceView window that loads and runs the original recovered source through the game's own code: script view with syntax highlighting, compile QSC, decompile, find/replace, OUTPUT log, VM inspector and opcodes, the VM menu with live session controls, the live Game Runtime screen, and settings persisted in `igi1vm.ini`. |
 
 <a id="install-and-build"></a>
 
 ## 🔧 Install and Build
 
 Requirements: the **C-Plus 0.5.0** compiler, libunicorn for the hybrid runtime
-(`brew install unicorn`), and, for the GTK4 editor window, GTK4 and
+(`brew install unicorn`), and, for the **Project IGI - VM** GTK4 window, GTK4 and
 GtkSourceView5 (`brew install gtk4 gtksourceview`). The one `igi1vm` binary
 also carries the Game Runtime: the engine submodule (`extern/igi-engine` →
 `heaven-hm/project-igi-reversed`) needs SDL2 (`brew install sdl2`) and the
@@ -286,14 +286,47 @@ handler table.
 
 ## 🖥️ GUI
 
-`igi1vm` ships a **GTK4 + GtkSourceView** editor window (`gui/gtk/`) on top
-of the same public C API as the CLI. The application and the GTK 4 +
-GtkSourceView GUI are written in the C-Plus language (C+) with the C-Plus
-0.5.0 compiler; the IGI VM is built from the original recovered source by
-HeavenHM. `gui/gtk/gtk_document.c` handles open,
-save and compile through `igi1vm_compile_qsc`, `igi1vm_compile`,
+**Project IGI - VM** is the GTK4 + GtkSourceView application (`gui/gtk/`) for
+the IGI virtual machine: it loads and runs the original recovered source
+through the game's own code. The application and the GTK 4 + GtkSourceView
+GUI are written in the C-Plus language (C+) with the C-Plus 0.5.0 compiler;
+the IGI VM is built from the original recovered source by HeavenHM. The
+script view is where a script is loaded, compiled and run; `gui/gtk/gtk_document.c`
+handles open, save and compile through `igi1vm_compile_qsc`, `igi1vm_compile`,
 `igi1vm_decompile_qsc` and `igi1vm_read_image_info`, so no VM logic lives in
 the window and the document behaviour is testable without a display.
+
+The header bar holds **Open**, **Save**, **Compile**, **Run** and the **VM**
+menu (Start, Pause, Resume, Stop, Step, Reset, Run to End, Settings);
+everything else — Decompile, Save As, Find, Inspect, Save Compiled QVM, Clear
+Output, List Sections, VM Screen, Version, themes, About — lives in the menu
+strip with its keyboard shortcut.
+
+* **VM session and live screen** — **Start** compiles the active script and
+  starts the VM; the Game Runtime draws the game's own screen for the running
+  session (the **Screen** tab shows its live frames and VM status, refreshed as
+  the session runs, with **Open larger**). The runtime reads the compiled image
+  through a **script shadow directory** (`--shadow`, #522): the edited QVM is
+  staged at the same relative path under the game folder, so the runtime runs
+  the edited script instead of the game install's stale copy. A `kind = hud`
+  section in `igi1vm.ini` draws the game's HUD from the weapon definitions the
+  runtime loads.
+* **Errors stay visible** — a script compile error (bad syntax, bad opcode,
+  broken config) stops the start with `runtime: ...` in the red OUTPUT line and
+  `VM: ERROR` in the status strip; a Game Runtime failure routes its log and
+  return code into OUTPUT with the same `runtime:` label and keeps the window
+  up. It never crashes, hangs or leaves a blank screen.
+* **CLI equivalent** — the same chain without the window:
+
+```sh
+./build/igi1vm --qsc weapons/AK47/WEAPON.QVM -o ak47.qsc
+# edit ak47.qsc (for example clip size 30 -> 45)
+./build/igi1vm compile ak47.qsc -o shadow/WEAPONS/AK47/WEAPON.QVM
+./build/igi1vm --viewer hud --ini igi1vm.ini --game-dir ~/Downloads/IGI \
+    --shadow shadow --frames 3 --capture hud.png --logs
+# -> viewer-hud: ... weapon 5 'AK47' clip 45 ammo 45 ... ; hud.png shows 45/120
+```
+
 
 ```sh
 ./build/igi1vm-gui                                    # open the window
@@ -312,8 +345,11 @@ argument opens in its own tab.
 
 The headless tests cover the document layer (content sniffing, open, edit,
 save, QSC compile, QVM decompile, scratch-only image output, missing files,
-theme persistence and the status-bar text), the panel models (opcode table,
-output log, explorer scan, inspector formatting) and the CLI-parity commands:
+theme persistence and the status-bar text), the runtime shadow bridge (HUD
+section lookup, game folder resolution, shadow copy and .qsc-to-.qvm mapping),
+a broken-script GUI run that leaves the window up with the error visible, the
+panel models (opcode table, output log, explorer scan, inspector formatting)
+and the CLI-parity commands:
 
 ```sh
 ./build/igi1vm_gtk_editor_tests
@@ -326,13 +362,14 @@ The C-Plus GUI model modules (`gui/model.cp`, `gui/editor.cp`,
 `./build/igi1vm_gui_tests`; the SDL3/Nuklear shell they were written for is no
 longer the shipped front end.
 
-The GTK4 editor window with the panels mounted, captured with `--shot`:
+**Project IGI - VM** with the panels mounted and the live Game Runtime screen,
+captured with `--shot`:
 
 | Dark theme, QVM image open (decompiled QSC + inspector) | Light theme |
 | --- | --- |
-| ![GTK4 editor](assets/screenshots/gui-gtk4-editor.png) | ![GTK4 editor light](assets/screenshots/gui-gtk4-editor-light.png) |
+| ![Project IGI - VM](assets/screenshots/gui-gtk4-editor.png) | ![Project IGI - VM light](assets/screenshots/gui-gtk4-editor-light.png) |
 
-![Unified GTK4 shell](assets/screenshots/gui-gtk4.png)
+![Project IGI - VM live runtime screen](assets/screenshots/gui-gtk4.png)
 
 <a id="specification"></a>
 
