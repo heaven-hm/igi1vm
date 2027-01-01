@@ -1,0 +1,203 @@
+/*
+ * igi1vm GUI theme: dark and light palettes plus the Nuklear style built
+ * from the active one.
+ *
+ * Every screen colours its widgets with GUI_COLOR(field), so switching the
+ * theme recolours the whole window.  The active choice is persisted under
+ * [gui] theme in igi1vm.ini (see gui_model_set_theme).
+ */
+#ifndef IGI1VM_GUI_THEME_HP
+#define IGI1VM_GUI_THEME_HP
+
+#include "model.hp"
+#include "stdlib/gui.hp"
+
+typedef struct GuiRgb {
+    unsigned char r;
+    unsigned char g;
+    unsigned char b;
+} GuiRgb;
+
+typedef struct GuiPalette {
+    GuiRgb backdrop;
+    GuiRgb window;
+    GuiRgb panel_border;
+    GuiRgb input;
+    GuiRgb input_hover;
+    GuiRgb row_hover;
+    GuiRgb row_selected;
+    GuiRgb scroll_thumb;
+    GuiRgb accent;
+    GuiRgb accent_strong;
+    GuiRgb text;
+    GuiRgb text_bright;
+    GuiRgb text_muted;
+    GuiRgb text_dim;
+    GuiRgb success;
+    GuiRgb warning;
+    GuiRgb error;
+    GuiRgb button;
+    GuiRgb button_hover;
+    GuiRgb button_active;
+    GuiRgb button_text;
+} GuiPalette;
+
+static const GuiPalette gui_dark_palette = {
+    { 16, 21, 18 },     /* backdrop    #101512 */
+    { 23, 30, 25 },     /* window      #171e19 */
+    { 48, 59, 51 },     /* panel_border #303b33 */
+    { 30, 30, 30 },     /* input       #1e1e1e */
+    { 32, 41, 35 },     /* input_hover #202923 */
+    { 32, 41, 35 },     /* row_hover   #202923 */
+    { 40, 54, 44 },     /* row_selected */
+    { 48, 59, 51 },     /* scroll_thumb #303b33 */
+    { 179, 232, 120 },  /* accent      #b3e878 */
+    { 154, 208, 100 },  /* accent_strong */
+    { 231, 238, 233 },  /* text        #e7eee9 */
+    { 244, 248, 245 },  /* text_bright */
+    { 156, 173, 159 },  /* text_muted  #9cad9f */
+    { 117, 134, 121 },  /* text_dim    #758679 */
+    { 179, 232, 120 },  /* success     #b3e878 */
+    { 233, 193, 90 },   /* warning */
+    { 255, 177, 163 },  /* error       #ffb1a3 */
+    { 23, 30, 25 },     /* button      #171e19 */
+    { 32, 41, 35 },     /* button_hover */
+    { 40, 54, 44 },     /* button_active */
+    { 231, 238, 233 },  /* button_text */
+};
+
+static const GuiPalette gui_light_palette = {
+    { 241, 245, 249 },  /* backdrop */
+    { 248, 250, 252 },  /* window */
+    { 203, 213, 225 },  /* panel_border */
+    { 255, 255, 255 },  /* input */
+    { 241, 245, 249 },  /* input_hover */
+    { 226, 232, 240 },  /* row_hover */
+    { 186, 230, 253 },  /* row_selected */
+    { 148, 163, 184 },  /* scroll_thumb */
+    { 2, 132, 199 },    /* accent */
+    { 3, 105, 161 },    /* accent_strong */
+    { 15, 23, 42 },     /* text */
+    { 2, 6, 23 },       /* text_bright */
+    { 71, 85, 105 },    /* text_muted */
+    { 100, 116, 139 },  /* text_dim */
+    { 22, 163, 74 },    /* success */
+    { 180, 83, 9 },     /* warning */
+    { 185, 28, 28 },    /* error */
+    { 2, 132, 199 },    /* button */
+    { 3, 105, 161 },    /* button_hover */
+    { 7, 89, 133 },     /* button_active */
+    { 255, 255, 255 },  /* button_text */
+};
+
+static GuiPalette gui_active_palette = {
+    { 8, 15, 28 }, { 13, 18, 32 }, { 38, 51, 74 }, { 20, 28, 44 },
+    { 26, 36, 56 }, { 26, 38, 60 }, { 30, 58, 95 }, { 51, 65, 85 },
+    { 125, 211, 252 }, { 56, 189, 248 }, { 226, 232, 240 },
+    { 248, 250, 252 }, { 148, 163, 184 }, { 100, 116, 139 },
+    { 74, 222, 128 }, { 251, 191, 36 }, { 248, 113, 113 },
+    { 29, 78, 216 }, { 37, 99, 235 }, { 30, 64, 175 },
+    { 241, 245, 249 },
+};
+
+static int gui_theme_mode = GUI_THEME_DARK;
+
+#define GUI_COLOR(field) \
+    nk_rgb(gui_active_palette.field.r, gui_active_palette.field.g, \
+           gui_active_palette.field.b)
+
+static void gui_theme_select(int theme)
+{
+    gui_theme_mode = theme == GUI_THEME_LIGHT ? GUI_THEME_LIGHT : GUI_THEME_DARK;
+    gui_active_palette = gui_theme_mode == GUI_THEME_LIGHT ? gui_light_palette
+                                                           : gui_dark_palette;
+}
+
+static int gui_theme_active(void)
+{
+    return gui_theme_mode;
+}
+
+/* Install the active palette on a Nuklear context.  Safe to call every frame
+ * so a theme switch takes effect immediately. */
+static void gui_apply_theme(struct nk_context *ctx)
+{
+    if (ctx == NULL)
+        return;
+    struct nk_style *style = &ctx->style;
+
+    style->text.color = GUI_COLOR(text);
+
+    style->window.background = GUI_COLOR(window);
+    style->window.fixed_background = nk_style_item_color(GUI_COLOR(window));
+    style->window.border_color = GUI_COLOR(panel_border);
+    style->window.border = 0.0f;
+    style->window.group_border_color = GUI_COLOR(panel_border);
+    style->window.group_border = 1.0f;
+    style->window.rounding = 4.0f;
+    style->window.scrollbar_size = nk_vec2(10.0f, 10.0f);
+    style->window.padding = nk_vec2(10.0f, 8.0f);
+    style->window.group_padding = nk_vec2(8.0f, 8.0f);
+    style->window.spacing = nk_vec2(6.0f, 6.0f);
+
+    style->button.normal = nk_style_item_color(GUI_COLOR(button));
+    style->button.hover = nk_style_item_color(GUI_COLOR(button_hover));
+    style->button.active = nk_style_item_color(GUI_COLOR(button_active));
+    style->button.text_normal = GUI_COLOR(button_text);
+    style->button.text_hover = GUI_COLOR(button_text);
+    style->button.text_active = GUI_COLOR(button_text);
+    style->button.border_color = GUI_COLOR(panel_border);
+    style->button.border = 1.0f;
+    style->button.rounding = 5.0f;
+    style->button.padding = nk_vec2(10.0f, 5.0f);
+
+    style->selectable.normal = nk_style_item_color(nk_rgba(0, 0, 0, 0));
+    style->selectable.hover = nk_style_item_color(GUI_COLOR(row_hover));
+    style->selectable.pressed = nk_style_item_color(GUI_COLOR(row_selected));
+    style->selectable.normal_active = nk_style_item_color(GUI_COLOR(row_selected));
+    style->selectable.hover_active = nk_style_item_color(GUI_COLOR(row_selected));
+    style->selectable.pressed_active = nk_style_item_color(GUI_COLOR(row_selected));
+    style->selectable.text_normal = GUI_COLOR(accent_strong);
+    style->selectable.text_hover = GUI_COLOR(text_bright);
+    style->selectable.text_pressed = GUI_COLOR(text_bright);
+    style->selectable.text_normal_active = GUI_COLOR(text_bright);
+    style->selectable.text_hover_active = GUI_COLOR(text_bright);
+    style->selectable.text_pressed_active = GUI_COLOR(text_bright);
+    style->selectable.text_background = GUI_COLOR(window);
+    style->selectable.text_alignment = NK_TEXT_LEFT;
+    style->selectable.padding = nk_vec2(2.0f, 2.0f);
+
+    style->edit.normal = nk_style_item_color(GUI_COLOR(input));
+    style->edit.hover = nk_style_item_color(GUI_COLOR(input));
+    style->edit.active = nk_style_item_color(GUI_COLOR(input));
+    style->edit.border_color = GUI_COLOR(input);
+    style->edit.border = 0.0f;
+    style->edit.rounding = 0.0f;
+    style->edit.text_normal = GUI_COLOR(text);
+    style->edit.text_hover = GUI_COLOR(text_bright);
+    style->edit.text_active = GUI_COLOR(text_bright);
+    style->edit.selected_text_normal = GUI_COLOR(window);
+    style->edit.selected_text_hover = GUI_COLOR(window);
+    style->edit.selected_normal = GUI_COLOR(accent);
+    style->edit.selected_hover = GUI_COLOR(accent);
+    style->edit.cursor_normal = GUI_COLOR(accent);
+    style->edit.cursor_hover = GUI_COLOR(accent);
+    style->edit.cursor_text_normal = GUI_COLOR(window);
+    style->edit.cursor_text_hover = GUI_COLOR(window);
+    style->edit.padding = nk_vec2(4.0f, 2.0f);
+
+    style->scrollv.normal = nk_style_item_color(GUI_COLOR(window));
+    style->scrollv.hover = nk_style_item_color(GUI_COLOR(window));
+    style->scrollv.active = nk_style_item_color(GUI_COLOR(window));
+    style->scrollv.cursor_normal = nk_style_item_color(GUI_COLOR(scroll_thumb));
+    style->scrollv.cursor_hover = nk_style_item_color(GUI_COLOR(accent_strong));
+    style->scrollv.cursor_active = nk_style_item_color(GUI_COLOR(accent));
+    style->scrollv.border_color = GUI_COLOR(panel_border);
+    style->scrollv.cursor_border_color = GUI_COLOR(panel_border);
+    style->scrollv.border = 0.0f;
+    style->scrollv.border_cursor = 0.0f;
+    style->scrollv.rounding = 4.0f;
+    style->scrollv.rounding_cursor = 4.0f;
+}
+
+#endif

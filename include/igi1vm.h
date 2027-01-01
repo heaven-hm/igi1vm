@@ -111,6 +111,49 @@ igi1vm_status igi1vm_run_snapshot(const char *input_qvm_path,
                                     char *error_message,
                                     size_t error_message_size);
 
+/* A live VM session: one loaded .qvm whose state (pc, sp, tsp, error and the
+ * operand stack) persists between single steps, so an inspector can show the
+ * machine after every instruction.  igi1vm_run_snapshot runs a program to its
+ * end and cannot pause; a session can.
+ *
+ * A session lives in the guest heap, which every other igi1vm_* command
+ * resets, so a session is valid only until the next command runs (or until
+ * igi1vm_vm_close).  Calls on a session that another command invalidated
+ * return IGI1VM_ERROR_ARGUMENT instead of reading stale memory. */
+typedef struct igi1vm_vm igi1vm_vm;
+
+/* Load a .qvm into a fresh session positioned at pc 0 with an empty stack,
+ * exactly where Qvm_Run's prologue leaves the machine.  `*session` is set on
+ * success and must be released with igi1vm_vm_close. */
+igi1vm_status igi1vm_vm_open(const char *input_qvm_path, igi1vm_vm **session,
+                             char *error_message, size_t error_message_size);
+
+/* Execute one instruction and capture the state after it.  A machine that
+ * already stopped at BRK returns IGI1VM_ERROR_ARGUMENT, and one stopped by a
+ * VM error returns IGI1VM_ERROR_RUN; either way `snapshot` holds the current
+ * state. */
+igi1vm_status igi1vm_vm_step(igi1vm_vm *session, igi1vm_vm_snapshot *snapshot,
+                             char *error_message, size_t error_message_size);
+
+/* Execute until BRK, a VM error, or `max_steps` instructions (0 = no limit).
+ * Reaching the limit is IGI1VM_OK with `snapshot->stop` still 0, so the
+ * caller can keep stepping. */
+igi1vm_status igi1vm_vm_run(igi1vm_vm *session, igi1vm_vm_snapshot *snapshot,
+                            int32_t max_steps,
+                            char *error_message, size_t error_message_size);
+
+/* Read the current state without executing anything. */
+igi1vm_status igi1vm_vm_read_snapshot(igi1vm_vm *session,
+                                      igi1vm_vm_snapshot *snapshot,
+                                      char *error_message,
+                                      size_t error_message_size);
+
+/* Instructions this session has executed so far. */
+int32_t igi1vm_vm_instruction_count(const igi1vm_vm *session);
+
+/* Release a session.  Safe to call with NULL. */
+void igi1vm_vm_close(igi1vm_vm *session);
+
 #ifdef __cplusplus
 }
 #endif

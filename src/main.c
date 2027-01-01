@@ -28,6 +28,11 @@ static void print_usage(FILE *stream)
         "  -i, --inspect           inspect a .qvm header and tables\n"
         "  -L, --listing           include byte offsets in disassembly output\n"
         "  --state                 after -r, print VM snapshot JSON\n"
+        "  --ini <file>            runtime configuration (default: igi1vm.ini)\n"
+        "  --section <name>        run the section's script with its VM mode\n"
+        "  --profile <name>        alias for --section\n"
+        "  --mode stub|hybrid      override the VM native mode\n"
+        "  --list-sections         list the sections in the configuration\n"
         "  -v, --version           print version and recovered-native provenance\n"
         "  -h, --help              print this message\n"
         "\n"
@@ -83,6 +88,10 @@ int main(int argc, char **argv)
     int state_requested = 0;
     const char *output_path = NULL;
     const char *input_path = NULL;
+    const char *ini_path = NULL;
+    const char *section_name = NULL;
+    const char *mode_override = NULL;
+    int list_sections = 0;
 
     if (strcmp(command, "compile") == 0) {
         mode = MODE_ASSEMBLE;
@@ -120,6 +129,27 @@ int main(int argc, char **argv)
             listing = 1;
         } else if (strcmp(argument, "--state") == 0) {
             state_requested = 1;
+        } else if (strcmp(argument, "--ini") == 0) {
+            if (index + 1 >= argc) {
+                fprintf(stderr, "igi1vm: --ini requires a file name\n");
+                return 2;
+            }
+            ini_path = argv[++index];
+        } else if (strcmp(argument, "--section") == 0 ||
+                   strcmp(argument, "--profile") == 0) {
+            if (index + 1 >= argc) {
+                fprintf(stderr, "igi1vm: --section requires a name\n");
+                return 2;
+            }
+            section_name = argv[++index];
+        } else if (strcmp(argument, "--mode") == 0) {
+            if (index + 1 >= argc) {
+                fprintf(stderr, "igi1vm: --mode requires stub or hybrid\n");
+                return 2;
+            }
+            mode_override = argv[++index];
+        } else if (strcmp(argument, "--list-sections") == 0) {
+            list_sections = 1;
         } else if (strcmp(argument, "-h") == 0 || strcmp(argument, "--help") == 0) {
             printf("%s\n\n", igi1vm_banner());
             print_usage(stdout);
@@ -139,6 +169,67 @@ int main(int argc, char **argv)
     }
     (void)mode_set;
 
+    if (ini_path == NULL)
+        ini_path = getenv("IGI1VM_INI");
+    if (ini_path == NULL) {
+        FILE *probe = fopen("igi1vm.ini", "r");
+        if (probe != NULL) {
+            fclose(probe);
+            ini_path = "igi1vm.ini";
+        }
+    }
+    if (ini_path != NULL && !list_sections) {
+        if (!igi1vm_ini_load(ini_path)) {
+            fprintf(stderr, "igi1vm: cannot read INI file '%s'\n", ini_path);
+            return 2;
+        }
+    }
+    if (list_sections) {
+        if (ini_path == NULL || !igi1vm_ini_load(ini_path)) {
+            fprintf(stderr, "igi1vm: no configuration file to list\n");
+            return 2;
+        }
+        for (int index = 0; index < igi1vm_ini_section_count(); index++) {
+            const char *name = igi1vm_ini_section_name(index);
+            const char *description = igi1vm_ini_get(name, "description");
+            if (description != NULL && description[0] != '\0')
+                printf("%s - %s\n", name, description);
+            else
+                printf("%s\n", name);
+        }
+        return 0;
+    }
+
+    const char *game_path = getenv("IGI_GAME_PATH");
+    const char *configured_game_path = igi1vm_ini_get("runtime", "game_path");
+    if (game_path == NULL && configured_game_path != NULL &&
+        strstr(configured_game_path, "${") == NULL)
+        game_path = configured_game_path;
+
+    char expanded_script[1024];
+    const char *resolved_mode = mode_override;
+    if (section_name != NULL) {
+        if (!igi1vm_ini_has_section(section_name)) {
+            fprintf(stderr, "igi1vm: INI section [%s] not found in %s\n",
+                    section_name, ini_path != NULL ? ini_path : "(none)");
+            return 2;
+        }
+        if (resolved_mode == NULL)
+            resolved_mode = igi1vm_ini_get(section_name, "mode");
+        if (input_path == NULL) {
+            const char *script = igi1vm_ini_get(section_name, "script");
+            if (script != NULL && script[0] != '\0') {
+                igi1vm_ini_expand(script, game_path, expanded_script,
+                                  sizeof expanded_script);
+                input_path = expanded_script;
+            }
+        }
+    } else if (resolved_mode == NULL) {
+        resolved_mode = igi1vm_ini_get("runtime", "mode");
+    }
+    if (resolved_mode != NULL)
+        igi1vm_script_runtime_configure(resolved_mode);
+
     if (input_path == NULL) {
         fprintf(stderr, "igi1vm: no input file given\n\n");
         print_usage(stderr);
@@ -156,6 +247,14 @@ int main(int argc, char **argv)
         if (status == IGI1VM_OK)
             printf("disassemble %s -> %s\n", input_path, output_path ? output_path : "(.qas)");
     } else if (mode == MODE_RUN) {
+        if (section_name != NULL)
+            fprintf(stderr, "igi1vm: profile=%s mode=%s script=%s\n",
+                    section_name, igi1vm_script_runtime_mode(), input_path);
+        else
+            fprintf(stderr, "igi1vm: mode=%s script=%s\n",
+                    igi1vm_script_runtime_mode(), input_path);
+        if (igi1vm_script_runtime_is_stub())
+            fprintf(stderr, "igi1vm: sandbox test stubs: every script native call is answered by a stub (not a game native) and logged below\n");
         if (state_requested) {
             igi1vm_vm_snapshot snapshot;
             status = igi1vm_run_snapshot(input_path, &snapshot, error, sizeof error);
@@ -177,6 +276,9 @@ int main(int argc, char **argv)
         } else {
             status = igi1vm_run(input_path, error, sizeof error);
         }
+        fprintf(stderr, "igi1vm: stub-calls=%d mode=%s\n",
+                igi1vm_script_native_call_count(),
+                igi1vm_script_runtime_mode());
     } else {
         status = igi1vm_inspect(input_path, error, sizeof error);
     }

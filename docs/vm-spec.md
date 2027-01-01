@@ -150,6 +150,11 @@ convention `... a b -> ... c` with the top of the stack on the right; `i` is a
 32-bit int, `r` is an IEEE-754 float, `s` is a string, `id` is an identifier,
 `a` is an address value.
 
+The GUI's [Opcode Reference pane](../README.md#gui) renders this table as a
+filterable list.  `tools/gen_opcode_table.py` generates
+`gui/opcode_table.hp` from the table below, so the application reference
+cannot drift from this specification; edit the specification and regenerate.
+
 | IGI | Mnemonic | Byte encoding | Operand | Stack effect | Engine handler (address) | Quake III equivalent | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `0x00` | `BRK` | 1 | — | — (sets `stop`, ends VM) | `Qvm_OpBrk` 0x004BEC80 | `BREAK` (same role) | Ends `Qvm_Execute` loop. |
@@ -376,18 +381,19 @@ Rules:
 ## 🧪 Evidence
 
 The following notes describe the standalone implementation and the probes
-used to verify it.
+used to verify it. Standalone assembly, disassembly, inspection and stub-mode
+execution need no game executable, device or Win32 runtime; hybrid execution
+requires the retail `IGI.EXE` and libunicorn:
 
-`igi1vm` is a standalone re-hosting of the recovered engine routines in
-`recovered/` (no game executable, device or Win32 runtime is needed at run
-time):
+`igi1vm` is a re-hosting of the recovered engine routines in `recovered/`:
 
 * 4 GiB-aligned 1 GiB guest image (`shim/guest_memory.c`) so 32-bit guest
   pointers round-trip through the original pointer arithmetic
 * a guest stack for recovered frame locals (`shim/guest_stack.c`)
 * `Qvm_Init` / `QvmAsm_Init` / `Script_InitSymbols` initialisers
 * `Qvm_Execute` and `Qvm_CallHandler` route through the recovered native
-  dispatch table (`generated/dispatch.c`)
+  dispatch table (`build/gen/dispatch.c`, generated at build time by
+  `tools/generate_dispatch.py`)
 * `Qvm_Load` reads `.qvm` images through the host file layer
 * assembler and disassembler use the same recovered handler tables
 
@@ -398,9 +404,11 @@ time):
   (`cmp` clean; header `of_ctable=1247 sz_ctable=1268`).
 * `igi1vm -o tiny.qvm` on `PUSH0 / POP / BRK`, then `igi1vm -r tiny.qvm`
   exits 0 through `Qvm_Run` (0x004BD080) and `Qvm_Execute` (0x004BCFD0).
-* `config.qvm` execution reaches `Qvm_Run` error 7 (unknown identifier) as
-  expected outside the game, because the game's script natives are not
-  registered in the standalone VM.
+* In hybrid mode the PE image is loaded into the guest image and `Script_Init`
+  plus the game's script registration modules build the real script symbol
+  table. Script-native calls execute the original x86 callbacks in Unicorn;
+  the standalone/stub paths still report `Qvm_Run` error 7 for identifiers that
+  have no registered handler.
 
 ### Provenance
 
