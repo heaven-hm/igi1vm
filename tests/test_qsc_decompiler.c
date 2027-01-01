@@ -1,10 +1,10 @@
 /*
  * QVM -> QSC decompiler tests.
  *
- * Golden output is the text the web QSC/QVM editor (qvm_native decompile)
- * produces for the same images; the round-trip cases compile QSC with the
- * recovered QscGen_Compile (the game's own lexer, parser and assembly writer)
- * and the recovered QvmAsm_Assemble.
+ * Golden output is the QSC text the decompiler lifts out of the compiled
+ * image; the round-trip cases compile QSC with the recovered QscGen_Compile
+ * (the game's own lexer, parser and assembly writer) and the recovered
+ * QvmAsm_Assemble.
  */
 #define _DARWIN_C_SOURCE
 #include <stdint.h>
@@ -175,7 +175,7 @@ int main(void)
         return 2;
     }
 
-    /* Golden output: the same image decompiled by the web editor. */
+    /* Golden output: the text the decompiler lifts from the compiled image. */
     const char *golden_source =
         "a = 1 + 2 * 3;\n"
         "b = (a << 2) | 4;\n"
@@ -215,7 +215,7 @@ int main(void)
           "golden image decompiles");
     char *golden_text = read_text("/tmp/igi1vm_golden.rt.qsc");
     CHECK(golden_text != NULL && strcmp(golden_text, golden_expected) == 0,
-          "golden QSC matches the web editor output");
+          "golden QSC matches the expected lift");
     free(golden_text);
     remove("/tmp/igi1vm_golden.qsc");
     remove("/tmp/igi1vm_golden.qvm");

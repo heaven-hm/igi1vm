@@ -14,6 +14,7 @@
 #include "igi1vm.h"
 #include "gtk_document.h"
 #include "runtime_view.h"
+#include "script_types.h"
 
 static int failures;
 static int checks;
@@ -437,6 +438,26 @@ int main(int argc, char **argv)
     remove(bad_qas_qvm);
     remove(bad_qsc_path);
     remove(bad_qsc_qvm);
+
+    CHECK(igi_script_type_for_path("/games/IGI/WEAPONS/AK47/WEAPON.QVM") == 0 &&
+              strcmp(igi_script_type_at(0)->kind, "hud") == 0,
+          "a weapon script is auto-detected as Weapon (HUD view)");
+    CHECK(igi_script_type_for_path("/games/IGI/COMMON/SOUNDS/SOUNDS.QVM") == 1 &&
+              strcmp(igi_script_type_at(1)->kind, "sound") == 0,
+          "a sounds script is auto-detected as Sound");
+    CHECK(igi_script_type_for_path("/games/IGI/config.qvm") == 7,
+          "config.qvm is auto-detected as Config");
+    CHECK(igi_script_type_for_path("/games/IGI/MISSIONS/location0/LEVEL12/MISSION.QVM") == 6,
+          "a level mission script is auto-detected as Map/Level");
+    CHECK(igi_script_type_for_path("/games/IGI/humanplayer/humanplayer.qvm") == 4,
+          "a human script is auto-detected as Human");
+    CHECK(igi_script_type_for_path("/games/IGI/COMMON/AI/SETTINGS.QVM") == 2,
+          "an AI script is auto-detected as AI");
+    CHECK(igi_script_type_for_path("/tmp/unknown.qvm") == igi_script_type_count() - 1,
+          "an unknown script falls back to Script/misc");
+    CHECK(igi_script_kind_count() >= 6 &&
+              igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
+          "the Settings kind list carries the section kinds");
 
     const char *rt_ini_path = "/tmp/igi1vm_gtk_runtime.ini";
     const char *rt_game_dir = "/tmp/igi1vm_gtk_game";

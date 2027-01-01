@@ -28,6 +28,7 @@
 #include "panel_opcodes.h"
 #include "panel_output.h"
 #include "screen_panel.h"
+#include "script_types.h"
 #include "runtime_view.h"
 #include "settings_dialog.h"
 
@@ -71,6 +72,11 @@ struct IgiGtkWindow {
     int last_outcome;
 
     GtkWidget *vm_state_label;
+    GtkWidget *script_type_dropdown;
+    GtkWidget *script_view_label;
+    int script_type_index;
+    int script_type_updating;
+    char script_kind[32];
     GtkWidget *screen_panel;
     char screen_frame_path[IGI_GTK_PATH_CHARS];
     char screen_log_path[IGI_GTK_PATH_CHARS];
@@ -535,6 +541,74 @@ static void on_tab_close_clicked(GtkButton *button, gpointer user_data)
         close_tab(tab->window, tab);
 }
 
+static void script_type_set_selection(IgiGtkWindow *self, int index)
+{
+    if (self->script_type_dropdown == NULL)
+        return;
+    if (gtk_drop_down_get_selected(GTK_DROP_DOWN(self->script_type_dropdown)) == (guint)index)
+        return;
+    self->script_type_updating = 1;
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(self->script_type_dropdown), (guint)index);
+    self->script_type_updating = 0;
+}
+
+static void script_type_apply(IgiGtkWindow *self, int index, int write_ini)
+{
+    const IgiScriptType *type = igi_script_type_at(index);
+    if (type == NULL)
+        return;
+    int changed = self->script_type_index != index ||
+                  strcmp(self->script_kind, type->kind) != 0;
+    self->script_type_index = index;
+    snprintf(self->script_kind, sizeof(self->script_kind), "%s", type->kind);
+    script_type_set_selection(self, index);
+    if (self->script_view_label != NULL)
+        gtk_label_set_text(GTK_LABEL(self->script_view_label), type->presentation);
+    if (write_ini) {
+        char ini_path[IGI_GTK_PATH_CHARS];
+        igi_gtk_settings_path(ini_path, sizeof(ini_path));
+        igi_gtk_settings_write_value(ini_path, "viewer", "kind", type->kind);
+    }
+    if (self->runtime_active && changed) {
+        runtime_screen_stop(self);
+        runtime_screen_start(self);
+    }
+}
+
+static void script_type_follow_tab(IgiGtkWindow *self)
+{
+    IgiGtkTab *tab = active_tab(self);
+    if (tab == NULL)
+        return;
+    const char *path = tab->document.origin_path[0] != '\0'
+                           ? tab->document.origin_path
+                           : tab->document.source_path;
+    if (path[0] == '\0')
+        return;
+    int index = igi_script_type_for_path(path);
+    script_type_apply(self, index, 1);
+}
+
+static void on_script_type_changed(GObject *object, GParamSpec *spec, gpointer user_data)
+{
+    (void)object;
+    (void)spec;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->script_type_updating)
+        return;
+    int index = (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(object));
+    if (index < 0)
+        return;
+    script_type_apply(self, index, 1);
+    const IgiScriptType *type = igi_script_type_at(index);
+    if (type != NULL) {
+        char line[200];
+        snprintf(line, sizeof(line), "Script type: %s (runtime kind %s)",
+                 type->label, type->kind);
+        log_message(self, line);
+    }
+}
+
 static void on_switch_page(GtkNotebook *notebook, GtkWidget *page, guint page_number,
                            gpointer user_data)
 {
@@ -546,6 +620,7 @@ static void on_switch_page(GtkNotebook *notebook, GtkWidget *page, guint page_nu
     update_status(self);
     update_inspector(self);
     update_search_count(self);
+    script_type_follow_tab(self);
 }
 
 static IgiGtkTab *create_tab(IgiGtkWindow *self)
@@ -630,6 +705,7 @@ static gboolean open_path_in_tab(IgiGtkWindow *self, IgiGtkTab *tab, const char 
     update_status(self);
     update_inspector(self);
     log_message(self, message);
+    script_type_follow_tab(self);
     return TRUE;
 }
 
@@ -1216,13 +1292,10 @@ static int runtime_screen_start(IgiGtkWindow *self)
         return 0;
     }
 
-    if (!igi_runtime_find_section_kind(ini_path, "hud", self->runtime_section,
-                                       sizeof(self->runtime_section))) {
-        log_level(self, IGI_OUTPUT_WARN,
-                  "runtime: no kind = hud section in igi1vm.ini");
-        runtime_screen_status(self, "runtime: no HUD section in igi1vm.ini");
-        return 1;
-    }
+    snprintf(self->runtime_section, sizeof(self->runtime_section), "%s", "viewer");
+    if (self->script_kind[0] == '\0')
+        snprintf(self->script_kind, sizeof(self->script_kind), "%s", "script");
+    igi_gtk_settings_write_value(ini_path, "viewer", "kind", self->script_kind);
 
     char game_dir[IGI_GTK_PATH_CHARS];
     char message[IGI_GTK_MESSAGE_CHARS] = "";
@@ -1255,7 +1328,7 @@ static int runtime_screen_start(IgiGtkWindow *self)
     self->runtime_refresh = 1;
     self->runtime_error = 0;
     self->runtime_pid = 0;
-    runtime_screen_status(self, "VM: RUNNING   runtime: HUD screen");
+    runtime_screen_status(self, "VM: RUNNING   runtime: viewer screen");
     runtime_screen_spawn(self);
     return 1;
 }
@@ -1284,7 +1357,7 @@ static void runtime_screen_resume(IgiGtkWindow *self)
     if (!self->runtime_active || self->runtime_error)
         return;
     self->runtime_refresh = 1;
-    runtime_screen_status(self, "VM: RUNNING   runtime: HUD screen");
+    runtime_screen_status(self, "VM: RUNNING   runtime: viewer screen");
     runtime_screen_spawn(self);
 }
 
@@ -2015,6 +2088,33 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_window_set_child(self->window, root);
 
+    GtkWidget *type_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_margin_start(type_bar, 8);
+    gtk_widget_set_margin_end(type_bar, 8);
+    gtk_widget_set_margin_top(type_bar, 4);
+    gtk_widget_set_margin_bottom(type_bar, 4);
+    GtkWidget *type_caption = gtk_label_new("Script type");
+    gtk_box_append(GTK_BOX(type_bar), type_caption);
+    const char *type_labels[16];
+    int type_count = igi_script_type_count();
+    if (type_count > 16)
+        type_count = 16;
+    for (int index = 0; index < type_count; index++)
+        type_labels[index] = igi_script_type_at(index)->label;
+    GtkStringList *type_model = gtk_string_list_new(type_labels);
+    self->script_type_dropdown = gtk_drop_down_new(G_LIST_MODEL(type_model), NULL);
+    g_signal_connect(self->script_type_dropdown, "notify::selected",
+                     G_CALLBACK(on_script_type_changed), self);
+    gtk_box_append(GTK_BOX(type_bar), self->script_type_dropdown);
+    self->script_view_label = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(self->script_view_label), 0.0f);
+    gtk_widget_add_css_class(self->script_view_label, "igi-dim");
+    gtk_widget_set_hexpand(self->script_view_label, TRUE);
+    gtk_label_set_ellipsize(GTK_LABEL(self->script_view_label), PANGO_ELLIPSIZE_END);
+    gtk_box_append(GTK_BOX(type_bar), self->script_view_label);
+    gtk_box_append(GTK_BOX(root), type_bar);
+    self->script_type_index = -1;
+
     GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_widget_set_vexpand(paned, TRUE);
     gtk_box_append(GTK_BOX(root), paned);
@@ -2095,6 +2195,16 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     create_tab(self);
     update_status(self);
     update_inspector(self);
+    IgiGtkTab *first_tab = active_tab(self);
+    if (first_tab != NULL) {
+        const char *first_path = first_tab->document.origin_path[0] != '\0'
+                                     ? first_tab->document.origin_path
+                                     : first_tab->document.source_path;
+        int first_type = igi_script_type_for_path(first_path);
+        script_type_apply(self, first_type, first_path[0] != '\0');
+    } else {
+        script_type_apply(self, igi_script_type_count() - 1, 0);
+    }
     log_message(self, "Ready. Open a script (.qsc, .qas) or an image (.qvm), then press Start.");
 
     gtk_window_present(self->window);
