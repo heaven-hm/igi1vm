@@ -44,7 +44,7 @@ Windows without the game executable, Win32 runtime or device layer.
 | **Inspector** | Prints the `LOOP` header, identifier and string tables, and a decoded instruction count. |
 | **q3asm-style CLI** | Familiar `-o`, `-d`, `-r`, `-i` and `-L` flags, plus subcommands for scripts and automation. |
 | **C API** | A small stable interface in `include/igi1vm.h` shared by the CLI and GUI. |
-| **C-Plus GUI** | SDL3 + Nuklear desktop interface written in C-Plus: title bar chrome, File/VM/View/Help menus, disassembly, VM inspector, an opcode reference generated from the specification, and a dark/light theme switch persisted in `igi1vm.ini`. |
+| **C-Plus GUI** | SDL3 + Nuklear desktop editor written in C-Plus: editable QSC source editor, compile / decompile toolchain, VM run pane, inspector, an opcode reference generated from the specification, and a dark/light theme switch persisted in `igi1vm.ini`. |
 
 <a id="install-and-build"></a>
 
@@ -153,26 +153,35 @@ API as the CLI. The shell is SDL3 with the C-Plus stdlib UI layer
 `igi1vm_decompile`, `igi1vm_compile` and `igi1vm_run_snapshot`, so no VM logic
 lives in the GUI.
 
-The window carries the tool's own chrome: an `IGI 1 VM` title bar with the
-version, a File / VM / View / Help menu bar, a sidebar for paths and actions,
-and a tabbed panel for the five screens — **Disassembly**, **Run**,
-**Inspector**, **Opcode Reference** and **Settings**. Colours come from a single
-palette (`gui/theme.hp`), so the whole window stays consistent. The GUI code is
-written as C-Plus classes (`GuiApp`, `GuiModel`) with methods and `try`/`catch`
-error handling over the SDK's Nuklear UI layer.
+The window is laid out like the Project IGI QVM web editor: a top bar with
+the **IGI QVM EDITOR** brand, the `Engine ready` indicator and the dark / light
+theme switch; a toolbar with **Open file**, **Save**, the compile target
+(`IGI 1 · QVM 8.5`), **Validate** and **Compile QVM**; and a workspace split
+into the QSC editor on the left and the inspector column on the right. Colours
+come from a single palette (`gui/theme.hp`), so the whole window stays
+consistent. The GUI code is written as C-Plus classes (`GuiApp`, `GuiModel`,
+`GuiEditor`) with methods over the SDK's Nuklear UI layer.
 
-* **Disassembly / QSC source** is laid out like a code editor: the recovered
-  QAS text with 1-based line numbers, a separate opcode column and **Line
-  numbers** / **Opcode column** toggles beside it, a status bar
-  (`Ln 1, Col 1   UTF-8 - QSC - N lines`) and an **OUTPUT - toolchain
-  messages** panel underneath. When nothing is loaded it shows the empty-state
-  panel with the supported formats (`IGI 1 - QVM 8.5`, `IGI 2 - QVM 8.7`)
-  and the 01 Open / 02 Edit & validate / 03 Compile & download steps.
+* **QSC source editor** (`gui/editor.cp`) is a real editable buffer: one
+  text field per line, a 1-based line-number column, a separate opcode column
+  and **Line numbers** / **Opcodes** toggles. `Open file` loads a `.qsc`/`.qas`
+  source or a `.qvm` image (whose QSC text is decompiled into the buffer);
+  `Save` writes the buffer back; `Validate` assembles it to a scratch image;
+  `Compile QVM` assembles the edited text into a `.qvm` beside the source and
+  opens it. The **OUTPUT** panel under the editor shows the toolchain
+  messages and the status bar reads `Ln 1, Col 1   UTF-8 · QSC · N lines`.
+  With nothing open the editor shows `Open a QSC or QVM file to begin.`
+* **Inspector** column: the **WORKSPACE** panel with the QVM toolchain steps
+  (01 Open your file, 02 Edit & validate, 03 Compile & download), the
+  **BINARY INSPECTOR** with the detected game, QVM version, instructions,
+  identifiers, strings and file size of the open image plus **Decompile to
+  QSC** and **Download compiled QVM**, and the **SUPPORTED FORMATS** list
+  (`IGI 1 · QVM 8.5`, `IGI 2 · QVM 8.7`, `QSC source scripts`).
 * **Run** loads a live VM session, steps or runs it, and reports the outcome,
-  instruction count and machine state.
-* **Inspector** shows `pc`, `sp`, `tsp`, `error`, `stop`, the snapshot summary
-  and the operand stack cells with their QVM type tags.
-* **Opcode Reference** is the full 49-row instruction set from
+  instruction count and machine state. The **Inspector** tab continues with
+  the live `pc`, `sp`, `tsp`, `error`, `stop`, snapshot summary and operand
+  stack cells with their QVM type tags.
+* **Opcodes** is the full 49-row instruction set from
   [`docs/vm-spec.md`](docs/vm-spec.md#opcode-table): opcode, mnemonic, byte
   encoding, operand, stack effect, engine handler address and Quake III
   equivalent. The search box filters every column (including handler
@@ -184,21 +193,25 @@ error handling over the SDK's Nuklear UI layer.
   `igi1vm.ini` (or the file named by `IGI1VM_INI`); every other section of the
   file is preserved.
 
+File open and save dialogs are SDL3 native dialogs on macOS, Linux and
+Windows; scratch paths come from `TMPDIR` (POSIX) or `TEMP` (Windows).
+
 ```sh
 ./build/igi1vm-gui                                   # open the window
 ./build/igi1vm-gui --qvm config.qvm --run --screen run
-./build/igi1vm-gui --qas script.qas --screen disassembly
-./build/igi1vm-gui --screen opcodes --shot frame.png # render, save PNG, exit
+./build/igi1vm-gui --qsc script.qsc                  # open a source in the editor
+./build/igi1vm-gui --qvm config.qvm --shot frame.png # render, save PNG, exit
 ./build/igi1vm-gui --theme light --screen settings   # light theme, settings pane
 ```
 
-Options: `--qvm FILE`, `--qas FILE`, `--run`,
-`--screen disassembly|run|inspector|opcodes|settings`, `--theme dark|light`,
+Options: `--qvm FILE`, `--qsc FILE` (alias `--qas FILE`), `--run`,
+`--screen run|inspector|opcodes|settings`, `--theme dark|light`,
 `--shot FILE.png`, `--frames N`.
 
 The GUI model test drives the same code the window calls (assemble, open,
-disassemble, byte-identical round-trip, run, inspector state, opcode table
-and theme persistence in `igi1vm.ini`) without opening a window:
+disassemble, byte-identical round-trip, run, inspector state, opcode table,
+editor open/edit/compile/decompile and theme persistence in `igi1vm.ini`)
+without opening a window:
 
 ```sh
 ./build/igi1vm_gui_tests
@@ -207,17 +220,21 @@ and theme persistence in `igi1vm.ini`) without opening a window:
 The screenshots below are the running GUI's own frames, read back from the SDL
 renderer with `--shot`:
 
-| Disassembly view | Inspector after run |
+| Editor with a decompiled QSC source | Empty state |
 | --- | --- |
-| ![GUI disassembly](assets/screenshots/gui-disassembly.png) | ![GUI inspector](assets/screenshots/gui-inspector.png) |
+| ![GUI editor](assets/screenshots/gui-editor.png) | ![GUI empty state](assets/screenshots/gui-empty.png) |
 
-| Run pane after execution | Opcode reference |
+| Light theme | Run pane after execution |
 | --- | --- |
-| ![GUI run](assets/screenshots/gui-run.png) | ![GUI opcode reference](assets/screenshots/gui-opcodes.png) |
+| ![GUI editor light](assets/screenshots/gui-editor-light.png) | ![GUI run](assets/screenshots/gui-run.png) |
 
-| Empty state | Settings and light theme |
+| Inspector after a run | Opcode reference |
 | --- | --- |
-| ![GUI empty state](assets/screenshots/gui-empty.png) | ![GUI settings and light theme](assets/screenshots/gui-settings-light.png) |
+| ![GUI inspector](assets/screenshots/gui-inspector.png) | ![GUI opcode reference](assets/screenshots/gui-opcodes.png) |
+
+| Settings and light theme |
+| --- |
+| ![GUI settings and light theme](assets/screenshots/gui-settings-light.png) |
 
 <a id="specification"></a>
 

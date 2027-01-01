@@ -130,7 +130,7 @@ if true; then
     "$CPLUS" $CORE_FLAGS -c "$CPLUS_THIRD_PARTY/stb/stb_impl.c" \
         -I"$CPLUS_THIRD_PARTY/stb" -o "$OBJ/third_party/stb_impl.o" -- -w
 
-    for source in "$ROOT/gui/model.cp" "$ROOT/gui/app.cp"; do
+    for source in "$ROOT/gui/model.cp" "$ROOT/gui/editor.cp" "$ROOT/gui/app.cp"; do
         name=$(basename "$source" .cp)
         "$CPLUS" $GUI_FLAGS -c "$source" $GUI_INCLUDES $SDL_CFLAGS \
             -o "$OBJ/gui/$name.o"
@@ -146,7 +146,7 @@ if true; then
         RUNTIME_INPUTS="$RUNTIME_INPUTS $object"
     done
     "$CPLUS" $GUI_FLAGS -o "$BUILD/igi1vm-gui" \
-        "$OBJ/gui/app.o" "$OBJ/gui/model.o" \
+        "$OBJ/gui/app.o" "$OBJ/gui/model.o" "$OBJ/gui/editor.o" \
         "$OBJ/third_party/nuklear_impl.o" "$OBJ/third_party/stb_impl.o" \
         $RUNTIME_INPUTS -- $SDL_LIBS -framework CoreFoundation -lm
 
@@ -169,7 +169,7 @@ if true; then
     "$CPLUS" $GUI_FLAGS -c "$ROOT/gui/gui_tests.cp" $GUI_INCLUDES \
         -o "$OBJ/tests/gui_tests.o"
     "$CPLUS" $GUI_FLAGS -o "$BUILD/igi1vm_gui_tests" \
-        "$OBJ/tests/gui_tests.o" "$OBJ/gui/model.o" $RUNTIME_INPUTS -- \
+        "$OBJ/tests/gui_tests.o" "$OBJ/gui/model.o" "$OBJ/gui/editor.o" $RUNTIME_INPUTS -- \
         -framework CoreFoundation -lm
 
     echo "== built: $BUILD/igi1vm $BUILD/igi1vm-gui $BUILD/igi1vm_tests"

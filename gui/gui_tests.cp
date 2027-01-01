@@ -11,6 +11,7 @@
 #include "stdlib/error.hp"
 
 #include "model.hp"
+#include "editor.hp"
 
 static int failures = 0;
 
@@ -228,6 +229,48 @@ int main(void)
     remove(settings_path);
     remove(qas_path);
     remove(qvm_path);
+
+    static GuiEditor editor;
+    editor.init();
+    check("editor starts empty", editor.is_empty() == 1);
+    check("editor shows both columns", editor.line_numbers_visible() == 1 &&
+                                        editor.opcodes_visible() == 1);
+    editor.toggle_opcodes();
+    check("opcode column toggles off", editor.opcodes_visible() == 0);
+    editor.toggle_opcodes();
+
+    const char *editor_source = "/tmp/igi1vm-editor-test.qsc";
+    const char *editor_image = "/tmp/igi1vm-editor-test.qvm";
+    check("editor source written",
+          write_script(editor_source, "PUSH 1234\nPUSH1\nADD\nBRK\n"));
+    check("editor opens the source", editor.open_source(editor_source) == GUI_EDITOR_OK);
+    check("editor counts the lines", editor.line_total() == 5);
+    check("editor reports the first opcode",
+          strcmp(editor.line_text(0), "PUSH 1234") == 0);
+    char first_opcode[32];
+    editor.line_opcode(0, first_opcode, (int)sizeof(first_opcode));
+    check("opcode column reads PUSH", strcmp(first_opcode, "PUSH") == 0);
+
+    snprintf(editor.line(1), GUI_EDITOR_LINE_CHARS, "PUSH 99");
+    editor.mark_dirty();
+    check("editor marks the document modified", editor.is_dirty() == 1);
+    check("editor compiles the edited text", editor.compile_to(editor_image) == GUI_EDITOR_OK);
+    check("compiling keeps the buffer modified", editor.is_dirty() == 1);
+
+    static GuiModel image_model;
+    image_model.init();
+    check("compiled image opens", image_model.open_qvm(editor_image) == GUI_OK);
+    check("compiled image has 4 instructions",
+          image_model.image_info.instruction_count == 4);
+
+    check("editor decompiles the image", editor.open_image(editor_image) == GUI_EDITOR_OK);
+    check("decompiled text carries the edit",
+          strstr(editor.line_text(1), "99") != NULL);
+    check("decompile resets the modified flag", editor.is_dirty() == 0);
+    check("editor validates the buffer", editor.validate() == GUI_EDITOR_OK);
+
+    remove(editor_source);
+    remove(editor_image);
     printf("GUI model tests: %d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }
