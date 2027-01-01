@@ -63,6 +63,7 @@ class GuiApp {
     int cursor_line;
     int editing_line;
     int editor_focus;
+    int listing;
     int find_open;
     int find_line;
     int find_column;
@@ -216,7 +217,7 @@ int GuiApp::decompile_editor(void)
         editor->record("Open a .qvm image before decompiling to QSC.");
         return GUI_EDITOR_FAILED;
     }
-    return editor->open_image(qvm_path);
+    return editor->open_image_listing(qvm_path, this->listing);
 }
 
 int GuiApp::compile_editor_to(const char *qvm_path)
@@ -847,8 +848,17 @@ void GuiApp::draw_menu_bar(struct nk_context *ctx)
             gui_ask_for_file(this->window, GUI_FILE_SAVE_SOURCE);
         if (nk_menu_item_label(ctx, "Close tab          Ctrl+W", NK_TEXT_LEFT))
             this->close_tab();
-        if (nk_menu_item_label(ctx, "Compile to QVM...", NK_TEXT_LEFT))
+        if (nk_menu_item_label(ctx, "Assemble to QVM...", NK_TEXT_LEFT))
             this->compile_editor();
+        if (nk_menu_item_label(ctx, "Decompile to QSC", NK_TEXT_LEFT))
+            this->decompile_editor();
+        if (nk_menu_item_label(ctx, "Verify round-trip", NK_TEXT_LEFT)) {
+            this->log_event(GUI_LOG_INFO, "Verifying the disassembly round-trip");
+            if (this->model.verify_roundtrip() == GUI_OK)
+                this->log_event(GUI_LOG_INFO, "Round-trip verified: reassembled byte-identically");
+            else
+                this->log_event(GUI_LOG_ERROR, this->model.error);
+        }
         if (nk_menu_item_label(ctx, "Quit               Ctrl+Q", NK_TEXT_LEFT))
             this->quit = 1;
         nk_menu_end(ctx);

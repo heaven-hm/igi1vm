@@ -336,10 +336,15 @@ int GuiEditor::open_source(const char *file_path)
 
 int GuiEditor::open_image(const char *qvm_path)
 {
+    return this->open_image_listing(qvm_path, 0);
+}
+
+int GuiEditor::open_image_listing(const char *qvm_path, int include_offsets)
+{
     char scratch[GUI_EDITOR_PATH_CHARS];
     editor_temporary_path(scratch, sizeof(scratch), ".qas");
     char api_message[512] = { 0 };
-    igi1vm_status result = igi1vm_decompile(qvm_path, scratch, 0, api_message,
+    igi1vm_status result = igi1vm_decompile(qvm_path, scratch, include_offsets, api_message,
                                             sizeof(api_message));
     if (result != IGI1VM_OK) {
         remove(scratch);
