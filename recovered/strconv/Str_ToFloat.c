@@ -19,7 +19,8 @@ double Str_ToFloat(const char * text2)
 {
   text2 = (const char *)igi_ptr((uintptr_t)(text2));
   uint32_t text = (uint32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((text2)))));
-  crt_atof(((const char *)igi_ptr((uintptr_t)((text)))));
-  return (double)(0);
+  /* Retail 0x00517570 pushes the text, calls atof and returns its result
+     without touching st(0); the decompiler printed that as `return 0`. */
+  return crt_atof(((const char *)igi_ptr((uintptr_t)((text)))));
 
 }

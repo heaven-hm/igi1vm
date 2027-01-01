@@ -36,7 +36,7 @@ int Parse_While(Lexer * lexer, Block ** blockPtr)
   alloc[2] = 4;
   *out = alloc;
   intValue2 = Lexer_Next(((Lexer *)igi_ptr((uintptr_t)((lex)))), ((Token *)igi_ptr((uintptr_t)((lex + 8)))));
-  if ((intValue2 != 0) && (**(char **)(lex + 0x1c) == '(')) {
+  if ((intValue2 != 0) && ((*((char *)igi_ptr(*((uint32_t *)igi_ptr((uintptr_t)(lex + 0x1c)))))) == '(')) {
     intValue2 = Expr_Parse(lex,alloc + 3,0);
     if (intValue2 != 0) {
       intValue2 = Lexer_Next((Lexer *)(uintptr_t)(lex), (Token *)(uintptr_t)(lex + 8));

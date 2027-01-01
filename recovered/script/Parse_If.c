@@ -43,7 +43,7 @@ int Parse_If(Lexer * lexer, Block ** blockPtr)
   *out = alloc;
   intValue2 = Lexer_Next(((Lexer *)igi_ptr((uintptr_t)((lex)))), ((Token *)igi_ptr((uintptr_t)((intValue4)))));
   if (intValue2 != 0) {
-    if ((**(char **)(lex + 0x1c) != '(') ||
+    if (((*((char *)igi_ptr(*((uint32_t *)igi_ptr((uintptr_t)(lex + 0x1c)))))) != '(') ||
        (intValue2 = Expr_Parse(lex,alloc + 3,0), intValue2 == 0)) goto label_004bf7ef;
     intValue2 = Lexer_Next((Lexer *)(uintptr_t)(lex), (Token *)(uintptr_t)(intValue4));
     if (intValue2 != 0) {
@@ -75,7 +75,7 @@ label_004bf80b:
       }
       intValue2 = Lexer_Next((Lexer *)(uintptr_t)(lex), (Token *)(uintptr_t)(intValue4));
       while (intValue2 != 0) {
-        if (**(char **)(lex + 0x1c) != '(') goto label_004bf7ef;
+        if ((*((char *)igi_ptr(*((uint32_t *)igi_ptr((uintptr_t)(lex + 0x1c)))))) != '(') goto label_004bf7ef;
         alloc2 = (uint32_t *)Mem_Alloc(0x14,4);
         *alloc2 = 0;
         alloc2[1] = 0;
