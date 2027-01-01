@@ -302,6 +302,19 @@ everything else — Decompile, Save As, Find, Inspect, Save Compiled QVM, Clear
 Output, List Sections, VM Screen, Version, themes, About — lives in the menu
 strip with its keyboard shortcut.
 
+* **Script Type** — a dropdown next to the script view with the categories
+  Weapon, Sound, AI, Model, Human, HUD, Map/Level, Config, Game and
+  Script/misc. It is picked automatically from the file name (`weapons/...` →
+  Weapon, `sounds*.qvm` → Sound, `config.qvm` → Config, a mission/level script
+  → Map/Level, `human*` → Human, `model*` → Model, `hud`/menu → HUD, `ai*` →
+  AI, `game*` → Game) and can be changed by hand. The choice is written into
+  the `kind` of the app's active `[viewer]` section in `igi1vm.ini` and drives
+  the runtime presentation: `model` → 3D view with the free camera and no HUD,
+  `hud` → the weapon/health HUD view, `human` → the 3PP/1PP human model view,
+  `sound` → the sound view with no HUD, `script` → the script's asset, `map`
+  → the map/level 3D view and `game` → playable mode. **VM > Settings...**
+  lists the runtime kinds next to every section so a section's `kind` can be
+  switched there as well.
 * **VM session and live screen** — **Start** compiles the active script and
   starts the VM; the Game Runtime draws the game's own screen for the running
   session (the **Screen** tab shows its live frames and VM status, refreshed as
@@ -309,8 +322,8 @@ strip with its keyboard shortcut.
   through a **script shadow directory** (`--shadow`, #522): the edited QVM is
   staged at the same relative path under the game folder, so the runtime runs
   the edited script instead of the game install's stale copy. A `kind = hud`
-  section in `igi1vm.ini` draws the game's HUD from the weapon definitions the
-  runtime loads.
+  viewer section draws the game's HUD from the weapon definitions the runtime
+  loads; a `kind = model` section draws the named model with the free camera.
 * **Errors stay visible** — a script compile error (bad syntax, bad opcode,
   broken config) stops the start with `runtime: ...` in the red OUTPUT line and
   `VM: ERROR` in the status strip; a Game Runtime failure routes its log and
