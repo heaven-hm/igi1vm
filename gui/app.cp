@@ -11,7 +11,7 @@
  *   igi1vm-gui --qvm file.qvm        open an image on start
  *   igi1vm-gui --qas file.qas        set the assembler source path
  *   igi1vm-gui --run                 run the image once on start
- *   igi1vm-gui --screen NAME         disassembly | inspector | opcodes | settings
+ *   igi1vm-gui --screen NAME         disassembly | run | inspector | opcodes | settings
  *   igi1vm-gui --theme NAME          dark | light (overrides igi1vm.ini)
  *   igi1vm-gui --shot FILE.png       render, write the frame as PNG and exit
  *   igi1vm-gui --frames N            render N frames then exit
@@ -35,10 +35,11 @@ extern int stbi_write_png(const char *filename, int w, int h, int comp,
 #define GUI_SCREEN_DISASSEMBLY 0
 #define GUI_SCREEN_INSPECTOR 1
 #define GUI_SCREEN_OPCODES 2
-#define GUI_SCREEN_SETTINGS 3
+#define GUI_SCREEN_RUN 3
+#define GUI_SCREEN_SETTINGS 4
 #define GUI_ROWS_SHOWN 240
 
-typedef struct GuiApp {
+class GuiApp {
     GuiModel model;
     int screen;
     int frame_limit;
@@ -46,11 +47,30 @@ typedef struct GuiApp {
     char shot_path[GUI_PATH_CHARS];
     char opcode_filter[64];
     int opcode_selected;
-} GuiApp;
 
-static void draw_sidebar(struct nk_context *ctx, GuiApp *app)
+    int run(int argc, char **argv);
+    void draw_frame(struct nk_context *ctx, float width, float height);
+    void draw_title_bar(struct nk_context *ctx);
+    void draw_menu_bar(struct nk_context *ctx);
+    void draw_sidebar(struct nk_context *ctx);
+    void draw_screen_tab(struct nk_context *ctx, int screen_index,
+                         const char *label);
+    void draw_disassembly_row(struct nk_context *ctx, const GuiModel *model,
+                              int row_index);
+    void draw_disassembly(struct nk_context *ctx, float height);
+    void draw_vm_controls(struct nk_context *ctx);
+    void draw_run(struct nk_context *ctx);
+    void draw_inspector(struct nk_context *ctx);
+    void draw_opcode_row(struct nk_context *ctx, const GuiOpcodeRow *row,
+                         int row_index);
+    void draw_opcodes(struct nk_context *ctx, float height);
+    void draw_settings(struct nk_context *ctx);
+    void draw_main(struct nk_context *ctx, float width, float height);
+};
+
+void GuiApp::draw_sidebar(struct nk_context *ctx)
 {
-    GuiModel *model = &app->model;
+    GuiModel *model = &this->model;
     char line[GUI_TEXT_CHARS];
 
     nk_layout_row_dynamic(ctx, 20.0f, 1);
@@ -70,8 +90,8 @@ static void draw_sidebar(struct nk_context *ctx, GuiApp *app)
 
     nk_layout_row_dynamic(ctx, 28.0f, 1);
     if (nk_button_label(ctx, "Open QVM")) {
-        app->screen = GUI_SCREEN_DISASSEMBLY;
-        gui_model_open_qvm(model, model->qvm_path);
+        this->screen = GUI_SCREEN_DISASSEMBLY;
+        model->open_qvm(model->qvm_path);
     }
 
     nk_layout_row_dynamic(ctx, 20.0f, 1);
@@ -79,20 +99,20 @@ static void draw_sidebar(struct nk_context *ctx, GuiApp *app)
 
     nk_layout_row_dynamic(ctx, 26.0f, 1);
     if (nk_button_label(ctx, "Disassemble -> QAS")) {
-        app->screen = GUI_SCREEN_DISASSEMBLY;
-        gui_model_disassemble(model);
+        this->screen = GUI_SCREEN_DISASSEMBLY;
+        model->disassemble();
     }
     nk_layout_row_dynamic(ctx, 26.0f, 1);
     if (nk_button_label(ctx, "Assemble QAS -> QVM"))
-        gui_model_assemble(model);
+        model->assemble();
     nk_layout_row_dynamic(ctx, 26.0f, 1);
     if (nk_button_label(ctx, "Run VM")) {
-        app->screen = GUI_SCREEN_INSPECTOR;
-        gui_model_run(model);
+        this->screen = GUI_SCREEN_RUN;
+        model->run();
     }
     nk_layout_row_dynamic(ctx, 26.0f, 1);
     if (nk_button_label(ctx, "Verify round-trip"))
-        gui_model_verify_roundtrip(model);
+        model->verify_roundtrip();
 
     nk_layout_row_dynamic(ctx, 20.0f, 1);
     nk_label_colored(ctx, "STATUS", NK_TEXT_LEFT, GUI_COLOR(accent));
@@ -145,20 +165,20 @@ static void draw_sidebar(struct nk_context *ctx, GuiApp *app)
     }
 }
 
-static void draw_screen_tab(struct nk_context *ctx, GuiApp *app, int screen,
-                            const char *label)
+void GuiApp::draw_screen_tab(struct nk_context *ctx, int screen_index,
+                             const char *label)
 {
-    nk_bool selected = (app->screen == screen) ? 1 : 0;
+    nk_bool selected = (this->screen == screen_index) ? 1 : 0;
     if (nk_selectable_label(ctx, label, NK_TEXT_CENTERED | NK_TEXT_LEFT, &selected))
-        app->screen = screen;
+        this->screen = screen_index;
 }
 
-static void draw_disassembly_row(struct nk_context *ctx, const GuiModel *model,
-                                 int row_index)
+void GuiApp::draw_disassembly_row(struct nk_context *ctx,
+                                  const GuiModel *model, int row_index)
 {
     char number[16];
     char mnemonic[40];
-    const char *text = gui_model_row_text(model, row_index);
+    const char *text = model->row_text(row_index);
 
     snprintf(number, sizeof(number), "%04d", row_index);
     const char *space = strchr(text, ' ');
@@ -178,9 +198,9 @@ static void draw_disassembly_row(struct nk_context *ctx, const GuiModel *model,
     nk_layout_row_end(ctx);
 }
 
-static void draw_disassembly(struct nk_context *ctx, GuiApp *app, float height)
+void GuiApp::draw_disassembly(struct nk_context *ctx, float height)
 {
-    GuiModel *model = &app->model;
+    GuiModel *model = &this->model;
     char header[GUI_TEXT_CHARS];
 
     nk_layout_row_dynamic(ctx, 22.0f, 1);
@@ -201,7 +221,7 @@ static void draw_disassembly(struct nk_context *ctx, GuiApp *app, float height)
     if (nk_group_begin(ctx, "disassembly_rows", NK_WINDOW_BORDER)) {
         int shown = model->row_count < GUI_ROWS_SHOWN ? model->row_count : GUI_ROWS_SHOWN;
         for (int row = 0; row < shown; row++)
-            draw_disassembly_row(ctx, model, row);
+            this->draw_disassembly_row(ctx, model, row);
         if (shown == 0) {
             nk_layout_row_dynamic(ctx, 18.0f, 1);
             nk_label_colored(ctx, "Load a .qvm image and its recovered QVM text appears here.",
@@ -211,21 +231,127 @@ static void draw_disassembly(struct nk_context *ctx, GuiApp *app, float height)
     }
 }
 
-static void draw_inspector(struct nk_context *ctx, GuiApp *app)
+void GuiApp::draw_vm_controls(struct nk_context *ctx)
 {
-    GuiModel *model = &app->model;
+    GuiModel *model = &this->model;
+    nk_layout_row_begin(ctx, NK_STATIC, 28.0f, 4);
+    nk_layout_row_push(ctx, 110.0f);
+    if (nk_button_label(ctx, "Load image"))
+        model->load_vm();
+    nk_layout_row_push(ctx, 110.0f);
+    if (nk_button_label(ctx, "Step"))
+        model->step();
+    nk_layout_row_push(ctx, 110.0f);
+    if (nk_button_label(ctx, "Run"))
+        model->run();
+    nk_layout_row_push(ctx, 110.0f);
+    if (nk_button_label(ctx, "Reset"))
+        model->reset_vm();
+    nk_layout_row_end(ctx);
+}
+
+void GuiApp::draw_run(struct nk_context *ctx)
+{
+    GuiModel *model = &this->model;
+    const igi1vm_vm_snapshot *snapshot = &model->snapshot;
+    char value[GUI_TEXT_CHARS];
+
+    nk_layout_row_dynamic(ctx, 22.0f, 1);
+    nk_label_colored(ctx, "RUN", NK_TEXT_LEFT, GUI_COLOR(accent));
+    nk_layout_row_dynamic(ctx, 16.0f, 1);
+    nk_label_colored(ctx, "load a .qvm, step or run it, and read the outcome",
+                     NK_TEXT_LEFT, GUI_COLOR(text_muted));
+
+    this->draw_vm_controls(ctx);
+
+    nk_layout_row_dynamic(ctx, 20.0f, 1);
+    nk_label_colored(ctx, "IMAGE", NK_TEXT_LEFT, GUI_COLOR(accent));
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    if (model->qvm_path[0] == '\0')
+        nk_label_colored(ctx, "No image path set.  Enter one in the sidebar.", NK_TEXT_LEFT,
+                         GUI_COLOR(text_dim));
+    else
+        nk_label(ctx, model->qvm_path, NK_TEXT_LEFT);
+    if (model->has_image) {
+        nk_layout_row_dynamic(ctx, 18.0f, 1);
+        snprintf(value, sizeof(value), "version %u.%u   %u bytes   %u instructions   code %u / %u",
+                 (unsigned)model->image_info.version_major,
+                 (unsigned)model->image_info.version_minor,
+                 (unsigned)model->image_info.file_size,
+                 (unsigned)model->image_info.instruction_count,
+                 (unsigned)model->image_info.code_offset,
+                 (unsigned)model->image_info.code_size);
+        nk_label_colored(ctx, value, NK_TEXT_LEFT, GUI_COLOR(text_muted));
+    }
+
+    nk_layout_row_dynamic(ctx, 20.0f, 1);
+    nk_label_colored(ctx, "OUTCOME", NK_TEXT_LEFT, GUI_COLOR(accent));
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    struct nk_color outcome_color = GUI_COLOR(text_muted);
+    if (model->outcome == GUI_OUTCOME_ERROR)
+        outcome_color = GUI_COLOR(error);
+    else if (model->outcome == GUI_OUTCOME_STOPPED || model->outcome == GUI_OUTCOME_LOADED ||
+             model->outcome == GUI_OUTCOME_STEPPED)
+        outcome_color = GUI_COLOR(success);
+    else if (model->outcome == GUI_OUTCOME_BUDGET)
+        outcome_color = GUI_COLOR(warning);
+    nk_label_colored(ctx, model->outcome_name(model->outcome), NK_TEXT_LEFT, outcome_color);
+
+    if (!model->has_snapshot) {
+        nk_layout_row_dynamic(ctx, 18.0f, 1);
+        nk_label_colored(ctx, "Load the image or press Run to execute it.", NK_TEXT_LEFT,
+                         GUI_COLOR(text_dim));
+    } else {
+        nk_layout_row_dynamic(ctx, 18.0f, 1);
+        snprintf(value, sizeof(value), "instructions executed: %d",
+                 (int)model->instructions_executed);
+        nk_label_colored(ctx, value, NK_TEXT_LEFT, GUI_COLOR(text_muted));
+
+        nk_layout_row_dynamic(ctx, 18.0f, 1);
+        snprintf(value, sizeof(value), "pc %d   sp %d   tsp %d   stack depth %d",
+                 (int)snapshot->pc, (int)snapshot->sp, (int)snapshot->tsp,
+                 (int)snapshot->stack_depth);
+        nk_label_colored(ctx, value, NK_TEXT_LEFT, GUI_COLOR(text_bright));
+
+        nk_layout_row_dynamic(ctx, 18.0f, 1);
+        if (snapshot->error == 0) {
+            nk_label_colored(ctx, "error state: none", NK_TEXT_LEFT, GUI_COLOR(success));
+        } else {
+            snprintf(value, sizeof(value), "error state: %d (%s) at pc %d",
+                     (int)snapshot->error, model->vm_error_name(snapshot->error),
+                     (int)snapshot->error_pc);
+            nk_label_colored(ctx, value, NK_TEXT_LEFT, GUI_COLOR(error));
+        }
+
+        if (snapshot->message[0] != '\0') {
+            nk_layout_row_dynamic(ctx, 18.0f, 1);
+            nk_label_colored_wrap(ctx, snapshot->message, GUI_COLOR(warning));
+        }
+    }
+
+    if (model->error[0] != '\0') {
+        nk_layout_row_dynamic(ctx, 18.0f, 1);
+        nk_label_colored_wrap(ctx, model->error, GUI_COLOR(error));
+    }
+}
+
+void GuiApp::draw_inspector(struct nk_context *ctx)
+{
+    GuiModel *model = &this->model;
     const igi1vm_vm_snapshot *snapshot = &model->snapshot;
     char value[64];
 
     nk_layout_row_dynamic(ctx, 22.0f, 1);
     nk_label_colored(ctx, "VM INSPECTOR", NK_TEXT_LEFT, GUI_COLOR(accent));
     nk_layout_row_dynamic(ctx, 16.0f, 1);
-    nk_label_colored(ctx, "final state and operand stack", NK_TEXT_LEFT,
-                     GUI_COLOR(text_muted));
+    nk_label_colored(ctx, "live machine state and operand stack after each step",
+                     NK_TEXT_LEFT, GUI_COLOR(text_muted));
+
+    this->draw_vm_controls(ctx);
 
     if (!model->has_snapshot) {
         nk_layout_row_dynamic(ctx, 18.0f, 1);
-        nk_label_colored(ctx, "Run a .qvm to inspect pc, sp, stack cells and error state.",
+        nk_label_colored(ctx, "Step or run a .qvm to inspect pc, sp, stack cells and error state.",
                          NK_TEXT_LEFT, GUI_COLOR(text_dim));
         return;
     }
@@ -274,7 +400,27 @@ static void draw_inspector(struct nk_context *ctx, GuiApp *app)
              (int)snapshot->stack_depth, (int)snapshot->error_pc);
     nk_label_colored(ctx, value, NK_TEXT_LEFT, GUI_COLOR(text_muted));
 
-    if (snapshot->message[0] != '\0') {
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    snprintf(value, sizeof(value), "outcome: %s   instructions executed: %d",
+             model->outcome_name(model->outcome), (int)model->instructions_executed);
+    nk_label_colored(ctx, value, NK_TEXT_LEFT,
+                     model->outcome == GUI_OUTCOME_ERROR ? GUI_COLOR(error)
+                                                         : GUI_COLOR(text_muted));
+
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    if (snapshot->error == 0) {
+        nk_label_colored(ctx, "error state: none", NK_TEXT_LEFT, GUI_COLOR(success));
+    } else {
+        snprintf(value, sizeof(value), "error state: %d (%s) at pc %d",
+                 (int)snapshot->error, model->vm_error_name(snapshot->error),
+                 (int)snapshot->error_pc);
+        nk_label_colored(ctx, value, NK_TEXT_LEFT, GUI_COLOR(error));
+    }
+
+    if (model->error[0] != '\0') {
+        nk_layout_row_dynamic(ctx, 18.0f, 1);
+        nk_label_colored_wrap(ctx, model->error, GUI_COLOR(error));
+    } else if (snapshot->message[0] != '\0') {
         nk_layout_row_dynamic(ctx, 18.0f, 1);
         nk_label_colored_wrap(ctx, snapshot->message, GUI_COLOR(warning));
     }
@@ -304,17 +450,22 @@ static void draw_inspector(struct nk_context *ctx, GuiApp *app)
         char number[16];
         char cell_value[24];
         char detail[64];
+        int32_t type_tag = snapshot->stack_types[cell];
         float real = 0.0f;
         memcpy(&real, &snapshot->stack_values[cell], sizeof(real));
         snprintf(number, sizeof(number), "%d", cell);
         snprintf(cell_value, sizeof(cell_value), "%d", (int)snapshot->stack_values[cell]);
-        snprintf(detail, sizeof(detail), "0x%08X   %.4f",
-                 (unsigned)snapshot->stack_values[cell], (double)real);
+        if (type_tag == 2)
+            snprintf(detail, sizeof(detail), "0x%08X   %.4f",
+                     (unsigned)snapshot->stack_values[cell], (double)real);
+        else
+            snprintf(detail, sizeof(detail), "0x%08X",
+                     (unsigned)snapshot->stack_values[cell]);
         nk_layout_row_begin(ctx, NK_STATIC, 18.0f, 4);
         nk_layout_row_push(ctx, 50.0f);
         nk_label_colored(ctx, number, NK_TEXT_LEFT, GUI_COLOR(text_dim));
         nk_layout_row_push(ctx, 110.0f);
-        nk_label_colored(ctx, gui_stack_type_name(snapshot->stack_types[cell]), NK_TEXT_LEFT,
+        nk_label_colored(ctx, model->stack_type_name(snapshot->stack_types[cell]), NK_TEXT_LEFT,
                          GUI_COLOR(accent));
         nk_layout_row_push(ctx, 130.0f);
         nk_label(ctx, cell_value, NK_TEXT_LEFT);
@@ -332,20 +483,20 @@ static void draw_inspector(struct nk_context *ctx, GuiApp *app)
                          GUI_COLOR(text_dim));
 }
 
-static void draw_opcode_row(struct nk_context *ctx, GuiApp *app,
-                            const GuiOpcodeRow *row, int row_index)
+void GuiApp::draw_opcode_row(struct nk_context *ctx,
+                             const GuiOpcodeRow *row, int row_index)
 {
     char code[16];
     snprintf(code, sizeof(code), "0x%02X", row->code);
-    nk_bool selected = app->opcode_selected == row_index ? 1 : 0;
+    nk_bool selected = this->opcode_selected == row_index ? 1 : 0;
 
     nk_layout_row_begin(ctx, NK_STATIC, 16.0f, 7);
     nk_layout_row_push(ctx, 40.0f);
     nk_label_colored(ctx, code, NK_TEXT_LEFT,
-                     app->opcode_selected == row_index ? GUI_COLOR(text) : GUI_COLOR(text_dim));
+                     this->opcode_selected == row_index ? GUI_COLOR(text) : GUI_COLOR(text_dim));
     nk_layout_row_push(ctx, 84.0f);
     if (nk_selectable_label(ctx, row->mnemonic, NK_TEXT_LEFT, &selected))
-        app->opcode_selected = row_index;
+        this->opcode_selected = row_index;
     nk_layout_row_push(ctx, 84.0f);
     nk_label(ctx, row->encoding, NK_TEXT_LEFT);
     nk_layout_row_push(ctx, 136.0f);
@@ -359,9 +510,10 @@ static void draw_opcode_row(struct nk_context *ctx, GuiApp *app,
     nk_layout_row_end(ctx);
 }
 
-static void draw_opcodes(struct nk_context *ctx, GuiApp *app, float height)
+void GuiApp::draw_opcodes(struct nk_context *ctx, float height)
 {
-    const GuiOpcodeRow *table = gui_opcode_table();
+    GuiModel *model = &this->model;
+    const GuiOpcodeRow *table = model->opcode_table();
     if (table == NULL)
         return;
 
@@ -374,7 +526,7 @@ static void draw_opcodes(struct nk_context *ctx, GuiApp *app, float height)
 
     int matches = 0;
     for (int index = 0; index < GUI_OPCODE_ROWS; index++) {
-        if (gui_opcode_row_matches(&table[index], app->opcode_filter))
+        if (model->opcode_matches(&table[index], this->opcode_filter))
             matches++;
     }
     char count[64];
@@ -384,11 +536,11 @@ static void draw_opcodes(struct nk_context *ctx, GuiApp *app, float height)
     nk_layout_row_push(ctx, 56.0f);
     nk_label_colored(ctx, "SEARCH", NK_TEXT_LEFT, GUI_COLOR(text_muted));
     nk_layout_row_push(ctx, 300.0f);
-    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, app->opcode_filter,
-                                   (int)sizeof(app->opcode_filter), nk_filter_default);
+    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, this->opcode_filter,
+                                   (int)sizeof(this->opcode_filter), nk_filter_default);
     nk_layout_row_push(ctx, 84.0f);
     if (nk_button_label(ctx, "Clear"))
-        app->opcode_filter[0] = '\0';
+        this->opcode_filter[0] = '\0';
     nk_layout_row_push(ctx, 84.0f);
     nk_label_colored(ctx, count, NK_TEXT_LEFT,
                      matches > 0 ? GUI_COLOR(text_muted) : GUI_COLOR(error));
@@ -422,19 +574,19 @@ static void draw_opcodes(struct nk_context *ctx, GuiApp *app, float height)
                              GUI_COLOR(text_dim));
         }
         for (int index = 0; index < GUI_OPCODE_ROWS; index++) {
-            if (gui_opcode_row_matches(&table[index], app->opcode_filter))
-                draw_opcode_row(ctx, app, &table[index], index);
+            if (model->opcode_matches(&table[index], this->opcode_filter))
+                this->draw_opcode_row(ctx, &table[index], index);
         }
         nk_group_end(ctx);
     }
 
     const GuiOpcodeRow *detail = NULL;
-    if (app->opcode_selected >= 0 && app->opcode_selected < GUI_OPCODE_ROWS &&
-        gui_opcode_row_matches(&table[app->opcode_selected], app->opcode_filter))
-        detail = &table[app->opcode_selected];
+    if (this->opcode_selected >= 0 && this->opcode_selected < GUI_OPCODE_ROWS &&
+        model->opcode_matches(&table[this->opcode_selected], this->opcode_filter))
+        detail = &table[this->opcode_selected];
     if (detail == NULL) {
         for (int index = 0; index < GUI_OPCODE_ROWS; index++) {
-            if (gui_opcode_row_matches(&table[index], app->opcode_filter)) {
+            if (model->opcode_matches(&table[index], this->opcode_filter)) {
                 detail = &table[index];
                 break;
             }
@@ -452,33 +604,35 @@ static void draw_opcodes(struct nk_context *ctx, GuiApp *app, float height)
     }
 }
 
-static void draw_settings(struct nk_context *ctx, GuiApp *app);
-
-static void draw_main(struct nk_context *ctx, GuiApp *app, float width, float height)
+void GuiApp::draw_main(struct nk_context *ctx, float width, float height)
 {
-    nk_layout_row_begin(ctx, NK_STATIC, 26.0f, 4);
-    nk_layout_row_push(ctx, 130.0f);
-    draw_screen_tab(ctx, app, GUI_SCREEN_DISASSEMBLY, "Disassembly");
-    nk_layout_row_push(ctx, 130.0f);
-    draw_screen_tab(ctx, app, GUI_SCREEN_INSPECTOR, "Inspector");
-    nk_layout_row_push(ctx, 150.0f);
-    draw_screen_tab(ctx, app, GUI_SCREEN_OPCODES, "Opcode Reference");
+    nk_layout_row_begin(ctx, NK_STATIC, 26.0f, 5);
     nk_layout_row_push(ctx, 120.0f);
-    draw_screen_tab(ctx, app, GUI_SCREEN_SETTINGS, "Settings");
+    this->draw_screen_tab(ctx, GUI_SCREEN_DISASSEMBLY, "Disassembly");
+    nk_layout_row_push(ctx, 120.0f);
+    this->draw_screen_tab(ctx, GUI_SCREEN_RUN, "Run");
+    nk_layout_row_push(ctx, 120.0f);
+    this->draw_screen_tab(ctx, GUI_SCREEN_INSPECTOR, "Inspector");
+    nk_layout_row_push(ctx, 150.0f);
+    this->draw_screen_tab(ctx, GUI_SCREEN_OPCODES, "Opcode Reference");
+    nk_layout_row_push(ctx, 120.0f);
+    this->draw_screen_tab(ctx, GUI_SCREEN_SETTINGS, "Settings");
     nk_layout_row_end(ctx);
 
-    if (app->screen == GUI_SCREEN_DISASSEMBLY)
-        draw_disassembly(ctx, app, height);
-    else if (app->screen == GUI_SCREEN_INSPECTOR)
-        draw_inspector(ctx, app);
-    else if (app->screen == GUI_SCREEN_SETTINGS)
-        draw_settings(ctx, app);
+    if (this->screen == GUI_SCREEN_DISASSEMBLY)
+        this->draw_disassembly(ctx, height);
+    else if (this->screen == GUI_SCREEN_RUN)
+        this->draw_run(ctx);
+    else if (this->screen == GUI_SCREEN_INSPECTOR)
+        this->draw_inspector(ctx);
+    else if (this->screen == GUI_SCREEN_SETTINGS)
+        this->draw_settings(ctx);
     else
-        draw_opcodes(ctx, app, height);
+        this->draw_opcodes(ctx, height);
     (void)width;
 }
 
-static void draw_title_bar(struct nk_context *ctx)
+void GuiApp::draw_title_bar(struct nk_context *ctx)
 {
     char version[32];
     snprintf(version, sizeof(version), "v%s", igi1vm_version());
@@ -494,7 +648,7 @@ static void draw_title_bar(struct nk_context *ctx)
     nk_layout_row_end(ctx);
 }
 
-static void draw_menu_bar(struct nk_context *ctx, GuiApp *app)
+void GuiApp::draw_menu_bar(struct nk_context *ctx)
 {
     nk_menubar_begin(ctx);
     nk_layout_row_begin(ctx, NK_STATIC, 24.0f, 4);
@@ -502,48 +656,56 @@ static void draw_menu_bar(struct nk_context *ctx, GuiApp *app)
     if (nk_menu_begin_label(ctx, "File", NK_TEXT_LEFT, nk_vec2(220.0f, 190.0f))) {
         nk_layout_row_dynamic(ctx, 22.0f, 1);
         if (nk_menu_item_label(ctx, "Open QVM", NK_TEXT_LEFT)) {
-            app->screen = GUI_SCREEN_DISASSEMBLY;
-            gui_model_open_qvm(&app->model, app->model.qvm_path);
+            this->screen = GUI_SCREEN_DISASSEMBLY;
+            this->model.open_qvm(this->model.qvm_path);
         }
         if (nk_menu_item_label(ctx, "Disassemble -> QAS", NK_TEXT_LEFT)) {
-            app->screen = GUI_SCREEN_DISASSEMBLY;
-            gui_model_disassemble(&app->model);
+            this->screen = GUI_SCREEN_DISASSEMBLY;
+            this->model.disassemble();
         }
         if (nk_menu_item_label(ctx, "Assemble QAS -> QVM", NK_TEXT_LEFT))
-            gui_model_assemble(&app->model);
+            this->model.assemble();
         if (nk_menu_item_label(ctx, "Verify round-trip", NK_TEXT_LEFT))
-            gui_model_verify_roundtrip(&app->model);
+            this->model.verify_roundtrip();
         if (nk_menu_item_label(ctx, "Quit", NK_TEXT_LEFT))
-            app->quit = 1;
+            this->quit = 1;
         nk_menu_end(ctx);
     }
     nk_layout_row_push(ctx, 70.0f);
     if (nk_menu_begin_label(ctx, "VM", NK_TEXT_LEFT, nk_vec2(180.0f, 80.0f))) {
         nk_layout_row_dynamic(ctx, 22.0f, 1);
         if (nk_menu_item_label(ctx, "Run VM", NK_TEXT_LEFT)) {
-            app->screen = GUI_SCREEN_INSPECTOR;
-            gui_model_run(&app->model);
+            this->screen = GUI_SCREEN_RUN;
+            this->model.run();
         }
+        if (nk_menu_item_label(ctx, "Load image", NK_TEXT_LEFT))
+            this->model.load_vm();
+        if (nk_menu_item_label(ctx, "Step", NK_TEXT_LEFT))
+            this->model.step();
+        if (nk_menu_item_label(ctx, "Reset", NK_TEXT_LEFT))
+            this->model.reset_vm();
         nk_menu_end(ctx);
     }
     nk_layout_row_push(ctx, 70.0f);
     if (nk_menu_begin_label(ctx, "View", NK_TEXT_LEFT, nk_vec2(220.0f, 190.0f))) {
         nk_layout_row_dynamic(ctx, 22.0f, 1);
         if (nk_menu_item_label(ctx, "Disassembly", NK_TEXT_LEFT))
-            app->screen = GUI_SCREEN_DISASSEMBLY;
+            this->screen = GUI_SCREEN_DISASSEMBLY;
+        if (nk_menu_item_label(ctx, "Run", NK_TEXT_LEFT))
+            this->screen = GUI_SCREEN_RUN;
         if (nk_menu_item_label(ctx, "Inspector", NK_TEXT_LEFT))
-            app->screen = GUI_SCREEN_INSPECTOR;
+            this->screen = GUI_SCREEN_INSPECTOR;
         if (nk_menu_item_label(ctx, "Opcode Reference", NK_TEXT_LEFT))
-            app->screen = GUI_SCREEN_OPCODES;
+            this->screen = GUI_SCREEN_OPCODES;
         if (nk_menu_item_label(ctx, "Settings", NK_TEXT_LEFT))
-            app->screen = GUI_SCREEN_SETTINGS;
+            this->screen = GUI_SCREEN_SETTINGS;
         if (nk_menu_item_label(ctx, "Theme: Dark", NK_TEXT_LEFT)) {
-            gui_model_set_theme(&app->model, GUI_THEME_DARK);
-            gui_theme_select(app->model.theme);
+            this->model.set_theme(GUI_THEME_DARK);
+            gui_theme_select(this->model.theme);
         }
         if (nk_menu_item_label(ctx, "Theme: Light", NK_TEXT_LEFT)) {
-            gui_model_set_theme(&app->model, GUI_THEME_LIGHT);
-            gui_theme_select(app->model.theme);
+            this->model.set_theme(GUI_THEME_LIGHT);
+            gui_theme_select(this->model.theme);
         }
         nk_menu_end(ctx);
     }
@@ -551,17 +713,17 @@ static void draw_menu_bar(struct nk_context *ctx, GuiApp *app)
     if (nk_menu_begin_label(ctx, "Help", NK_TEXT_LEFT, nk_vec2(200.0f, 80.0f))) {
         nk_layout_row_dynamic(ctx, 22.0f, 1);
         if (nk_menu_item_label(ctx, "About", NK_TEXT_LEFT))
-            app->screen = GUI_SCREEN_SETTINGS;
+            this->screen = GUI_SCREEN_SETTINGS;
         nk_menu_end(ctx);
     }
     nk_layout_row_end(ctx);
     nk_menubar_end(ctx);
 }
 
-static void draw_settings(struct nk_context *ctx, GuiApp *app)
+void GuiApp::draw_settings(struct nk_context *ctx)
 {
     char settings_path[GUI_PATH_CHARS];
-    gui_model_settings_path(settings_path, sizeof(settings_path));
+    this->model.settings_path(settings_path, sizeof(settings_path));
 
     nk_layout_row_dynamic(ctx, 22.0f, 1);
     nk_label_colored(ctx, "SETTINGS", NK_TEXT_LEFT, GUI_COLOR(accent));
@@ -578,24 +740,24 @@ static void draw_settings(struct nk_context *ctx, GuiApp *app)
 
         nk_layout_row_begin(ctx, NK_STATIC, 28.0f, 2);
         nk_layout_row_push(ctx, 120.0f);
-        nk_bool dark_selected = app->model.theme == GUI_THEME_DARK ? 1 : 0;
+        nk_bool dark_selected = this->model.theme == GUI_THEME_DARK ? 1 : 0;
         if (nk_selectable_label(ctx, "Dark", NK_TEXT_LEFT, &dark_selected) &&
-            app->model.theme != GUI_THEME_DARK) {
-            gui_model_set_theme(&app->model, GUI_THEME_DARK);
-            gui_theme_select(app->model.theme);
+            this->model.theme != GUI_THEME_DARK) {
+            this->model.set_theme(GUI_THEME_DARK);
+            gui_theme_select(this->model.theme);
         }
         nk_layout_row_push(ctx, 120.0f);
-        nk_bool light_selected = app->model.theme == GUI_THEME_LIGHT ? 1 : 0;
+        nk_bool light_selected = this->model.theme == GUI_THEME_LIGHT ? 1 : 0;
         if (nk_selectable_label(ctx, "Light", NK_TEXT_LEFT, &light_selected) &&
-            app->model.theme != GUI_THEME_LIGHT) {
-            gui_model_set_theme(&app->model, GUI_THEME_LIGHT);
-            gui_theme_select(app->model.theme);
+            this->model.theme != GUI_THEME_LIGHT) {
+            this->model.set_theme(GUI_THEME_LIGHT);
+            gui_theme_select(this->model.theme);
         }
         nk_layout_row_end(ctx);
 
         nk_layout_row_dynamic(ctx, 16.0f, 1);
         nk_label_colored(ctx,
-                         app->model.theme == GUI_THEME_LIGHT
+                         this->model.theme == GUI_THEME_LIGHT
                              ? "Light theme: pale slate panels with a blue accent."
                              : "Dark theme: deep navy panels with a sky-blue accent.",
                          NK_TEXT_LEFT, GUI_COLOR(text_muted));
@@ -620,23 +782,23 @@ static void draw_settings(struct nk_context *ctx, GuiApp *app)
     }
 }
 
-static void draw_frame(struct nk_context *ctx, GuiApp *app, float width, float height)
+void GuiApp::draw_frame(struct nk_context *ctx, float width, float height)
 {
     if (nk_begin(ctx, "igi1vm GUI",
                  nk_rect(0.0f, 0.0f, width, height),
                  NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
-        draw_menu_bar(ctx, app);
-        draw_title_bar(ctx);
+        this->draw_menu_bar(ctx);
+        this->draw_title_bar(ctx);
 
         nk_layout_row_begin(ctx, NK_DYNAMIC, height - 112.0f, 2);
         nk_layout_row_push(ctx, 0.30f);
         if (nk_group_begin(ctx, "sidebar", NK_WINDOW_BORDER)) {
-            draw_sidebar(ctx, app);
+            this->draw_sidebar(ctx);
             nk_group_end(ctx);
         }
         nk_layout_row_push(ctx, 0.70f);
         if (nk_group_begin(ctx, "main", NK_WINDOW_BORDER)) {
-            draw_main(ctx, app, width * 0.70f, height);
+            this->draw_main(ctx, width * 0.70f, height);
             nk_group_end(ctx);
         }
         nk_layout_row_end(ctx);
@@ -664,6 +826,8 @@ static int save_screenshot(SDL_Renderer *handle, const char *path)
 
 static int parse_screen_name(const char *name)
 {
+    if (strcmp(name, "run") == 0)
+        return GUI_SCREEN_RUN;
     if (strcmp(name, "inspector") == 0)
         return GUI_SCREEN_INSPECTOR;
     if (strcmp(name, "opcodes") == 0 || strcmp(name, "opcode") == 0)
@@ -673,37 +837,37 @@ static int parse_screen_name(const char *name)
     return GUI_SCREEN_DISASSEMBLY;
 }
 
-int main(int argc, char **argv)
+int GuiApp::run(int argc, char **argv)
 {
     static GuiApp app;
     int run_on_start = 0;
 
     memset(&app, 0, sizeof(app));
-    app.opcode_selected = -1;
-    gui_model_init(&app.model);
+    this->opcode_selected = -1;
+    this->model.init();
     for (int index = 1; index < argc; index++) {
         if (strcmp(argv[index], "--qvm") == 0 && index + 1 < argc)
-            gui_model_set_paths(&app.model, argv[++index], NULL);
+            this->model.set_paths(argv[++index], NULL);
         else if (strcmp(argv[index], "--qas") == 0 && index + 1 < argc)
-            gui_model_set_paths(&app.model, NULL, argv[++index]);
+            this->model.set_paths(NULL, argv[++index]);
         else if (strcmp(argv[index], "--screen") == 0 && index + 1 < argc)
-            app.screen = parse_screen_name(argv[++index]);
+            this->screen = parse_screen_name(argv[++index]);
         else if (strcmp(argv[index], "--shot") == 0 && index + 1 < argc)
-            snprintf(app.shot_path, sizeof(app.shot_path), "%s", argv[++index]);
+            snprintf(this->shot_path, sizeof(this->shot_path), "%s", argv[++index]);
         else if (strcmp(argv[index], "--frames") == 0 && index + 1 < argc)
-            app.frame_limit = atoi(argv[++index]);
+            this->frame_limit = atoi(argv[++index]);
         else if (strcmp(argv[index], "--run") == 0)
             run_on_start = 1;
         else if (strcmp(argv[index], "--theme") == 0 && index + 1 < argc)
-            app.model.theme = strcmp(argv[++index], "light") == 0 ? GUI_THEME_LIGHT
+            this->model.theme = strcmp(argv[++index], "light") == 0 ? GUI_THEME_LIGHT
                                                                    : GUI_THEME_DARK;
     }
-    gui_theme_select(app.model.theme);
+    gui_theme_select(this->model.theme);
 
-    if (app.model.qvm_path[0] != '\0')
-        gui_model_open_qvm(&app.model, app.model.qvm_path);
-    if (run_on_start && app.model.qvm_path[0] != '\0')
-        gui_model_run(&app.model);
+    if (this->model.qvm_path[0] != '\0')
+        this->model.open_qvm(this->model.qvm_path);
+    if (run_on_start && this->model.qvm_path[0] != '\0')
+        this->model.run();
 
     Error err = Error();
     sdl core = sdl((unsigned)(SDL_INIT_VIDEO | SDL_INIT_EVENTS), &err);
@@ -711,7 +875,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "igi1vm-gui: SDL init failed: %s\n", err.message());
         return 1;
     }
-    unsigned window_flags = app.shot_path[0] != '\0' ? (unsigned)SDL_WINDOW_HIDDEN
+    unsigned window_flags = this->shot_path[0] != '\0' ? (unsigned)SDL_WINDOW_HIDDEN
                                                       : (unsigned)SDL_WINDOW_RESIZABLE;
     char window_title[96];
     snprintf(window_title, sizeof(window_title),
@@ -721,7 +885,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "igi1vm-gui: window failed: %s\n", err.message());
         return 2;
     }
-    const char *driver = app.shot_path[0] != '\0' ? "software" : NULL;
+    const char *driver = this->shot_path[0] != '\0' ? "software" : NULL;
     renderer draw = renderer(win.native(), driver, &err);
     if (!draw.valid()) {
         fprintf(stderr, "igi1vm-gui: renderer failed: %s\n", err.message());
@@ -735,12 +899,12 @@ int main(int argc, char **argv)
     struct nk_context *ctx = ui.native();
     gui_apply_theme(ctx);
 
-    int frames_left = app.frame_limit > 0 ? app.frame_limit : 0;
-    int shot_frames = app.shot_path[0] != '\0' ? (frames_left > 0 ? frames_left : 4) : 0;
+    int frames_left = this->frame_limit > 0 ? this->frame_limit : 0;
+    int shot_frames = this->shot_path[0] != '\0' ? (frames_left > 0 ? frames_left : 4) : 0;
     int rendered = 0;
     int running = 1;
     while (running) {
-        if (app.quit)
+        if (this->quit)
             running = 0;
         SDL_Event event;
         ui.input_begin();
@@ -758,14 +922,14 @@ int main(int argc, char **argv)
         draw.set_color(gui_active_palette.backdrop.r, gui_active_palette.backdrop.g,
                        gui_active_palette.backdrop.b, 255, &err);
         draw.clear(&err);
-        draw_frame(ctx, &app, (float)width, (float)height);
+        this->draw_frame(ctx, (float)width, (float)height);
         ui.render(1);
         rendered++;
 
         if (shot_frames > 0) {
             shot_frames--;
             if (shot_frames == 0) {
-                if (!save_screenshot(draw.native(), app.shot_path))
+                if (!save_screenshot(draw.native(), this->shot_path))
                     fprintf(stderr, "igi1vm-gui: screenshot failed: %s\n",
                             SDL_GetError());
                 running = 0;
@@ -775,4 +939,10 @@ int main(int argc, char **argv)
             running = 0;
     }
     return 0;
+}
+
+int main(int argc, char **argv)
+{
+    GuiApp app;
+    return app.run(argc, argv);
 }

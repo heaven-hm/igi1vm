@@ -149,11 +149,15 @@ lives in the GUI.
 
 The window carries the tool's own chrome: an `IGI 1 VM` title bar with the
 version, a File / VM / View / Help menu bar, a sidebar for paths and actions,
-and a tabbed panel for the four screens — **Disassembly**, **Inspector**,
-**Opcode Reference** and **Settings**. Colours come from a single palette
-(`gui/theme.hp`), so the whole window stays consistent.
+and a tabbed panel for the five screens — **Disassembly**, **Run**,
+**Inspector**, **Opcode Reference** and **Settings**. Colours come from a single
+palette (`gui/theme.hp`), so the whole window stays consistent. The GUI code is
+written as C-Plus classes (`GuiApp`, `GuiModel`) with methods and `try`/`catch`
+error handling over the SDK's Nuklear UI layer.
 
 * **Disassembly** lists the recovered QAS text the same way `igi1vm -d` emits it.
+* **Run** loads a live VM session, steps or runs it, and reports the outcome,
+  instruction count and machine state.
 * **Inspector** shows `pc`, `sp`, `tsp`, `error`, `stop`, the snapshot summary
   and the operand stack cells with their QVM type tags.
 * **Opcode Reference** is the full 49-row instruction set from
@@ -170,14 +174,15 @@ and a tabbed panel for the four screens — **Disassembly**, **Inspector**,
 
 ```sh
 ./build/igi1vm-gui                                   # open the window
-./build/igi1vm-gui --qvm config.qvm --run --screen inspector
+./build/igi1vm-gui --qvm config.qvm --run --screen run
 ./build/igi1vm-gui --qas script.qas --screen disassembly
 ./build/igi1vm-gui --screen opcodes --shot frame.png # render, save PNG, exit
 ./build/igi1vm-gui --theme light --screen settings   # light theme, settings pane
 ```
 
-Options: `--qvm FILE`, `--qas FILE`, `--run`, `--screen disassembly|inspector|opcodes|settings`,
-`--theme dark|light`, `--shot FILE.png`, `--frames N`.
+Options: `--qvm FILE`, `--qas FILE`, `--run`,
+`--screen disassembly|run|inspector|opcodes|settings`, `--theme dark|light`,
+`--shot FILE.png`, `--frames N`.
 
 The GUI model test drives the same code the window calls (assemble, open,
 disassemble, byte-identical round-trip, run, inspector state, opcode table
@@ -194,7 +199,7 @@ renderer with `--shot`:
 | --- | --- |
 | ![GUI disassembly](assets/screenshots/gui-disassembly.png) | ![GUI inspector](assets/screenshots/gui-inspector.png) |
 
-| Run result | Opcode reference |
+| Run pane after execution | Opcode reference |
 | --- | --- |
 | ![GUI run](assets/screenshots/gui-run.png) | ![GUI opcode reference](assets/screenshots/gui-opcodes.png) |
 
