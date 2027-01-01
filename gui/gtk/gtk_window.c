@@ -23,6 +23,8 @@
 #include "panel_inspector.h"
 #include "panel_opcodes.h"
 #include "panel_output.h"
+#include "preview_panel.h"
+#include "settings_dialog.h"
 
 #ifndef IGI_GTK_LANGUAGE_DIR
 #define IGI_GTK_LANGUAGE_DIR ""
@@ -63,11 +65,25 @@ struct IgiGtkWindow {
     int last_instructions;
     int last_outcome;
 
+    GtkWidget *vm_state_label;
+    GtkWidget *preview_panel;
+    char preview_path[IGI_GTK_PATH_CHARS];
+    GtkWindow *settings_window;
+
+    igi1vm_vm *vm_session;
+    char vm_image_path[IGI_GTK_PATH_CHARS];
+    guint vm_timer;
+    int vm_state;
+
     GtkWidget *path_label;
     GtkWidget *status_label;
 
     char theme[16];
 };
+
+#define IGI_VM_STATE_STOPPED 0
+#define IGI_VM_STATE_RUNNING 1
+#define IGI_VM_STATE_PAUSED 2
 
 static const char *base_name(const char *path)
 {
@@ -98,7 +114,13 @@ static void log_level(IgiGtkWindow *self, IgiOutputLevel level, const char *mess
 {
     if (self == NULL || self->output_panel == NULL || message == NULL)
         return;
-    igi_output_panel_append(self->output_panel, level, message);
+    if (g_utf8_validate(message, -1, NULL)) {
+        igi_output_panel_append(self->output_panel, level, message);
+        return;
+    }
+    char *valid = g_utf8_make_valid(message, -1);
+    igi_output_panel_append(self->output_panel, level, valid);
+    g_free(valid);
 }
 
 static void log_message(IgiGtkWindow *self, const char *message)
@@ -125,10 +147,17 @@ static void sync_document_from_buffer(IgiGtkTab *tab)
 
 static void set_buffer_text(IgiGtkTab *tab, const char *text, size_t length)
 {
+    char *valid = NULL;
+    if (text != NULL && !g_utf8_validate(text, (gssize)length, NULL)) {
+        valid = g_utf8_make_valid(text, (gssize)length);
+        text = valid;
+        length = strlen(valid);
+    }
     gtk_text_buffer_begin_irreversible_action(GTK_TEXT_BUFFER(tab->buffer));
     gtk_text_buffer_set_text(GTK_TEXT_BUFFER(tab->buffer),
                              text != NULL ? text : "", (int)length);
     gtk_text_buffer_end_irreversible_action(GTK_TEXT_BUFFER(tab->buffer));
+    g_free(valid);
     gtk_text_buffer_set_modified(GTK_TEXT_BUFFER(tab->buffer), FALSE);
     GtkTextIter start;
     gtk_text_buffer_get_start_iter(GTK_TEXT_BUFFER(tab->buffer), &start);
@@ -195,16 +224,26 @@ static void update_status(IgiGtkWindow *self)
     update_title(self);
 }
 
+static void update_vm_strip(IgiGtkWindow *self);
+static void vm_cancel_timer(IgiGtkWindow *self);
+static void vm_close_session(IgiGtkWindow *self);
+static void vm_invalidate(IgiGtkWindow *self);
+static int vm_refresh_from_session(IgiGtkWindow *self);
+static int vm_ensure_session(IgiGtkWindow *self);
+static void vm_refresh_preview(IgiGtkWindow *self);
+
 static void update_inspector(IgiGtkWindow *self)
 {
-    if (self == NULL || self->inspector_panel == NULL)
+    if (self == NULL)
         return;
-    if (!self->has_snapshot) {
-        igi_inspector_panel_clear(self->inspector_panel);
-        return;
+    if (self->inspector_panel != NULL) {
+        if (!self->has_snapshot)
+            igi_inspector_panel_clear(self->inspector_panel);
+        else
+            igi_inspector_panel_set_snapshot(self->inspector_panel, &self->last_snapshot,
+                                             self->last_instructions, self->last_outcome);
     }
-    igi_inspector_panel_set_snapshot(self->inspector_panel, &self->last_snapshot,
-                                     self->last_instructions, self->last_outcome);
+    update_vm_strip(self);
 }
 
 static void update_language(IgiGtkTab *tab)
@@ -718,6 +757,7 @@ static void action_compile(GSimpleAction *action, GVariant *parameter, gpointer 
     IgiGtkTab *tab = active_tab(self);
     if (tab == NULL)
         return;
+    vm_invalidate(self);
     sync_document_from_buffer(tab);
     char message[IGI_GTK_MESSAGE_CHARS] = "";
     igi_gtk_document_compile(&tab->document, NULL, message, sizeof(message));
@@ -731,46 +771,46 @@ static void action_run(GSimpleAction *action, GVariant *parameter, gpointer user
     (void)action;
     (void)parameter;
     IgiGtkWindow *self = (IgiGtkWindow *)user_data;
-    IgiGtkTab *tab = active_tab(self);
-    if (tab == NULL)
-        return;
-    if (!tab->document.has_image || tab->document.image_path[0] == '\0') {
-        log_message(self, "Open a .qvm image or compile the source before running");
-        return;
+    if (self->vm_state == IGI_VM_STATE_RUNNING) {
+        vm_cancel_timer(self);
+        self->vm_state = IGI_VM_STATE_PAUSED;
     }
-    igi1vm_vm *session = NULL;
+    if (self->vm_session == NULL || self->vm_state == IGI_VM_STATE_STOPPED)
+        vm_close_session(self);
+    if (!vm_ensure_session(self))
+        return;
+    self->vm_state = IGI_VM_STATE_RUNNING;
+    update_vm_strip(self);
     igi1vm_vm_snapshot snapshot;
     memset(&snapshot, 0, sizeof(snapshot));
     char message[IGI_GTK_MESSAGE_CHARS] = "";
-    igi1vm_status status = igi1vm_vm_open(tab->document.image_path, &session,
-                                          message, sizeof(message));
-    if (status == IGI1VM_OK)
-        status = igi1vm_vm_run(session, &snapshot, 20000, message,
-                               sizeof(message));
+    igi1vm_status status = igi1vm_vm_run(self->vm_session, &snapshot, 20000,
+                                         message, sizeof(message));
+    self->last_snapshot = snapshot;
+    self->last_instructions = (int)igi1vm_vm_instruction_count(self->vm_session);
+    self->has_snapshot = 1;
+    vm_cancel_timer(self);
+    self->vm_state = IGI_VM_STATE_STOPPED;
     if (status != IGI1VM_OK) {
-        igi1vm_vm_close(session);
+        self->last_outcome = IGI_OUTCOME_ERROR;
         log_level(self, IGI_OUTPUT_ERROR,
                   message[0] != '\0' ? message : "Run failed");
-        return;
+    } else {
+        self->last_outcome = snapshot.error != 0 ? IGI_OUTCOME_ERROR
+                             : (snapshot.stop != 0 ? IGI_OUTCOME_STOPPED
+                                                   : IGI_OUTCOME_BUDGET);
+        char line[256];
+        snprintf(line, sizeof(line),
+                 "Run: pc %d, sp %d, tsp %d, depth %d, error %d, instructions %d",
+                 (int)snapshot.pc, (int)snapshot.sp, (int)snapshot.tsp,
+                 (int)snapshot.stack_depth, (int)snapshot.error,
+                 self->last_instructions);
+        log_message(self, line);
+        if (snapshot.message[0] != '\0')
+            log_message(self, snapshot.message);
     }
-    int instructions_executed = session != NULL
-                                    ? (int)igi1vm_vm_instruction_count(session)
-                                    : 0;
-    igi1vm_vm_close(session);
-    char line[256];
-    snprintf(line, sizeof(line),
-             "Run: pc %d, sp %d, tsp %d, depth %d, error %d, instructions %d",
-             (int)snapshot.pc, (int)snapshot.sp, (int)snapshot.tsp,
-             (int)snapshot.stack_depth, (int)snapshot.error,
-             instructions_executed);
-    log_message(self, line);
-    if (snapshot.message[0] != '\0')
-        log_message(self, snapshot.message);
-    self->last_snapshot = snapshot;
-    self->last_instructions = instructions_executed;
-    self->last_outcome = snapshot.error != 0 ? IGI_OUTCOME_ERROR : IGI_OUTCOME_STOPPED;
-    self->has_snapshot = 1;
     update_inspector(self);
+    vm_refresh_preview(self);
 }
 
 static const char *active_image_path(IgiGtkWindow *self)
@@ -780,6 +820,291 @@ static const char *active_image_path(IgiGtkWindow *self)
         tab->document.image_path[0] == '\0')
         return NULL;
     return tab->document.image_path;
+}
+
+static const char *vm_state_name(int state)
+{
+    switch (state) {
+    case IGI_VM_STATE_RUNNING:
+        return "RUNNING";
+    case IGI_VM_STATE_PAUSED:
+        return "PAUSED";
+    default:
+        return "STOPPED";
+    }
+}
+
+static void update_vm_strip(IgiGtkWindow *self)
+{
+    if (self == NULL || self->vm_state_label == NULL)
+        return;
+    char text[256];
+    if (self->has_snapshot) {
+        snprintf(text, sizeof(text),
+                 "VM: %s   PC %d   Instructions %d   Stack depth %d",
+                 vm_state_name(self->vm_state), (int)self->last_snapshot.pc,
+                 self->last_instructions, (int)self->last_snapshot.stack_depth);
+    } else {
+        snprintf(text, sizeof(text), "VM: %s", vm_state_name(self->vm_state));
+    }
+    gtk_label_set_text(GTK_LABEL(self->vm_state_label), text);
+}
+
+static void vm_cancel_timer(IgiGtkWindow *self)
+{
+    if (self->vm_timer != 0) {
+        g_source_remove(self->vm_timer);
+        self->vm_timer = 0;
+    }
+}
+
+static void vm_close_session(IgiGtkWindow *self)
+{
+    vm_cancel_timer(self);
+    if (self->vm_session != NULL) {
+        igi1vm_vm_close(self->vm_session);
+        self->vm_session = NULL;
+    }
+    self->vm_image_path[0] = '\0';
+    self->vm_state = IGI_VM_STATE_STOPPED;
+}
+
+/* Any command that resets the guest heap invalidates a live VM session. */
+static void vm_invalidate(IgiGtkWindow *self)
+{
+    if (self->vm_session != NULL || self->vm_timer != 0) {
+        vm_close_session(self);
+        update_vm_strip(self);
+    }
+}
+
+static int vm_refresh_from_session(IgiGtkWindow *self)
+{
+    if (self->vm_session == NULL)
+        return 0;
+    igi1vm_vm_snapshot snapshot;
+    memset(&snapshot, 0, sizeof(snapshot));
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (igi1vm_vm_read_snapshot(self->vm_session, &snapshot, message,
+                                sizeof(message)) != IGI1VM_OK)
+        return 0;
+    self->last_snapshot = snapshot;
+    self->last_instructions = (int)igi1vm_vm_instruction_count(self->vm_session);
+    self->has_snapshot = 1;
+    return 1;
+}
+
+static int vm_ensure_session(IgiGtkWindow *self)
+{
+    if (self->vm_session != NULL)
+        return 1;
+    const char *image_path = active_image_path(self);
+    if (image_path == NULL) {
+        log_level(self, IGI_OUTPUT_WARN,
+                  "Open a .qvm image or compile the source before starting the VM");
+        return 0;
+    }
+    igi1vm_vm *session = NULL;
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (igi1vm_vm_open(image_path, &session, message, sizeof(message)) != IGI1VM_OK) {
+        log_level(self, IGI_OUTPUT_ERROR,
+                  message[0] != '\0' ? message : "Cannot open the VM session");
+        return 0;
+    }
+    self->vm_session = session;
+    snprintf(self->vm_image_path, sizeof(self->vm_image_path), "%s", image_path);
+    self->vm_state = IGI_VM_STATE_PAUSED;
+    self->last_outcome = IGI_OUTCOME_LOADED;
+    self->last_instructions = 0;
+    vm_refresh_from_session(self);
+    update_inspector(self);
+    return 1;
+}
+
+static void vm_refresh_preview(IgiGtkWindow *self)
+{
+    if (self->preview_panel != NULL)
+        igi_preview_panel_refresh(self->preview_panel);
+}
+
+static gboolean vm_tick(gpointer user_data)
+{
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->vm_session == NULL || self->vm_state != IGI_VM_STATE_RUNNING) {
+        self->vm_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    igi1vm_vm_snapshot snapshot;
+    memset(&snapshot, 0, sizeof(snapshot));
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    igi1vm_status status = IGI1VM_OK;
+    for (int step = 0; step < 500; step++) {
+        status = igi1vm_vm_step(self->vm_session, &snapshot, message, sizeof(message));
+        if (status != IGI1VM_OK || snapshot.stop != 0 || snapshot.error != 0)
+            break;
+    }
+    self->last_snapshot = snapshot;
+    self->last_instructions = (int)igi1vm_vm_instruction_count(self->vm_session);
+    self->has_snapshot = 1;
+    if (status != IGI1VM_OK || snapshot.stop != 0 || snapshot.error != 0) {
+        vm_cancel_timer(self);
+        self->vm_state = IGI_VM_STATE_STOPPED;
+        if (status == IGI1VM_ERROR_ARGUMENT) {
+            vm_refresh_from_session(self);
+            self->last_outcome = self->last_snapshot.error != 0 ? IGI_OUTCOME_ERROR
+                                                                : IGI_OUTCOME_STOPPED;
+        } else if (status != IGI1VM_OK) {
+            self->last_outcome = IGI_OUTCOME_ERROR;
+            log_level(self, IGI_OUTPUT_ERROR,
+                      message[0] != '\0' ? message : "VM run failed");
+        } else if (snapshot.error != 0) {
+            self->last_outcome = IGI_OUTCOME_ERROR;
+            log_level(self, IGI_OUTPUT_ERROR,
+                      snapshot.message[0] != '\0' ? snapshot.message
+                                                   : "VM stopped with an error");
+        } else {
+            self->last_outcome = IGI_OUTCOME_STOPPED;
+            char line[160];
+            snprintf(line, sizeof(line),
+                     "VM stopped at BRK: pc %d, instructions %d, depth %d",
+                     (int)snapshot.pc, self->last_instructions,
+                     (int)snapshot.stack_depth);
+            log_message(self, line);
+        }
+        update_inspector(self);
+        vm_refresh_preview(self);
+        return G_SOURCE_REMOVE;
+    }
+    update_inspector(self);
+    return G_SOURCE_CONTINUE;
+}
+
+static void vm_start_timer(IgiGtkWindow *self)
+{
+    self->vm_state = IGI_VM_STATE_RUNNING;
+    vm_cancel_timer(self);
+    self->vm_timer = g_timeout_add(16, vm_tick, self);
+}
+
+static void action_vm_start(GSimpleAction *action, GVariant *parameter,
+                            gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->vm_state == IGI_VM_STATE_RUNNING)
+        return;
+    if (self->vm_state != IGI_VM_STATE_PAUSED || self->vm_session == NULL) {
+        vm_close_session(self);
+        if (!vm_ensure_session(self))
+            return;
+    }
+    vm_start_timer(self);
+    vm_refresh_preview(self);
+    update_vm_strip(self);
+    log_message(self, "VM started");
+}
+
+static void action_vm_pause(GSimpleAction *action, GVariant *parameter,
+                            gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->vm_state != IGI_VM_STATE_RUNNING)
+        return;
+    vm_cancel_timer(self);
+    self->vm_state = IGI_VM_STATE_PAUSED;
+    vm_refresh_from_session(self);
+    update_inspector(self);
+    log_message(self, "VM paused");
+}
+
+static void action_vm_resume(GSimpleAction *action, GVariant *parameter,
+                             gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->vm_state != IGI_VM_STATE_PAUSED || self->vm_session == NULL)
+        return;
+    vm_start_timer(self);
+    update_vm_strip(self);
+    log_message(self, "VM resumed");
+}
+
+static void action_vm_stop(GSimpleAction *action, GVariant *parameter,
+                           gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->vm_session != NULL) {
+        vm_refresh_from_session(self);
+        vm_close_session(self);
+        self->last_outcome = IGI_OUTCOME_STOPPED;
+        update_inspector(self);
+        log_message(self, "VM stopped");
+    }
+    update_vm_strip(self);
+}
+
+static void action_vm_reset(GSimpleAction *action, GVariant *parameter,
+                            gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    vm_close_session(self);
+    self->has_snapshot = 0;
+    update_inspector(self);
+    log_message(self, "VM reset");
+}
+
+static void action_vm_step(GSimpleAction *action, GVariant *parameter,
+                           gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->vm_state == IGI_VM_STATE_RUNNING) {
+        vm_cancel_timer(self);
+        self->vm_state = IGI_VM_STATE_PAUSED;
+    }
+    if (!vm_ensure_session(self))
+        return;
+    igi1vm_vm_snapshot snapshot;
+    memset(&snapshot, 0, sizeof(snapshot));
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    igi1vm_status status = igi1vm_vm_step(self->vm_session, &snapshot,
+                                          message, sizeof(message));
+    self->last_snapshot = snapshot;
+    self->last_instructions = (int)igi1vm_vm_instruction_count(self->vm_session);
+    self->has_snapshot = 1;
+    if (status == IGI1VM_ERROR_ARGUMENT) {
+        self->vm_state = IGI_VM_STATE_STOPPED;
+        self->last_outcome = IGI_OUTCOME_STOPPED;
+        log_message(self, "VM already stopped");
+    } else if (status != IGI1VM_OK) {
+        self->vm_state = IGI_VM_STATE_STOPPED;
+        self->last_outcome = IGI_OUTCOME_ERROR;
+        log_level(self, IGI_OUTPUT_ERROR,
+                  message[0] != '\0' ? message : "VM step failed");
+    } else {
+        self->vm_state = snapshot.stop != 0 ? IGI_VM_STATE_STOPPED : IGI_VM_STATE_PAUSED;
+        self->last_outcome = snapshot.error != 0 ? IGI_OUTCOME_ERROR
+                                                 : (snapshot.stop != 0 ? IGI_OUTCOME_STOPPED
+                                                                       : IGI_OUTCOME_STEPPED);
+        char line[160];
+        snprintf(line, sizeof(line),
+                 "Step: pc %d, sp %d, tsp %d, depth %d, error %d, instructions %d",
+                 (int)snapshot.pc, (int)snapshot.sp, (int)snapshot.tsp,
+                 (int)snapshot.stack_depth, (int)snapshot.error,
+                 self->last_instructions);
+        log_message(self, line);
+    }
+    update_inspector(self);
+    vm_refresh_preview(self);
 }
 
 /* Decompile the active image into a fresh tab.  The text lands in the temp
@@ -792,6 +1117,7 @@ static void decompile_to_tab(IgiGtkWindow *self, int to_qsc)
                   "Open or compile a .qvm image before decompiling it");
         return;
     }
+    vm_invalidate(self);
     const char *temp_dir = getenv("TMPDIR");
     if (temp_dir == NULL || temp_dir[0] == '\0')
         temp_dir = "/tmp";
@@ -894,6 +1220,7 @@ static void action_inspect(GSimpleAction *action, GVariant *parameter, gpointer 
                   "Open or compile a .qvm image before inspecting it");
         return;
     }
+    vm_invalidate(self);
     char summary[8192];
     summary[0] = '\0';
     char message[IGI_GTK_MESSAGE_CHARS] = "";
@@ -1057,7 +1384,10 @@ static void action_about(GSimpleAction *action, GVariant *parameter, gpointer us
                                    "IGI QVM - Q-Virtual Machine");
     gtk_about_dialog_set_version(GTK_ABOUT_DIALOG(dialog), igi1vm_version());
     gtk_about_dialog_set_comments(GTK_ABOUT_DIALOG(dialog),
-                                  "QSC and QVM editor for Project I.G.I. (2000)");
+        "QSC and QVM editor for Project I.G.I. (2000).\n"
+        "Written in the C-Plus language (C+) with the C-Plus 0.5.0 compiler, "
+        "and a GTK 4 + GtkSourceView GUI.\n"
+        "The IGI VM is built from the original recovered source by HeavenHM.");
     gtk_window_set_transient_for(GTK_WINDOW(dialog), self->window);
     gtk_window_set_modal(GTK_WINDOW(dialog), TRUE);
     gtk_window_present(GTK_WINDOW(dialog));
@@ -1069,6 +1399,36 @@ static void action_quit(GSimpleAction *action, GVariant *parameter, gpointer use
     (void)parameter;
     IgiGtkWindow *self = (IgiGtkWindow *)user_data;
     gtk_window_destroy(self->window);
+}
+
+static void on_preview_frame_chosen(const char *path, gpointer user_data)
+{
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self == NULL || self->preview_panel == NULL)
+        return;
+    igi_preview_panel_set_frame(self->preview_panel, path);
+    snprintf(self->preview_path, sizeof(self->preview_path), "%s", path);
+    char ini_path[IGI_GTK_PATH_CHARS];
+    igi_gtk_settings_path(ini_path, sizeof(ini_path));
+    igi_gtk_settings_write_value(ini_path, "gui", "frame", path);
+}
+
+static void action_settings(GSimpleAction *action, GVariant *parameter,
+                            gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->settings_window != NULL) {
+        gtk_window_present(self->settings_window);
+        return;
+    }
+    GtkWindow *dialog = igi_settings_dialog_new(self->window);
+    if (dialog == NULL)
+        return;
+    self->settings_window = dialog;
+    g_object_add_weak_pointer(G_OBJECT(dialog), (gpointer *)&self->settings_window);
+    gtk_window_present(dialog);
 }
 
 static const GActionEntry window_actions[] = {
@@ -1085,6 +1445,13 @@ static const GActionEntry window_actions[] = {
     { "save-as", action_save_as, NULL, NULL, NULL },
     { "compile", action_compile, NULL, NULL, NULL },
     { "run", action_run, NULL, NULL, NULL },
+    { "vm-start", action_vm_start, NULL, NULL, NULL },
+    { "vm-pause", action_vm_pause, NULL, NULL, NULL },
+    { "vm-resume", action_vm_resume, NULL, NULL, NULL },
+    { "vm-stop", action_vm_stop, NULL, NULL, NULL },
+    { "vm-step", action_vm_step, NULL, NULL, NULL },
+    { "vm-reset", action_vm_reset, NULL, NULL, NULL },
+    { "settings", action_settings, NULL, NULL, NULL },
     { "close-tab", action_close_tab, NULL, NULL, NULL },
     { "find", action_find, NULL, NULL, NULL },
     { "find-next", action_find_next, NULL, NULL, NULL },
@@ -1145,6 +1512,22 @@ static GMenuModel *build_menu_model(void)
     g_menu_append(view, "Version", "win.version");
     g_menu_append_submenu(menu, "View", G_MENU_MODEL(view));
     g_object_unref(view);
+
+    GMenu *vm = g_menu_new();
+    g_menu_append(vm, "Start VM", "win.vm-start");
+    g_menu_append(vm, "Pause VM", "win.vm-pause");
+    g_menu_append(vm, "Resume VM", "win.vm-resume");
+    g_menu_append(vm, "Stop VM", "win.vm-stop");
+    g_menu_append(vm, "Step Instruction", "win.vm-step");
+    g_menu_append(vm, "Reset VM", "win.vm-reset");
+    g_menu_append(vm, "Run to End", "win.run");
+    g_menu_append_submenu(menu, "VM", G_MENU_MODEL(vm));
+    g_object_unref(vm);
+
+    GMenu *settings = g_menu_new();
+    g_menu_append(settings, "Settings...", "win.settings");
+    g_menu_append_submenu(menu, "Settings", G_MENU_MODEL(settings));
+    g_object_unref(settings);
 
     GMenu *help = g_menu_new();
     g_menu_append(help, "About IGI QVM", "win.about");
@@ -1235,6 +1618,20 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     build_toolbar_button(header, "Decompile", "win.decompile-qsc",
                          "Decompile the image to QSC (File > Decompile to QAS for the disassembly)");
     build_toolbar_button(header, "Run", "win.run", "Run the compiled QVM image");
+    GtkWidget *vm_button = gtk_menu_button_new();
+    gtk_menu_button_set_label(GTK_MENU_BUTTON(vm_button), "VM");
+    gtk_widget_set_tooltip_text(vm_button, "VM session controls");
+    GMenu *vm_menu = g_menu_new();
+    g_menu_append(vm_menu, "Start", "win.vm-start");
+    g_menu_append(vm_menu, "Pause", "win.vm-pause");
+    g_menu_append(vm_menu, "Resume", "win.vm-resume");
+    g_menu_append(vm_menu, "Stop", "win.vm-stop");
+    g_menu_append(vm_menu, "Step", "win.vm-step");
+    g_menu_append(vm_menu, "Reset", "win.vm-reset");
+    g_menu_append(vm_menu, "Run to End", "win.run");
+    g_menu_append(vm_menu, "Settings...", "win.settings");
+    gtk_menu_button_set_menu_model(GTK_MENU_BUTTON(vm_button), G_MENU_MODEL(vm_menu));
+    gtk_header_bar_pack_start(GTK_HEADER_BAR(header), vm_button);
     GtkWidget *menu_button = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
     GMenuModel *menu_model = build_menu_model();
@@ -1295,6 +1692,11 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     self->opcodes_panel = igi_opcodes_panel_new();
     gtk_notebook_append_page(GTK_NOTEBOOK(self->panel_area), self->opcodes_panel,
                              gtk_label_new("Opcodes"));
+    self->preview_panel = igi_preview_panel_new();
+    igi_preview_panel_set_frame_handler(self->preview_panel,
+                                        on_preview_frame_chosen, self);
+    gtk_notebook_append_page(GTK_NOTEBOOK(self->panel_area), self->preview_panel,
+                             gtk_label_new("Screen"));
     gtk_paned_set_end_child(GTK_PANED(workspace), self->panel_area);
     gtk_paned_set_resize_end_child(GTK_PANED(workspace), FALSE);
     gtk_paned_set_position(GTK_PANED(paned), 240);
@@ -1306,6 +1708,8 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     gtk_widget_set_margin_end(status_box, 8);
     gtk_widget_set_margin_top(status_box, 4);
     gtk_widget_set_margin_bottom(status_box, 4);
+    self->vm_state_label = gtk_label_new("VM: STOPPED");
+    gtk_box_append(GTK_BOX(status_box), self->vm_state_label);
     self->path_label = gtk_label_new("No file open");
     gtk_label_set_xalign(GTK_LABEL(self->path_label), 0.0f);
     gtk_label_set_ellipsize(GTK_LABEL(self->path_label), PANGO_ELLIPSIZE_MIDDLE);
@@ -1319,6 +1723,17 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     apply_style_scheme(self);
     create_tab(self);
     update_status(self);
+    {
+        char ini_path[IGI_GTK_PATH_CHARS];
+        char frame_path[IGI_GTK_PATH_CHARS];
+        igi_gtk_settings_path(ini_path, sizeof(ini_path));
+        if (igi_gtk_settings_read_value(ini_path, "gui", "frame", frame_path,
+                                        sizeof(frame_path)) == 1 &&
+            frame_path[0] != '\0') {
+            snprintf(self->preview_path, sizeof(self->preview_path), "%s", frame_path);
+            igi_preview_panel_set_frame(self->preview_panel, frame_path);
+        }
+    }
     update_inspector(self);
     log_message(self, "Ready. Open a .qsc source or a .qvm image.");
 
@@ -1394,6 +1809,20 @@ void igi_gtk_window_install_accelerators(GtkApplication *application)
                                           (const char *[]){ "F1", NULL });
     gtk_application_set_accels_for_action(application, "win.run",
                                           (const char *[]){ "<Control>r", NULL });
+    gtk_application_set_accels_for_action(application, "win.vm-start",
+                                          (const char *[]){ "F5", NULL });
+    gtk_application_set_accels_for_action(application, "win.vm-pause",
+                                          (const char *[]){ "F6", NULL });
+    gtk_application_set_accels_for_action(application, "win.vm-resume",
+                                          (const char *[]){ "F7", NULL });
+    gtk_application_set_accels_for_action(application, "win.vm-stop",
+                                          (const char *[]){ "F8", NULL });
+    gtk_application_set_accels_for_action(application, "win.vm-reset",
+                                          (const char *[]){ "F9", NULL });
+    gtk_application_set_accels_for_action(application, "win.vm-step",
+                                          (const char *[]){ "F10", NULL });
+    gtk_application_set_accels_for_action(application, "win.settings",
+                                          (const char *[]){ "<Control>comma", NULL });
     gtk_application_set_accels_for_action(application, "win.close-tab",
                                           (const char *[]){ "<Control>w", NULL });
     gtk_application_set_accels_for_action(application, "win.find",
@@ -1415,6 +1844,13 @@ void igi_gtk_window_destroy(IgiGtkWindow *window)
 {
     if (window == NULL)
         return;
+    vm_close_session(window);
+    if (window->settings_window != NULL) {
+        g_object_remove_weak_pointer(G_OBJECT(window->settings_window),
+                                     (gpointer *)&window->settings_window);
+        gtk_window_destroy(window->settings_window);
+        window->settings_window = NULL;
+    }
     for (guint index = 0; index < window->tabs->len; index++) {
         IgiGtkTab *tab = g_ptr_array_index(window->tabs, index);
         g_clear_object(&tab->search_context);

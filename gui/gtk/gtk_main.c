@@ -2,7 +2,7 @@
  * igi1vm GTK4 editor entry point.
  *
  *   igi1vm-gui [--qsc FILE | --qvm FILE | FILE] [--theme dark|light]
- *              [--shot FILE.png] [--frames N]
+ *              [--actions NAME[,NAME...]] [--shot FILE.png] [--frames N]
  */
 #include <gtk/gtk.h>
 #include <stdio.h>
@@ -16,6 +16,7 @@ typedef struct LaunchOptions {
     GPtrArray *open_paths;
     const char *theme;
     const char *shot_path;
+    const char *actions;
     int frames;
     int run_after_open;
 } LaunchOptions;
@@ -30,7 +31,8 @@ static void print_usage(void)
 {
     printf("IGI QVM - Q-Virtual Machine (GTK4 + GtkSourceView)\n"
            "usage: igi1vm-gui [FILE ...] [--run] [--theme dark|light]\n"
-           "                  [--shot FILE.png] [--frames N] [--version] [--help]\n");
+           "                  [--actions NAME,...] [--shot FILE.png] [--frames N]\n"
+           "                  [--version] [--help]\n");
 }
 
 static int parse_arguments(int argc, char **argv, LaunchOptions *options)
@@ -63,6 +65,10 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
         }
         if (strcmp(argument, "--run") == 0) {
             options->run_after_open = 1;
+            continue;
+        }
+        if (strcmp(argument, "--actions") == 0 && index + 1 < argc) {
+            options->actions = argv[++index];
             continue;
         }
         if (strcmp(argument, "--frames") == 0 && index + 1 < argc) {
@@ -105,6 +111,18 @@ static void on_activate(GtkApplication *application, gpointer user_data)
     if (state->options.run_after_open) {
         GtkWindow *window = igi_gtk_window_widget(state->window);
         g_action_group_activate_action(G_ACTION_GROUP(window), "run", NULL);
+    }
+    if (state->options.actions != NULL) {
+        GtkWindow *window = igi_gtk_window_widget(state->window);
+        char *names = g_strdup(state->options.actions);
+        char **parts = g_strsplit(names, ",", -1);
+        for (int index = 0; parts[index] != NULL; index++) {
+            g_strstrip(parts[index]);
+            if (parts[index][0] != '\0')
+                g_action_group_activate_action(G_ACTION_GROUP(window), parts[index], NULL);
+        }
+        g_strfreev(parts);
+        g_free(names);
     }
     if (state->options.shot_path != NULL) {
         int delay = state->options.frames > 0 ? state->options.frames * 50 : 900;

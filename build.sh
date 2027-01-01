@@ -169,7 +169,8 @@ if true; then
         GTK_DEFINE="-DIGI_GTK_LANGUAGE_DIR=\"$ROOT/gui/gtk/language-specs\""
         GTK_SOURCES="$ROOT/gui/gtk/gtk_document.c $ROOT/gui/gtk/gtk_window.c $ROOT/gui/gtk/gtk_main.c \
             $ROOT/gui/gtk/panel_common.c $ROOT/gui/gtk/panel_model.c $ROOT/gui/gtk/panel_explorer.c \
-            $ROOT/gui/gtk/panel_output.c $ROOT/gui/gtk/panel_inspector.c $ROOT/gui/gtk/panel_opcodes.c"
+            $ROOT/gui/gtk/panel_output.c $ROOT/gui/gtk/panel_inspector.c $ROOT/gui/gtk/panel_opcodes.c \
+            $ROOT/gui/gtk/preview_panel.c $ROOT/gui/gtk/settings_dialog.c"
         GUI_OBJECTS="$OBJ/gui/gui_commands.o"
         for source in $GTK_SOURCES; do
             name=$(basename "$source" .c)

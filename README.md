@@ -243,7 +243,10 @@ opcodes through the recovered handler table.
 ## 🖥️ GUI
 
 `igi1vm` ships a **GTK4 + GtkSourceView** editor window (`gui/gtk/`) on top
-of the same public C API as the CLI: `gui/gtk/gtk_document.c` handles open,
+of the same public C API as the CLI. The application and the GTK 4 +
+GtkSourceView GUI are written in the C-Plus language (C+) with the C-Plus
+0.5.0 compiler; the IGI VM is built from the original recovered source by
+HeavenHM. `gui/gtk/gtk_document.c` handles open,
 save and compile through `igi1vm_compile_qsc`, `igi1vm_compile`,
 `igi1vm_decompile_qsc` and `igi1vm_read_image_info`, so no VM logic lives in
 the window and the document behaviour is testable without a display.
@@ -266,16 +269,19 @@ Inspector / Opcodes notebook on the right.
   marker and a close button; each tab keeps its own document, language and
   search context. `Ctrl+W` closes the active tab.
 * **Toolbar and menu** — the header bar keeps three primary controls:
-  **Compile**, **Decompile** and **Run**. Everything else lives in the menu
-  button: Open, Save, Save As, Close Tab, Compile QVM, Assemble QVM, Decompile
-  to QAS / to QSC, Save Compiled QVM, Run, Quit, Undo/Redo, Find next/previous,
-  Clear Output, Inspect Image, List Sections, the dark/light theme switch,
-  Version and About, with the same shortcuts: `Ctrl+O` open, `Ctrl+S` save,
-  `Ctrl+Shift+S` save as, `Ctrl+B` compile, `Ctrl+Shift+B` assemble, `Ctrl+D`
-  decompile, `Ctrl+Shift+D` decompile to QSC, `Ctrl+I` inspect, `Ctrl+L` list
-  sections, `Ctrl+K` clear output, `F1` version, `Ctrl+R` run, `Ctrl+W` close
-  tab, `Ctrl+F` find, `F3` / `Shift+F3` find next/previous, `Ctrl+Z` /
-  `Ctrl+Shift+Z` undo/redo, `Ctrl+Q` quit.
+  **Compile**, **Decompile** and **Run**, plus a **VM** menu with Start,
+  Pause, Resume, Stop, Step, Reset, Run to End and Settings. Everything else
+  lives in the menu button: Open, Save, Save As, Close Tab, Compile QVM,
+  Assemble QVM, Decompile to QAS / to QSC, Save Compiled QVM, Run, Quit,
+  Undo/Redo, Find next/previous, Clear Output, Inspect Image, List Sections,
+  the dark/light theme switch, Version and About, with the same shortcuts:
+  `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+B` compile,
+  `Ctrl+Shift+B` assemble, `Ctrl+D` decompile, `Ctrl+Shift+D` decompile to
+  QSC, `Ctrl+I` inspect, `Ctrl+L` list sections, `Ctrl+K` clear output, `F1`
+  version, `Ctrl+R` run, `F5` start, `F6` pause, `F7` resume, `F8` stop,
+  `F9` reset, `F10` step, `Ctrl+,` settings, `Ctrl+W` close tab, `Ctrl+F`
+  find, `F3` / `Shift+F3` find next/previous, `Ctrl+Z` / `Ctrl+Shift+Z`
+  undo/redo, `Ctrl+Q` quit.
 * **Compile QVM / Assemble** — a QSC buffer is compiled with
   `igi1vm_compile_qsc`; a QVM-assembly buffer with `igi1vm_compile`. The image
   is written to a scratch path under the temp directory, never beside the
@@ -293,12 +299,27 @@ Inspector / Opcodes notebook on the right.
 * **Find and replace** — the search bar uses GtkSourceSearch to highlight
   matches, select the next/previous match with wrap-around and report the
   match count, with replace and replace-all.
-* **Run** executes the active tab's compiled image on a live VM session
-  (`igi1vm_vm_open` / `igi1vm_vm_run`) and reports the final `pc`, `sp`, `tsp`,
-  stack depth, error code and executed instruction count.
-* **Settings** — the dark / light theme switch is persisted as
-  `[gui] theme = dark|light` in `igi1vm.ini` (or the file named by
-  `IGI1VM_INI`), preserving all other sections and keys.
+* **VM session controls** — **Run** executes the active tab's compiled image
+  to the end on a live VM session (`igi1vm_vm_open` / `igi1vm_vm_run`) and
+  reports the final `pc`, `sp`, `tsp`, stack depth, error code and executed
+  instruction count. The VM menu's **Start**, **Pause**, **Resume**, **Stop**,
+  **Step** and **Reset** drive the same session (timed in 16 ms slices), and
+  the status strip beside the status bar shows the live VM state (`STOPPED`,
+  `RUNNING`, `PAUSED`) with PC, instruction count and stack depth while the
+  Inspector shows the full snapshot.
+* **Mini screen** — the right-hand **Screen** tab shows a compact thumbnail of
+  a captured PNG/JPG runtime frame, refreshed after each run or session tick;
+  **Choose frame** picks the image and remembers it as `[gui] frame` in
+  `igi1vm.ini`, and **Open larger** shows it in its own window.
+* **Settings** — the **VM > Settings...** dialog reads every key of
+  `igi1vm.ini` (or the file named by `IGI1VM_INI`) fresh from disk, edits the
+  rows in place, and writes them back to that same file, preserving comments,
+  sections and unknown keys. The dark / light theme switch is persisted as
+  `[gui] theme = dark|light` in the same file.
+* **About** — the About dialog and this README state that the application and
+  its GTK 4 + GtkSourceView GUI are written in the C-Plus language (C+, C-Plus
+  0.5.0 compiler), and that the IGI VM is built from the original recovered
+  source by HeavenHM.
 
 ```sh
 ./build/igi1vm-gui                                    # open the window
@@ -310,8 +331,10 @@ Inspector / Opcodes notebook on the right.
 ```
 
 Options: `--qsc FILE` (alias `--qas FILE`), `--qvm FILE`, `--run` (run the
-opened image), `--theme dark|light`, `--shot FILE.png`, `--frames N`,
-`--version`, `--help`; each bare file argument opens in its own tab.
+opened image), `--theme dark|light`, `--actions name[,name...]` (activate
+window actions such as `compile,run` or `vm-start,vm-step` after opening),
+`--shot FILE.png`, `--frames N`, `--version`, `--help`; each bare file
+argument opens in its own tab.
 
 The headless tests cover the document layer (content sniffing, open, edit,
 save, QSC compile, QVM decompile, scratch-only image output, missing files,

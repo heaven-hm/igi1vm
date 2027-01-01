@@ -68,7 +68,6 @@ static int ends_with(const char *text, const char *suffix)
 int main(void)
 {
     igi1vm_init();
-
     const char *qsc_path = "/tmp/igi1vm_gtk_editor_sample.qsc";
     const char *qvm_path = "/tmp/igi1vm_gtk_editor_sample.qvm";
     const char *saved_path = "/tmp/igi1vm_gtk_editor_saved.qsc";
@@ -212,6 +211,142 @@ int main(void)
               strstr(settings_text, "theme = light") != NULL,
           "the appended [gui] section keeps the existing sections");
     free(settings_text);
+
+    IgiGtkIniRow rows[IGI_GTK_INI_MAX_ROWS];
+    char ini_value[IGI_GTK_INI_VALUE_CHARS] = "";
+    write_text(ini_path, "[gui]\ntheme = dark\nframe = /tmp/frame.png\n\n[weapon]\nscript = weapons.qvm\n");
+    int row_count = igi_gtk_settings_read_rows(ini_path, rows,
+                                               (int)(sizeof(rows) / sizeof(rows[0])));
+    CHECK(row_count == 3 && strcmp(rows[0].section, "gui") == 0 &&
+              strcmp(rows[0].key, "theme") == 0 &&
+              strcmp(rows[0].value, "dark") == 0 &&
+              strcmp(rows[1].key, "frame") == 0 &&
+              strcmp(rows[1].value, "/tmp/frame.png") == 0 &&
+              strcmp(rows[2].section, "weapon") == 0 &&
+              strcmp(rows[2].key, "script") == 0,
+          "the settings reader enumerates every section and key fresh from disk");
+    CHECK(igi_gtk_settings_read_rows("/tmp/igi1vm_gtk_editor_missing.ini", rows,
+                                     (int)(sizeof(rows) / sizeof(rows[0]))) == 0 &&
+              igi_gtk_settings_read_value("/tmp/igi1vm_gtk_editor_missing.ini",
+                                          "gui", "frame", ini_value,
+                                          sizeof(ini_value)) == 0,
+          "a missing ini file has no rows or values");
+    CHECK(igi_gtk_settings_read_value(ini_path, "gui", "frame", ini_value,
+                                      sizeof(ini_value)) == 1 &&
+              strcmp(ini_value, "/tmp/frame.png") == 0,
+          "a frame path is read back from [gui]");
+    CHECK(igi_gtk_settings_write_value(ini_path, "gui", "frame", "/tmp/other.png") == 1 &&
+              igi_gtk_settings_read_value(ini_path, "gui", "frame", ini_value,
+                                          sizeof(ini_value)) == 1 &&
+              strcmp(ini_value, "/tmp/other.png") == 0,
+          "writing an existing key updates it in the same file");
+    settings_text = read_text(ini_path);
+    CHECK(settings_text != NULL && strstr(settings_text, "theme = dark") != NULL &&
+              strstr(settings_text, "script = weapons.qvm") != NULL &&
+              strstr(settings_text, "/tmp/frame.png") == NULL,
+          "writing a key preserves the other sections and keys");
+    free(settings_text);
+    CHECK(igi_gtk_settings_write_value(ini_path, "preview", "enabled", "true") == 1 &&
+              igi_gtk_settings_read_value(ini_path, "preview", "enabled", ini_value,
+                                          sizeof(ini_value)) == 1 &&
+              strcmp(ini_value, "true") == 0,
+          "writing a key in a missing section appends the section");
+    settings_text = read_text(ini_path);
+    CHECK(settings_text != NULL && strstr(settings_text, "[preview]") != NULL &&
+              strstr(settings_text, "enabled = true") != NULL &&
+              strstr(settings_text, "script = weapons.qvm") != NULL,
+          "an appended section keeps the existing file contents");
+    free(settings_text);
+
+    const char *bad_qas_path = "/tmp/igi1vm_gtk_editor_bad.qas";
+    const char *bad_qas_qvm = "/tmp/igi1vm_gtk_editor_bad_qas.qvm";
+    const char *bad_qsc_path = "/tmp/igi1vm_gtk_editor_bad.qsc";
+    const char *bad_qsc_qvm = "/tmp/igi1vm_gtk_editor_bad_qsc.qvm";
+    remove(bad_qas_path);
+    remove(bad_qas_qvm);
+    remove(bad_qsc_path);
+    remove(bad_qsc_qvm);
+    const char *bad_buffers[] = {
+        "PUSH\n",
+        "FROBNICATE 1\nPUSH1\nBRK\n",
+        "POP NOPE\nBRK\n",
+    };
+    int malformed_count = (int)(sizeof(bad_buffers) / sizeof(bad_buffers[0]));
+    for (int index = 0; index < malformed_count; index++) {
+        write_text(bad_qas_path, bad_buffers[index]);
+        IgiGtkDocument bad_assembly;
+        igi_gtk_document_init(&bad_assembly);
+        CHECK(igi_gtk_document_open(&bad_assembly, bad_qas_path, message,
+                                    sizeof(message)) == 1,
+              "a malformed QAS script still opens in the editor");
+        message[0] = '\0';
+        CHECK(igi_gtk_document_compile(&bad_assembly, bad_qas_qvm, message,
+                                       sizeof(message)) == 0 &&
+                  message[0] != '\0' && bad_assembly.has_image == 0,
+              "compiling a malformed QAS script fails with a message and no image");
+        igi_gtk_document_release(&bad_assembly);
+        remove(bad_qas_qvm);
+    }
+    const char *loose_buffers[] = {
+        "",
+        "PUSH 99999999999999999999\nBRK\n",
+    };
+    for (int index = 0; index < 2; index++) {
+        write_text(bad_qas_path, loose_buffers[index]);
+        IgiGtkDocument loose_assembly;
+        igi_gtk_document_init(&loose_assembly);
+        CHECK(igi_gtk_document_open(&loose_assembly, bad_qas_path, message,
+                                    sizeof(message)) == 1,
+              "an empty or oversized QAS script still opens in the editor");
+        message[0] = '\0';
+        int compiled = igi_gtk_document_compile(&loose_assembly, bad_qas_qvm,
+                                                message, sizeof(message));
+        CHECK(message[0] != '\0' &&
+                  ((compiled == 1 && loose_assembly.has_image == 1) ||
+                   (compiled == 0 && loose_assembly.has_image == 0)),
+              "compiling an empty or oversized QAS script reports a consistent result");
+        igi_gtk_document_release(&loose_assembly);
+        remove(bad_qas_qvm);
+    }
+    const char *bad_qsc_buffers[] = {
+        "Task_New(2001, \"unterminated",
+        "This_Is_Not_A_Function(;\n",
+    };
+    int bad_qsc_count = (int)(sizeof(bad_qsc_buffers) / sizeof(bad_qsc_buffers[0]));
+    for (int index = 0; index < bad_qsc_count; index++) {
+        write_text(bad_qsc_path, bad_qsc_buffers[index]);
+        IgiGtkDocument bad_source;
+        igi_gtk_document_init(&bad_source);
+        CHECK(igi_gtk_document_open(&bad_source, bad_qsc_path, message,
+                                    sizeof(message)) == 1,
+              "a malformed QSC script still opens in the editor");
+        message[0] = '\0';
+        CHECK(igi_gtk_document_compile(&bad_source, bad_qsc_qvm, message,
+                                       sizeof(message)) == 0 &&
+                  message[0] != '\0' && bad_source.has_image == 0,
+              "compiling a malformed QSC script fails with a message and no image");
+        igi_gtk_document_release(&bad_source);
+        remove(bad_qsc_qvm);
+    }
+    write_text(bad_qsc_path, "");
+    IgiGtkDocument empty_source;
+    igi_gtk_document_init(&empty_source);
+    CHECK(igi_gtk_document_open(&empty_source, bad_qsc_path, message,
+                                sizeof(message)) == 1,
+          "an empty QSC script still opens in the editor");
+    message[0] = '\0';
+    int empty_compiled = igi_gtk_document_compile(&empty_source, bad_qsc_qvm,
+                                                  message, sizeof(message));
+    CHECK(message[0] != '\0' &&
+              ((empty_compiled == 1 && empty_source.has_image == 1) ||
+               (empty_compiled == 0 && empty_source.has_image == 0)),
+          "compiling an empty QSC script reports a consistent result");
+    igi_gtk_document_release(&empty_source);
+    remove(bad_qsc_qvm);
+    remove(bad_qas_path);
+    remove(bad_qas_qvm);
+    remove(bad_qsc_path);
+    remove(bad_qsc_qvm);
 
     unsetenv("IGI1VM_INI");
     remove(qsc_path);

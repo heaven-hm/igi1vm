@@ -1,8 +1,8 @@
 # igi1vm GTK4 panels
 
-The four panes of the GTK4 `igi1vm` front end, kept as self-contained widgets
-so the window shell (`gui/gtk_app.c`) only wires them to the public C API in
-`include/igi1vm.h`:
+The panes of the GTK4 `igi1vm` front end, kept as self-contained widgets so
+the window shell (`gui/gtk/gtk_window.c`) only wires them to the public C API
+in `include/igi1vm.h`:
 
 | Panel | Module | Widget API |
 | --- | --- | --- |
@@ -10,6 +10,8 @@ so the window shell (`gui/gtk_app.c`) only wires them to the public C API in
 | Output log | `panel_output.c` | `igi_output_panel_new()`, `append(level, text)`, `clear` |
 | VM inspector | `panel_inspector.c` | `igi_inspector_panel_new()`, `set_snapshot(snapshot, instructions, outcome)`, `clear` |
 | Opcode reference | `panel_opcodes.c` | `igi_opcodes_panel_new()`, `set_filter(text)` |
+| Mini screen | `preview_panel.c` | `igi_preview_panel_new()`, `set_frame(path)`, `refresh()`, `set_frame_handler()` |
+| Settings dialog | `settings_dialog.c` | `igi_settings_dialog_new(parent)` — edits `igi1vm.ini` rows in place |
 
 `panel_model.c` holds the GTK-free model behind the panels (opcode table
 filtering, the levelled output log, inspector naming/formatting helpers and
