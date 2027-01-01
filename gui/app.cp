@@ -433,7 +433,6 @@ void GuiApp::draw_explorer_pane(struct nk_context *ctx, float height)
         }
         nk_group_end(ctx);
     }
-    nk_layout_row_end(ctx);
 }
 
 void GuiApp::draw_screen_tab(struct nk_context *ctx, int screen_index,
