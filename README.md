@@ -11,7 +11,7 @@
 
 ## Overview
 
-`igi1vm` is a standalone toolchain for the QVM bytecode used by **Project I.G.I.
+`igi1vm` is a standalone toolchain for the IGI `VM` used by **Project I.G.I.
 (2000)**. It assembles the game's QVM text dialect into `.qvm` images,
 disassembles images back into assembler-ready text, decompiles them into QSC
 script source, inspects their headers and tables, and executes bytecode on a
@@ -251,76 +251,6 @@ save and compile through `igi1vm_compile_qsc`, `igi1vm_compile`,
 `igi1vm_decompile_qsc` and `igi1vm_read_image_info`, so no VM logic lives in
 the window and the document behaviour is testable without a display.
 
-The window is titled **IGI QVM - Q-Virtual Machine**: a file explorer on the
-left, the tabbed editor with the OUTPUT panel in the centre, and an
-Inspector / Opcodes notebook on the right.
-
-* **Editor** — a GtkSourceView with line numbers, current-line highlight,
-  matching brackets, 4-space auto-indent and syntax highlighting for both QSC
-  and QVM assembly. The language definitions live in
-  `gui/gtk/language-specs/` (`qsc.lang`, `qvm-assembly.lang`); the style
-  scheme follows the dark/light theme. `IGI1VM_LANGUAGE_DIR` overrides the
-  installed language directory.
-* **Opening a file** is decided by content, not extension: a file that starts
-  with the `LOOP` magic of a compiled image is decompiled to QSC in the buffer
-  (`igi1vm_decompile_qsc`) and remembered as the image of that buffer; any
-  other file opens as text, with `.qas` files treated as QVM assembly.
-* **Document tabs** — every opened file gets its own tab with a modified
-  marker and a close button; each tab keeps its own document, language and
-  search context. `Ctrl+W` closes the active tab.
-* **Toolbar and menu** — the header bar keeps four primary controls:
-  **Open**, **Save**, **Compile** and **Run**, plus a **VM** menu with Start,
-  Pause, Resume, Stop, Step, Reset, Run to End and Settings. Everything else
-  lives in the menu button: Save As, Close Tab, Compile QVM, Assemble QVM,
-  Decompile to QAS / to QSC, Save Compiled QVM, Quit, Undo/Redo, Find
-  next/previous, Clear Output, Inspect Image, List Sections, the dark/light
-  theme switch, Version and About, with the same shortcuts:
-  `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+B` compile,
-  `Ctrl+Shift+B` assemble, `Ctrl+D` decompile, `Ctrl+Shift+D` decompile to
-  QSC, `Ctrl+I` inspect, `Ctrl+L` list sections, `Ctrl+K` clear output, `F1`
-  version, `Ctrl+R` run, `F5` start, `F6` pause, `F7` resume, `F8` stop,
-  `F9` reset, `F10` step, `Ctrl+,` settings, `Ctrl+W` close tab, `Ctrl+F`
-  find, `F3` / `Shift+F3` find next/previous, `Ctrl+Z` / `Ctrl+Shift+Z`
-  undo/redo, `Ctrl+Q` quit.
-* **Compile QVM / Assemble** — a QSC buffer is compiled with
-  `igi1vm_compile_qsc`; a QVM-assembly buffer with `igi1vm_compile`. The image
-  is written to a scratch path under the temp directory, never beside the
-  opened source; **Save Compiled QVM** copies it wherever the user chooses.
-* **Decompile / Inspect** — `win.decompile` and `win.decompile-qsc` write the
-  disassembly or decompiled source to scratch and open it in a new tab;
-  `win.inspect` prints `igi1vm -i`'s header and tables into OUTPUT, and
-  `win.list-sections` prints the configuration sections (all through
-  `gui/gui_commands.c`, the same code the CLI runs).
-* **Panels** (`gui/gtk/panel_*.c`, model in `panel_model.c`) — the explorer
-  walks the home directory and opens a file on click; OUTPUT is a levelled
-  message log with Clear; the Inspector shows the machine state and operand
-  stack of the last run; the Opcode Reference renders the 49-row table from
-  `docs/vm-spec.md` with a filter.
-* **Find and replace** — the search bar uses GtkSourceSearch to highlight
-  matches, select the next/previous match with wrap-around and report the
-  match count, with replace and replace-all.
-* **VM session controls** — **Run** executes the active tab's compiled image
-  to the end on a live VM session (`igi1vm_vm_open` / `igi1vm_vm_run`) and
-  reports the final `pc`, `sp`, `tsp`, stack depth, error code and executed
-  instruction count. The VM menu's **Start**, **Pause**, **Resume**, **Stop**,
-  **Step** and **Reset** drive the same session (timed in 16 ms slices), and
-  the status strip beside the status bar shows the live VM state (`STOPPED`,
-  `RUNNING`, `PAUSED`) with PC, instruction count and stack depth while the
-  Inspector shows the full snapshot.
-* **Mini screen** — the right-hand **Screen** tab shows a compact thumbnail of
-  a captured PNG/JPG runtime frame, refreshed after each run or session tick;
-  **Choose frame** picks the image and remembers it as `[gui] frame` in
-  `igi1vm.ini`, and **Open larger** shows it in its own window.
-* **Settings** — the **VM > Settings...** dialog reads every key of
-  `igi1vm.ini` (or the file named by `IGI1VM_INI`) fresh from disk, edits the
-  rows in place, and writes them back to that same file, preserving comments,
-  sections and unknown keys. The dark / light theme switch is persisted as
-  `[gui] theme = dark|light` in the same file.
-* **About** — the About dialog and this README state that the application and
-  its GTK 4 + GtkSourceView GUI are written in the C-Plus language (C+, C-Plus
-  0.5.0 compiler), and that the IGI VM is built from the original recovered
-  source by HeavenHM.
-
 ```sh
 ./build/igi1vm-gui                                    # open the window
 ./build/igi1vm-gui script.qsc                         # open a QSC source
@@ -426,8 +356,3 @@ values and stack types. `--seed` makes every sweep reproducible.
 ## ⚖️ License
 
 GPL-2.0. See [LICENSE](LICENSE).
-
-The QSC decompiler, QSC lexer/parser and QVM compiler in `src/qvm_image.c`,
-`src/qsc_*.c`, `src/qsc_*.h`, `src/decompile_qsc.c` and `src/compile_qsc.c` are
-ported from the QSC/QVM web editor (`heaven-hm/project-igi-qvm-editor-web`,
-`core/`), which is copyright Heaven-HM.
