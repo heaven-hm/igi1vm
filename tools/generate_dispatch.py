@@ -97,6 +97,7 @@ def main() -> int:
     recovered = ROOT / "recovered"
     source_files = sorted(
         path.stem for path in recovered.rglob("*.c")
+        if not any(part.startswith(".") for part in path.relative_to(recovered).parts)
     )
     declarations: dict[str, tuple[str, str, str]] = {}
     text = (recovered / "natives.h").read_text()

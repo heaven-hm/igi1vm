@@ -82,7 +82,11 @@ def main() -> int:
     call_pattern = re.compile(
         r'Script_Register(FunctionEx|IntFunction|Function)\s*\(([^;]*?)\);',
         re.S)
-    for source_file in sorted((args.source / 'src').rglob('*.c')):
+    source_root = args.source / 'src'
+    for source_file in sorted(
+        path for path in source_root.rglob('*.c')
+        if not any(part.startswith('.') for part in path.relative_to(source_root).parts)
+    ):
         text = source_file.read_text(errors='ignore')
         for match in call_pattern.finditer(text):
             variant, argument_text = match.groups()

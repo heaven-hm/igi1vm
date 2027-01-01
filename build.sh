@@ -15,6 +15,9 @@ ROOT=$(cd "$(dirname "$0")" && pwd)
 BUILD="$ROOT/build"
 OBJ="$BUILD/obj"
 
+# A failed C-Plus compile can leave temporary sources next to the originals.
+find "$ROOT" -name '.cplus-tmp-*' -type f -delete 2>/dev/null || true
+
 CPLUS="${CPLUS_BIN:-}"
 if [ -z "$CPLUS" ]; then
     SDK="${CPLUS_SDK:-$HOME/.capy/work/cplus-sdk-0.5.0}"
@@ -92,8 +95,12 @@ if true; then
     CORE_CODE="-fwrapv -fno-strict-aliasing -fsigned-char -w -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types -Wno-return-type -Wno-deprecated-non-prototype"
 
     echo "== compiling the recovered VM runtime"
-    find "$ROOT/recovered" -name '*.c' ! -name '.cplus-tmp-*' | sort | while IFS= read -r source; do
-        name=$(echo "${source#$ROOT/recovered/}" | tr '/' '_')
+    find "$ROOT/recovered" -name '*.c' | sort | while IFS= read -r source; do
+        relative="${source#$ROOT/recovered/}"
+        case "$relative" in
+            .*|*/.*) continue ;;
+        esac
+        name=$(echo "$relative" | tr '/' '_')
         printf '%s\n' "$source $OBJ/recovered/$name.o"
     done > "$OBJ/recovered.txt"
     xargs -P "$JOBS" -n 2 sh -c '
