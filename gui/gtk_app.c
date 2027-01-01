@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "igi1vm.h"
+#include "gtk_app.h"
 
 #define GTK_PATH_CHARS 512
 #define GTK_TEXT_CHARS 512
@@ -37,12 +38,55 @@ typedef struct GtkAppState {
 
 static GtkAppState app_state;
 
-static void app_log(const char *message)
+void gtk_app_log(const char *message)
 {
     GtkTextIter end;
+    if (app_state.output == NULL || message == NULL)
+        return;
     gtk_text_buffer_get_end_iter(app_state.output, &end);
     gtk_text_buffer_insert(app_state.output, &end, message, -1);
     gtk_text_buffer_insert(app_state.output, &end, "\n", -1);
+}
+
+static void app_log(const char *message)
+{
+    gtk_app_log(message);
+}
+
+GtkTextBuffer *gtk_app_editor_buffer(void)
+{
+    return app_state.source_buffer == NULL ? NULL
+                                           : GTK_TEXT_BUFFER(app_state.source_buffer);
+}
+
+GtkTextBuffer *gtk_app_output_buffer(void)
+{
+    return app_state.output == NULL ? NULL : GTK_TEXT_BUFFER(app_state.output);
+}
+
+const char *gtk_app_source_path(void)
+{
+    return app_state.source_path;
+}
+
+const char *gtk_app_qvm_path(void)
+{
+    return app_state.qvm_path;
+}
+
+void gtk_app_set_paths(const char *source_path, const char *qvm_path)
+{
+    if (source_path != NULL)
+        snprintf(app_state.source_path, sizeof(app_state.source_path), "%s", source_path);
+    if (qvm_path != NULL)
+        snprintf(app_state.qvm_path, sizeof(app_state.qvm_path), "%s", qvm_path);
+}
+
+void gtk_app_set_status(const char *text)
+{
+    if (app_state.status_label == NULL)
+        return;
+    gtk_label_set_text(GTK_LABEL(app_state.status_label), text == NULL ? "" : text);
 }
 
 static void set_source(const char *path, const char *text)
