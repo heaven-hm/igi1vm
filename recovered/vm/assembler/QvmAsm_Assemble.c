@@ -320,7 +320,7 @@ label_004bb6c4:
                         uint32_t ref_offset = *(uint32_t *)igi_ptr(ref_address + 8u);
                         if (defined == 0)
                             Asm_Error(localVar_620, string_Unknown_label_s_at_PC_08x_005477e8,
-                                      label_address + 0x1cu, ref_offset);
+                                      (const char *)igi_ptr(label_address + 0x1cu), ref_offset);
                         uint32_t patch_value = label_pc - *(uint32_t *)igi_ptr(ref_address + 0x0cu);
                         memcpy(patch_base + ref_offset, &patch_value, 4);
                         List_Remove((Node *)igi_ptr(ref_address));

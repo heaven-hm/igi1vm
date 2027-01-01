@@ -570,3 +570,217 @@ int igi_gtk_settings_save_theme(const char *theme)
     free(output.text);
     return saved;
 }
+
+int igi_gtk_settings_read_rows(const char *path, IgiGtkIniRow *rows, int max_rows)
+{
+    if (path == NULL || rows == NULL || max_rows <= 0)
+        return 0;
+    FILE *stream = fopen(path, "rb");
+    if (stream == NULL)
+        return 0;
+    char line[2048];
+    char section[IGI_GTK_INI_SECTION_CHARS] = "";
+    int count = 0;
+    while (count < max_rows && fgets(line, sizeof(line), stream) != NULL) {
+        trim_line(line);
+        if (line[0] == '\0' || line[0] == ';' || line[0] == '#')
+            continue;
+        if (line[0] == '[') {
+            char *close = strchr(line, ']');
+            if (close != NULL) {
+                close[0] = '\0';
+                trim_line(line + 1);
+                copy_string(section, sizeof(section), line + 1);
+            }
+            continue;
+        }
+        char *equals = strchr(line, '=');
+        if (equals == NULL)
+            continue;
+        equals[0] = '\0';
+        trim_line(line);
+        trim_line(equals + 1);
+        if (section[0] == '\0' || line[0] == '\0')
+            continue;
+        copy_string(rows[count].section, sizeof(rows[count].section), section);
+        copy_string(rows[count].key, sizeof(rows[count].key), line);
+        copy_string(rows[count].value, sizeof(rows[count].value), equals + 1);
+        count++;
+    }
+    fclose(stream);
+    return count;
+}
+
+int igi_gtk_settings_read_value(const char *path, const char *section,
+                                const char *key, char *value, size_t size)
+{
+    if (path == NULL || section == NULL || key == NULL)
+        return 0;
+    FILE *stream = fopen(path, "rb");
+    if (stream == NULL)
+        return 0;
+    char line[2048];
+    char current[IGI_GTK_INI_SECTION_CHARS] = "";
+    int found = 0;
+    while (!found && fgets(line, sizeof(line), stream) != NULL) {
+        trim_line(line);
+        if (line[0] == '\0' || line[0] == ';' || line[0] == '#')
+            continue;
+        if (line[0] == '[') {
+            char *close = strchr(line, ']');
+            if (close != NULL) {
+                close[0] = '\0';
+                trim_line(line + 1);
+                copy_string(current, sizeof(current), line + 1);
+            }
+            continue;
+        }
+        if (strcmp(current, section) != 0)
+            continue;
+        char *equals = strchr(line, '=');
+        if (equals == NULL)
+            continue;
+        equals[0] = '\0';
+        trim_line(line);
+        trim_line(equals + 1);
+        if (strcmp(line, key) == 0) {
+            if (value != NULL && size > 0)
+                copy_string(value, size, equals + 1);
+            found = 1;
+        }
+    }
+    fclose(stream);
+    return found;
+}
+
+/* Rewrite `key = value` under `section` in the ini file at `path`, keeping
+ * every other line, comment and section untouched.  Missing keys are added
+ * to their section (and missing sections appended). */
+int igi_gtk_settings_write_value(const char *path, const char *section,
+                                 const char *key, const char *value)
+{
+    if (path == NULL || section == NULL || key == NULL || value == NULL)
+        return 0;
+    char *existing = NULL;
+    size_t existing_length = 0;
+    char read_message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (!read_entire_file(path, &existing, &existing_length, read_message,
+                          sizeof(read_message))) {
+        existing = NULL;
+        existing_length = 0;
+    }
+
+    SettingsBuffer output = { NULL, 0, 0 };
+    char current[IGI_GTK_INI_SECTION_CHARS] = "";
+    int seen_section = 0;
+    int wrote_value = 0;
+    int in_target = 0;
+    char entry[IGI_GTK_INI_KEY_CHARS + IGI_GTK_INI_VALUE_CHARS + 8];
+    snprintf(entry, sizeof(entry), "%s = %s\n", key, value);
+
+    size_t position = 0;
+    while (position < existing_length) {
+        size_t line_start = position;
+        while (position < existing_length && existing[position] != '\n')
+            position++;
+        size_t line_end = position;
+        if (position < existing_length && existing[position] == '\n')
+            position++;
+        size_t raw_length = position - line_start;
+        size_t text_length = line_end - line_start;
+        if (text_length > 0 && existing[line_start + text_length - 1] == '\r')
+            text_length--;
+
+        char line[1024];
+        size_t copy_length = text_length < sizeof(line) - 1 ? text_length : sizeof(line) - 1;
+        memcpy(line, existing + line_start, copy_length);
+        line[copy_length] = '\0';
+        trim_line(line);
+
+        if (line[0] == '[') {
+            if (in_target && !wrote_value) {
+                if (!settings_append_string(&output, entry)) {
+                    free(existing);
+                    free(output.text);
+                    return 0;
+                }
+                wrote_value = 1;
+            }
+            char *close = strchr(line, ']');
+            if (close != NULL) {
+                close[0] = '\0';
+                trim_line(line + 1);
+                copy_string(current, sizeof(current), line + 1);
+                in_target = strcmp(current, section) == 0;
+                if (in_target) {
+                    seen_section = 1;
+                    wrote_value = 0;
+                }
+            }
+            if (!settings_append(&output, existing + line_start, raw_length)) {
+                free(existing);
+                free(output.text);
+                return 0;
+            }
+            if (in_target) {
+                if (!settings_append_string(&output, entry)) {
+                    free(existing);
+                    free(output.text);
+                    return 0;
+                }
+                wrote_value = 1;
+            }
+            continue;
+        }
+
+        int is_target_key = 0;
+        if (in_target && line[0] != '\0' && line[0] != ';' && line[0] != '#') {
+            char key_line[1024];
+            snprintf(key_line, sizeof(key_line), "%s", line);
+            char *equals = strchr(key_line, '=');
+            if (equals != NULL) {
+                equals[0] = '\0';
+                trim_line(key_line);
+                is_target_key = strcmp(key_line, key) == 0;
+            }
+        }
+        if (is_target_key) {
+            if (!wrote_value) {
+                if (!settings_append_string(&output, entry)) {
+                    free(existing);
+                    free(output.text);
+                    return 0;
+                }
+                wrote_value = 1;
+            }
+        } else if (!settings_append(&output, existing + line_start, raw_length)) {
+            free(existing);
+            free(output.text);
+            return 0;
+        }
+    }
+    free(existing);
+
+    if (in_target && !wrote_value)
+        settings_append_string(&output, entry);
+    if (!seen_section) {
+        if (output.length > 0 && output.text[output.length - 1] != '\n')
+            settings_append_string(&output, "\n");
+        char header[128];
+        snprintf(header, sizeof(header), "[%s]\n", section);
+        settings_append_string(&output, output.length > 0 ? "\n" : "");
+        settings_append_string(&output, header);
+        settings_append_string(&output, entry);
+    }
+
+    FILE *stream = fopen(path, "wb");
+    int saved = 0;
+    if (stream != NULL) {
+        size_t written = fwrite(output.text != NULL ? output.text : "", 1,
+                                output.length, stream);
+        saved = written == output.length;
+        fclose(stream);
+    }
+    free(output.text);
+    return saved;
+}

@@ -64,4 +64,23 @@ void igi_gtk_settings_path(char *path, size_t size);
 const char *igi_gtk_settings_load_theme(void);
 int igi_gtk_settings_save_theme(const char *theme);
 
+/* The settings dialog reads every key = value row of the ini file fresh from
+ * disk and writes edits back to that same file. */
+#define IGI_GTK_INI_MAX_ROWS 256
+#define IGI_GTK_INI_SECTION_CHARS 64
+#define IGI_GTK_INI_KEY_CHARS 128
+#define IGI_GTK_INI_VALUE_CHARS 1024
+
+typedef struct IgiGtkIniRow {
+    char section[IGI_GTK_INI_SECTION_CHARS];
+    char key[IGI_GTK_INI_KEY_CHARS];
+    char value[IGI_GTK_INI_VALUE_CHARS];
+} IgiGtkIniRow;
+
+int igi_gtk_settings_read_rows(const char *path, IgiGtkIniRow *rows, int max_rows);
+int igi_gtk_settings_read_value(const char *path, const char *section,
+                                const char *key, char *value, size_t size);
+int igi_gtk_settings_write_value(const char *path, const char *section,
+                                 const char *key, const char *value);
+
 #endif
