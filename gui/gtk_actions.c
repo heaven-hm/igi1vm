@@ -777,16 +777,21 @@ static void action_clear_output(GSimpleAction *action, GVariant *parameter,
         gtk_text_buffer_set_text(output, "", -1);
 }
 
-static void on_theme_change_state(GSimpleAction *action, GVariant *value,
-                                  gpointer user_data)
+static void action_theme(GSimpleAction *action, GVariant *parameter,
+                         gpointer user_data)
 {
+    (void)action;
+    (void)parameter;
     (void)user_data;
-    gboolean dark = g_variant_get_boolean(value);
+    /* Read the live setting instead of shadowing it, so an outside change
+     * (style scheme, startup preference) cannot desync the toggle. */
     GtkSettings *settings = gtk_settings_get_default();
-    if (settings != NULL)
-        g_object_set(settings, "gtk-application-prefer-dark-theme", dark, NULL);
-    g_simple_action_set_state(action, value);
-    log_format("theme: %s", dark ? "dark" : "light");
+    if (settings == NULL)
+        return;
+    gboolean dark = FALSE;
+    g_object_get(settings, "gtk-application-prefer-dark-theme", &dark, NULL);
+    g_object_set(settings, "gtk-application-prefer-dark-theme", !dark, NULL);
+    log_format("theme: %s", !dark ? "dark" : "light");
 }
 
 static void on_listing_change_state(GSimpleAction *action, GVariant *value,
@@ -885,6 +890,7 @@ static const GActionEntry window_actions[] = {
     { "list-sections", action_list_sections, NULL, NULL, NULL },
     { "find", action_find, NULL, NULL, NULL },
     { "find-next", action_find_next, NULL, NULL, NULL },
+    { "theme", action_theme, NULL, NULL, NULL },
     { "clear-output", action_clear_output, NULL, NULL, NULL },
     { "version", action_version, NULL, NULL, NULL },
     { "quit", action_quit, NULL, NULL, NULL },
@@ -972,17 +978,6 @@ GtkWidget *gtk_actions_install(GtkApplication *application,
 
     g_action_map_add_action_entries(G_ACTION_MAP(window), window_actions,
                                     G_N_ELEMENTS(window_actions), &action_state);
-
-    gboolean dark = TRUE;
-    GtkSettings *settings = gtk_settings_get_default();
-    if (settings != NULL)
-        g_object_get(settings, "gtk-application-prefer-dark-theme", &dark, NULL);
-    GSimpleAction *theme_action = g_simple_action_new_stateful(
-        "theme", NULL, g_variant_new_boolean(dark));
-    g_signal_connect(theme_action, "change-state",
-                     G_CALLBACK(on_theme_change_state), &action_state);
-    g_action_map_add_action(G_ACTION_MAP(window), G_ACTION(theme_action));
-    g_object_unref(theme_action);
 
     GSimpleAction *listing_action = g_simple_action_new_stateful(
         "listing", NULL, g_variant_new_boolean(FALSE));
