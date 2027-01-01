@@ -381,11 +381,11 @@ Rules:
 ## 🧪 Evidence
 
 The following notes describe the standalone implementation and the probes
-used to verify it.
+used to verify it. Standalone assembly, disassembly, inspection and stub-mode
+execution need no game executable, device or Win32 runtime; hybrid execution
+requires the retail `IGI.EXE` and libunicorn:
 
-`igi1vm` is a standalone re-hosting of the recovered engine routines in
-`recovered/` (no game executable, device or Win32 runtime is needed at run
-time):
+`igi1vm` is a re-hosting of the recovered engine routines in `recovered/`:
 
 * 4 GiB-aligned 1 GiB guest image (`shim/guest_memory.c`) so 32-bit guest
   pointers round-trip through the original pointer arithmetic
@@ -404,9 +404,11 @@ time):
   (`cmp` clean; header `of_ctable=1247 sz_ctable=1268`).
 * `igi1vm -o tiny.qvm` on `PUSH0 / POP / BRK`, then `igi1vm -r tiny.qvm`
   exits 0 through `Qvm_Run` (0x004BD080) and `Qvm_Execute` (0x004BCFD0).
-* `config.qvm` execution reaches `Qvm_Run` error 7 (unknown identifier) as
-  expected outside the game, because the game's script natives are not
-  registered in the standalone VM.
+* In hybrid mode the PE image is loaded into the guest image and `Script_Init`
+  plus the game's script registration modules build the real script symbol
+  table. Script-native calls execute the original x86 callbacks in Unicorn;
+  the standalone/stub paths still report `Qvm_Run` error 7 for identifiers that
+  have no registered handler.
 
 ### Provenance
 

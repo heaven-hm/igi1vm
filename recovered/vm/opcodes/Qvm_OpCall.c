@@ -29,7 +29,6 @@ void Qvm_OpCall(Qvm * qvm)
   uint32_t * uintPtr7;
   int32_t intValue8;
   uint32_t * uintPtr9;
-  int32_t aiStack_2c [3];
   int32_t * piStack_20;
   int32_t stackInt_1c;
   /* The handler's six-word result block: word 0 is an integer result, words
@@ -47,17 +46,20 @@ void Qvm_OpCall(Qvm * qvm)
       intValue2 = ptrVal5[6];
       intValue3 = *((int32_t *)igi_ptr((uintptr_t)((stackInt_1c + 1))));
       stackInt_1c = stackInt_1c + 5;
-      aiStack_2c[2] = 0;
-      aiStack_2c[1] = 1;
+      uint32_t qvmArgs[5];
+      qvmArgs[0] = (uint32_t)intValue3;
+      qvmArgs[1] = 1u;
+      qvmArgs[2] = 0u;
+      qvmArgs[3] = (uint32_t)igi_guest_addr(ptrVal5);
+      qvmArgs[4] = (uint32_t)stackInt_1c;
       piStack_20 = ptrVal5;
-      aiStack_2c[0] = intValue3;
       /* The native handler is reached through the host dispatcher: the
          standalone VM has the recovered C bodies, not the game's function
          pointer.  The dispatcher answers with a test stub or a recovered
          native and returns the six-word result block. */
       uintPtr7 = igi1vm_script_native_dispatch(virtualMachine[4], callResult,
-          virtualMachine[6], aiStack_2c,
-          (uint32_t)igi_guest_addr(ptrVal5), (uint32_t)stackInt_1c);
+          virtualMachine[6], (const int32_t *)qvmArgs,
+          qvmArgs[3], qvmArgs[4]);
       intValue4 = ptrVal5[8];
       uintPtr9 = callResult;
       for (intValue8 = 6; intValue8 != 0; intValue8 = intValue8 + -1) {

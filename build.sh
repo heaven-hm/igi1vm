@@ -42,18 +42,29 @@ fi
 
 JOBS="${IGI1VM_JOBS:-4}"
 
+if ! pkg-config --exists unicorn 2>/dev/null; then
+    echo "error: libunicorn is required for the hybrid runtime (macOS: brew install unicorn)" >&2
+    exit 1
+fi
+UNICORN_CFLAGS=$(pkg-config --cflags unicorn)
+UNICORN_LIBS=$(pkg-config --libs unicorn)
+
 if [ "${1:-}" = "clean" ]; then
     rm -rf "$BUILD"
     exit 0
 fi
 
 mkdir -p "$OBJ/recovered" "$OBJ/core" "$OBJ/gui" "$OBJ/third_party" "$OBJ/tests"
+# A moved source tree leaves old objects under their historical flat names,
+# which would then be linked twice.  Every build recompiles these groups, so
+# drop their previous objects first.
+rm -f "$OBJ"/recovered/*.o "$OBJ"/core/*.o
 
 if true; then
     echo "== C-Plus compiler: $CPLUS"
     echo "   $CPLUS_VERSION"
 
-    CORE_INCLUDES="-I$ROOT/include"
+    CORE_INCLUDES="-I$ROOT/include $UNICORN_CFLAGS"
     for directory in $(find "$ROOT/recovered" -type d | sort); do
         CORE_INCLUDES="$CORE_INCLUDES -I$directory"
     done
@@ -90,7 +101,7 @@ if true; then
     ' < "$OBJ/recovered.txt"
 
     echo "== compiling the host shim, public API and CLI"
-    for source in "$ROOT"/shim/*.c "$ROOT"/src/*.c; do
+    for source in "$ROOT"/shim/*.c "$ROOT"/src/*.c "$ROOT"/generated/*.c; do
         name=$(echo "${source#$ROOT/}" | tr '/' '_')
         "$CPLUS" $CORE_FLAGS -c "$source" $CORE_INCLUDES \
             -DIGI1VM_VERSION_DEFINED_STRING="\"$(cat "$ROOT/VERSION")\"" \
@@ -113,7 +124,7 @@ if true; then
         LINK_INPUTS="$LINK_INPUTS $object"
     done
     "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm" $LINK_INPUTS -- \
-        -framework CoreFoundation -lm
+        -framework CoreFoundation -lm $UNICORN_LIBS
 
     echo "== building the C-Plus GUI (SDL3 + Nuklear)"
     if ! pkg-config --exists sdl3 2>/dev/null; then
@@ -148,29 +159,29 @@ if true; then
     "$CPLUS" $GUI_FLAGS -o "$BUILD/igi1vm-gui" \
         "$OBJ/gui/app.o" "$OBJ/gui/model.o" "$OBJ/gui/editor.o" \
         "$OBJ/third_party/nuklear_impl.o" "$OBJ/third_party/stb_impl.o" \
-        $RUNTIME_INPUTS -- $SDL_LIBS -framework CoreFoundation -lm
+        $RUNTIME_INPUTS -- $SDL_LIBS -framework CoreFoundation -lm $UNICORN_LIBS
 
     echo "== building the tests"
     "$CPLUS" $CORE_FLAGS -c "$ROOT/tests/test_igi1vm.c" $CORE_INCLUDES \
         -o "$OBJ/tests/test_igi1vm.o" -- $CORE_CODE
     "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_tests" \
-        "$OBJ/tests/test_igi1vm.o" $RUNTIME_INPUTS -- -framework CoreFoundation -lm
+        "$OBJ/tests/test_igi1vm.o" $RUNTIME_INPUTS -- -framework CoreFoundation -lm $UNICORN_LIBS
 
     "$CPLUS" $CORE_FLAGS -c "$ROOT/tests/test_negative.c" $CORE_INCLUDES \
         -o "$OBJ/tests/test_negative.o" -- $CORE_CODE
     "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_negative_tests" \
-        "$OBJ/tests/test_negative.o" $RUNTIME_INPUTS -- -framework CoreFoundation -lm
+        "$OBJ/tests/test_negative.o" $RUNTIME_INPUTS -- -framework CoreFoundation -lm $UNICORN_LIBS
 
     "$CPLUS" $CORE_FLAGS -c "$ROOT/tests/test_game_files.c" $CORE_INCLUDES \
         -o "$OBJ/tests/test_game_files.o" -- $CORE_CODE
     "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_game_tests" \
-        "$OBJ/tests/test_game_files.o" $RUNTIME_INPUTS -- -framework CoreFoundation -lm
+        "$OBJ/tests/test_game_files.o" $RUNTIME_INPUTS -- -framework CoreFoundation -lm $UNICORN_LIBS
 
     "$CPLUS" $GUI_FLAGS -c "$ROOT/gui/gui_tests.cp" $GUI_INCLUDES \
         -o "$OBJ/tests/gui_tests.o"
     "$CPLUS" $GUI_FLAGS -o "$BUILD/igi1vm_gui_tests" \
         "$OBJ/tests/gui_tests.o" "$OBJ/gui/model.o" "$OBJ/gui/editor.o" $RUNTIME_INPUTS -- \
-        -framework CoreFoundation -lm
+        -framework CoreFoundation -lm $UNICORN_LIBS
 
     echo "== built: $BUILD/igi1vm $BUILD/igi1vm-gui $BUILD/igi1vm_tests"
 fi

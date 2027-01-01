@@ -15,8 +15,10 @@
 (2000)**. It assembles the game's QVM text dialect into `.qvm` images,
 disassembles images back into assembler-ready text, inspects their headers and
 tables, and executes bytecode on a virtual machine built from the game's own
-recovered native routines at their retail addresses. It runs on macOS, Linux and
-Windows without the game executable, Win32 runtime or device layer.
+recovered native routines at their retail addresses. Assembly, disassembly, the
+inspector and the standalone VM run without the game executable; **hybrid mode**
+loads the US retail `IGI.EXE` and dispatches script natives to the original
+runtime through libunicorn.
 
 <a id="contents"></a>
 
@@ -44,14 +46,17 @@ Windows without the game executable, Win32 runtime or device layer.
 | **Inspector** | Prints the `LOOP` header, identifier and string tables, and a decoded instruction count. |
 | **q3asm-style CLI** | Familiar `-o`, `-d`, `-r`, `-i` and `-L` flags, plus subcommands for scripts and automation. |
 | **C API** | A small stable interface in `include/igi1vm.h` shared by the CLI and GUI. |
+| **Runtime profiles** | `igi1vm.ini` holds one section per environment/subsystem (`weapon`, `player`, `ui`, `mission`, `sound`, ...); `--section <name>` selects it. |
+| **Hybrid runtime** | `--mode hybrid` loads `IGI.EXE` into the guest image, runs the game's script registrations, and dispatches script-native CALLs to the retail x86 implementations in libunicorn. |
+| **Stub-native sandbox** | `--mode stub` resolves every script identifier to a recording stub and logs each call with evaluated arguments; VM-level verification only. |
 | **C-Plus GUI** | SDL3 + Nuklear desktop editor written in C-Plus: editable QSC source editor, compile / decompile toolchain, VM run pane, inspector, an opcode reference generated from the specification, and a dark/light theme switch persisted in `igi1vm.ini`. |
 
 <a id="install-and-build"></a>
 
 ## 🔧 Install and Build
 
-Requirements: the **C-Plus 0.5.0** compiler and, for the GUI, SDL3
-(`brew install sdl3`). All three parts — the recovered VM runtime, the CLI and
+Requirements: the **C-Plus 0.5.0** compiler, libunicorn for the hybrid runtime
+(`brew install unicorn`), and, for the GUI, SDL3 (`brew install sdl3`). All three parts — the recovered VM runtime, the CLI and
 the C-Plus GUI — are compiled with that compiler. On macOS/arm64 the recovered
 sources compile at `-O0` to preserve the decompiled frame layout.
 
@@ -136,8 +141,15 @@ through a sandbox host in `shim/script_runtime.c`:
   stub**. The stub is not a game native: it evaluates the argument records the
   script passed, logs the call and answers with zero. Identifiers the script
   uses as constants are registered as value stubs that answer zero.
-* **`mode = hybrid`** — only identifiers that resolve to a recovered native
-  address are registered; the rest are listed as unresolved.
+* **`mode = hybrid`** — with `IGI_GAME_PATH` (or `IGI_EXE`) set to the US
+  retail game folder, the runtime loads `IGI.EXE`, runs `Script_Init` and the
+  game's script registration modules, registers any remaining script functions
+  from the generated registration table, and preloads the WEAPONS/AMMO
+  definition scripts. A CALL to a game native then executes the original x86
+  callback in libunicorn against the same guest memory and VM state. Script
+  names not registered by the game fall back to a recovered native address;
+  names with no handler are listed as unresolved. Without the game executable
+  the mode uses only the recovered native addresses.
 
 Every stubbed call is logged to stderr on one line with its name, arguments and
 return value:
