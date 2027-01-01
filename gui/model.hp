@@ -27,7 +27,7 @@
 
 /* Instructions a Run press may execute before it pauses and hands control
  * back to the window loop, so an endless loop cannot freeze the GUI. */
-#define GUI_STEP_BUDGET 200000
+#define GUI_STEP_BUDGET 20000
 
 /* Where the run pane stands after the last load, step or run. */
 #define GUI_OUTCOME_NONE 0

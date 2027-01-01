@@ -1047,7 +1047,10 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
             float row_width = width - 230.0f;
             if (row_width < 160.0f)
                 row_width = 160.0f;
-            for (int index = 0; index < editor->line_total(); index++) {
+            int visible_lines = editor->line_total();
+            if (visible_lines > GUI_ROWS_SHOWN)
+                visible_lines = GUI_ROWS_SHOWN;
+            for (int index = 0; index < visible_lines; index++) {
                 char *buffer = editor->line(index);
                 char before[GUI_EDITOR_LINE_CHARS];
                 snprintf(before, sizeof(before), "%s", buffer);
