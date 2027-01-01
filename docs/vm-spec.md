@@ -16,6 +16,8 @@ bytecode image round-trips through `igi1vm -d` and `igi1vm -o` byte for byte.
 
 ---
 
+<a id="overview"></a>
+
 ## Overview
 
 The IGI-1 QVM is a 32-bit stack virtual machine used by Project I.G.I. (2000)
@@ -25,6 +27,8 @@ interpreter dispatches one opcode per iteration through a 49-row handler table.
 This document specifies the image layout, VM state, stack model, instruction
 set, calling convention and error paths, and records the probe evidence used to
 verify the standalone `igi1vm` implementation.
+
+<a id="file-format"></a>
 
 ## 🧱 File Format
 
@@ -81,6 +85,8 @@ code pointer into `Qvm.code`.
 
 ---
 
+<a id="stack-model"></a>
+
 ## 🧠 Stack Model
 
 The VM keeps its operand stack and a parallel type stack in the `Qvm` record.
@@ -134,6 +140,8 @@ The stack is limited by `stackSize` / `typeStackSize`; overflow sets error 2
 and underflow sets error 1.
 
 ---
+
+<a id="opcode-table"></a>
 
 ## 🔣 Opcode Table
 
@@ -219,6 +227,8 @@ convention `... a b -> ... c` with the top of the stack on the right; `i` is a
 
 ---
 
+<a id="calling-convention"></a>
+
 ## 📞 Calling Convention
 
 The engine dispatches every instruction through a fixed handler table and
@@ -279,10 +289,14 @@ with `Qvm_DumpStack`.
 `*sym == 2` (script), builds the argument block from the `CALL` stream and
 dispatches through the symbol's 32-bit code pointer.
 
+<a id="native-interface"></a>
+
 ## 🔌 Native Interface
 
 Native functions are reached through `CALL` and the symbol table described
 above. The interface mirrors the table below.
+
+<a id="error-paths"></a>
 
 ## ⚠️ Error Paths
 
@@ -356,6 +370,8 @@ Rules:
 `-L`/`--listing` prefixes each line with the byte offset for human listings.
 
 ---
+
+<a id="evidence"></a>
 
 ## 🧪 Evidence
 

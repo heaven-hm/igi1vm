@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="igi1vm social banner">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#080f1c"/>
+      <stop offset="0.55" stop-color="#0d182c"/>
+      <stop offset="1" stop-color="#13264a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#2563eb" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#2563eb" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#bg)"/>
+  <circle cx="1020" cy="140" r="300" fill="url(#glow)"/>
+  <circle cx="180" cy="560" r="260" fill="url(#glow)"/>
+  <rect x="446" y="92" width="388" height="96" rx="26" fill="#0b1220" stroke="#1e3a5f" stroke-width="2"/>
+  <text x="640" y="152" text-anchor="middle" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="16" font-weight="600" letter-spacing="3.4" fill="#7dd3fc">STANDALONE QVM TOOLCHAIN</text>
+  <rect x="400" y="222" width="480" height="88" rx="22" fill="#0b1220" stroke="#1e3a5f" stroke-width="2"/>
+  <text x="640" y="292" text-anchor="middle" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="76" font-weight="700" letter-spacing="-2">
+    <tspan fill="#f8fafc">igi</tspan><tspan fill="#38bdf8">1</tspan><tspan fill="#f8fafc">vm</tspan>
+  </text>
+  <rect x="398" y="218" width="104" height="104" rx="24" fill="url(#accent)"/>
+  <rect x="422" y="242" width="56" height="12" rx="6" fill="#e0f2fe"/>
+  <rect x="422" y="262" width="40" height="12" rx="6" fill="#bae6fd"/>
+  <rect x="422" y="282" width="48" height="12" rx="6" fill="#7dd3fc"/>
+  <path d="M456 244 L456 302 L418 273 Z" fill="#0b1220" opacity="0.92"/>
+  <text x="640" y="382" text-anchor="middle" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="24" font-weight="500" fill="#cbd5e1">Assemble · Disassemble · Execute Project I.G.I. QVM bytecode</text>
+  <rect x="480" y="438" width="320" height="50" rx="25" fill="#0f223d" stroke="#1e4d82" stroke-width="2"/>
+  <text x="640" y="470" text-anchor="middle" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="18" font-weight="600" letter-spacing="1.4" fill="#7dd3fc">PROJECT I.G.I. (2000) · GPL-2.0</text>
+</svg>

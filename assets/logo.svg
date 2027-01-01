@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="200" viewBox="0 0 760 200" role="img" aria-label="igi1vm logo">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1220"/>
+      <stop offset="1" stop-color="#111c33"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="1" stop-color="#2563eb"/>
+    </linearGradient>
+  </defs>
+  <rect width="760" height="200" rx="28" fill="url(#bg)"/>
+  <rect x="1" y="1" width="758" height="198" rx="27" fill="none" stroke="#1e3a5f" stroke-width="2"/>
+  <rect x="42" y="38" width="124" height="124" rx="26" fill="url(#accent)"/>
+  <rect x="66" y="64" width="76" height="14" rx="7" fill="#e0f2fe"/>
+  <rect x="66" y="90" width="52" height="14" rx="7" fill="#bae6fd"/>
+  <rect x="66" y="116" width="64" height="14" rx="7" fill="#7dd3fc"/>
+  <path d="M134 104 L134 142 L102 123 Z" fill="#0b1220" opacity="0.9"/>
+  <text x="198" y="118" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="82" font-weight="700" letter-spacing="-2">
+    <tspan fill="#f8fafc">igi</tspan><tspan fill="#38bdf8">1</tspan><tspan fill="#f8fafc">vm</tspan>
+  </text>
+  <text x="202" y="154" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="17" font-weight="600" letter-spacing="3.2" fill="#94a3b8">PROJECT I.G.I. QVM TOOLCHAIN</text>
+</svg>
