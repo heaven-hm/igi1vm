@@ -260,11 +260,15 @@ The window is titled **IGI 1 VM**.
   with the `LOOP` magic of a compiled image is decompiled to QSC in the buffer
   (`igi1vm_decompile_qsc`) and remembered as the image of that buffer; any
   other file opens as text, with `.qas` files treated as QVM assembly.
-* **Toolbar and menu** — Open, Save, Save As, Compile and Find; the menu adds
-  Undo/Redo, find next/previous, the dark/light theme switch and About.
-  Shortcuts: `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+B`
-  compile, `Ctrl+F` find, `F3` / `Shift+F3` find next/previous, `Ctrl+Z` /
-  `Ctrl+Shift+Z` undo/redo, `Ctrl+Q` quit.
+* **Document tabs** — every opened file gets its own tab with a modified
+  marker and a close button; each tab keeps its own document, language and
+  search context. `Ctrl+W` closes the active tab.
+* **Toolbar and menu** — Open, Save, Compile, Run and Find; the menu adds
+  Save As, Close Tab, Undo/Redo, find next/previous, the dark/light theme
+  switch and About. Shortcuts: `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S`
+  save as, `Ctrl+B` compile, `Ctrl+R` run, `Ctrl+W` close tab, `Ctrl+F` find,
+  `F3` / `Shift+F3` find next/previous, `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo,
+  `Ctrl+Q` quit.
 * **Compile QVM** — a QSC buffer is compiled with `igi1vm_compile_qsc`; a
   QVM-assembly buffer with `igi1vm_compile`. The compiled image keeps the
   `.qvm` path of the opened image, or takes the source's name with a `.qvm`
@@ -272,24 +276,27 @@ The window is titled **IGI 1 VM**.
 * **Find and replace** — the search bar uses GtkSourceSearch to highlight
   matches, select the next/previous match with wrap-around and report the
   match count, with replace and replace-all.
-* **OUTPUT panel** — every open, save, compile and replace action appends its
-  message; **Inspector** shows the open image's QVM version, code size,
+* **Run** executes the active tab's compiled image with `igi1vm_run_snapshot`
+  and reports the final `pc`, `sp`, `tsp`, stack depth and error code.
+* **OUTPUT panel** — every open, save, compile, run and replace action appends
+  its message; **Inspector** shows the open image's QVM version, code size,
   instruction count, identifier and string counts and file size.
 * **Settings** — the dark / light theme switch is persisted as
   `[gui] theme = dark|light` in `igi1vm.ini` (or the file named by
   `IGI1VM_INI`), preserving all other sections and keys.
 
 ```sh
-./build/igi1vm-gui                                   # open the window
-./build/igi1vm-gui --qsc script.qsc                  # open a QSC source
-./build/igi1vm-gui --qvm config.qvm                  # open and decompile a QVM image
-./build/igi1vm-gui --qsc script.qsc --theme light    # light theme
-./build/igi1vm-gui --qsc script.qsc --shot frame.png # capture the window, exit
+./build/igi1vm-gui                                    # open the window
+./build/igi1vm-gui script.qsc                         # open a QSC source
+./build/igi1vm-gui --qvm config.qvm                   # open and decompile a QVM image
+./build/igi1vm-gui script.qsc config.qvm              # one tab per file
+./build/igi1vm-gui script.qsc --theme light           # light theme
+./build/igi1vm-gui script.qsc --shot frame.png        # capture the window, exit
 ```
 
-Options: `--qsc FILE` (alias `--qas FILE`), `--qvm FILE`, `--theme dark|light`,
-`--shot FILE.png`, `--frames N`, `--version`, `--help`; a bare file argument is
-opened like `--qsc`.
+Options: `--qsc FILE` (alias `--qas FILE`), `--qvm FILE`, `--run` (run the
+opened image), `--theme dark|light`, `--shot FILE.png`, `--frames N`,
+`--version`, `--help`; each bare file argument opens in its own tab.
 
 The headless editor tests cover the document layer (content sniffing, open,
 edit, save, QSC compile, QVM decompile, image summary, missing files, theme

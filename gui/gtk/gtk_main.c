@@ -13,10 +13,11 @@
 #include "gtk_window.h"
 
 typedef struct LaunchOptions {
-    const char *open_path;
+    GPtrArray *open_paths;
     const char *theme;
     const char *shot_path;
     int frames;
+    int run_after_open;
 } LaunchOptions;
 
 typedef struct LaunchState {
@@ -28,13 +29,14 @@ typedef struct LaunchState {
 static void print_usage(void)
 {
     printf("IGI 1 VM editor (GTK4 + GtkSourceView)\n"
-           "usage: igi1vm-gui [--qsc FILE | --qvm FILE | FILE] [--theme dark|light]\n"
+           "usage: igi1vm-gui [FILE ...] [--run] [--theme dark|light]\n"
            "                  [--shot FILE.png] [--frames N] [--version] [--help]\n");
 }
 
 static int parse_arguments(int argc, char **argv, LaunchOptions *options)
 {
     memset(options, 0, sizeof(*options));
+    options->open_paths = g_ptr_array_new();
     for (int index = 1; index < argc; index++) {
         const char *argument = argv[index];
         if (strcmp(argument, "--help") == 0 || strcmp(argument, "-h") == 0) {
@@ -48,7 +50,7 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
         if ((strcmp(argument, "--qsc") == 0 || strcmp(argument, "--qas") == 0 ||
              strcmp(argument, "--qvm") == 0 || strcmp(argument, "--file") == 0) &&
             index + 1 < argc) {
-            options->open_path = argv[++index];
+            g_ptr_array_add(options->open_paths, argv[++index]);
             continue;
         }
         if (strcmp(argument, "--theme") == 0 && index + 1 < argc) {
@@ -59,12 +61,16 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
             options->shot_path = argv[++index];
             continue;
         }
+        if (strcmp(argument, "--run") == 0) {
+            options->run_after_open = 1;
+            continue;
+        }
         if (strcmp(argument, "--frames") == 0 && index + 1 < argc) {
             options->frames = atoi(argv[++index]);
             continue;
         }
-        if (argument[0] != '-' && options->open_path == NULL) {
-            options->open_path = argument;
+        if (argument[0] != '-') {
+            g_ptr_array_add(options->open_paths, argv[index]);
             continue;
         }
         fprintf(stderr, "igi1vm-gui: unknown argument '%s'\n", argument);
@@ -92,8 +98,14 @@ static void on_activate(GtkApplication *application, gpointer user_data)
     igi_gtk_window_install_accelerators(application);
     if (state->options.theme != NULL)
         igi_gtk_window_set_theme(state->window, state->options.theme);
-    if (state->options.open_path != NULL)
-        igi_gtk_window_open_path(state->window, state->options.open_path);
+    for (guint index = 0; index < state->options.open_paths->len; index++) {
+        const char *path = g_ptr_array_index(state->options.open_paths, index);
+        igi_gtk_window_open_path(state->window, path);
+    }
+    if (state->options.run_after_open) {
+        GtkWindow *window = igi_gtk_window_widget(state->window);
+        g_action_group_activate_action(G_ACTION_GROUP(window), "run", NULL);
+    }
     if (state->options.shot_path != NULL) {
         int delay = state->options.frames > 0 ? state->options.frames * 50 : 900;
         if (delay < 300)
