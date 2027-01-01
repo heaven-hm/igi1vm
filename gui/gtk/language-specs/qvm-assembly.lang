@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  GtkSourceView language definition for QVM assembly text (the .qas dialect
+  that igi1vm_compile assembles).  The mnemonics mirror docs/vm-spec.md.
+-->
+<language id="qvm-assembly" name="QVM Assembly" version="2.0" _section="Source">
+  <metadata>
+    <property name="mimetypes">text/x-qvm-assembly</property>
+    <property name="globs">*.qas;*.QAS</property>
+    <property name="line-comment-start">;</property>
+  </metadata>
+
+  <styles>
+    <style id="comment" name="Comment" map-to="def:comment"/>
+    <style id="opcode" name="Opcode" map-to="def:keyword"/>
+    <style id="string" name="String" map-to="def:string"/>
+    <style id="number" name="Number" map-to="def:decimal"/>
+    <style id="label" name="Label" map-to="def:function"/>
+    <style id="symbol" name="Symbol" map-to="def:identifier"/>
+  </styles>
+
+  <definitions>
+    <context id="line-comment" style-ref="comment" end-at-line-end="true" class="comment" class-disabled="no-spell-check">
+      <start>;</start>
+    </context>
+    <context id="string" style-ref="string" end-at-line-end="true">
+      <start>"</start>
+      <end>"</end>
+    </context>
+    <context id="opcode" style-ref="opcode">
+      <keyword>BRK</keyword>
+      <keyword>NOP</keyword>
+      <keyword>PUSH</keyword>
+      <keyword>PUSHB</keyword>
+      <keyword>PUSHW</keyword>
+      <keyword>PUSHF</keyword>
+      <keyword>PUSHA</keyword>
+      <keyword>PUSHS</keyword>
+      <keyword>PUSHSI</keyword>
+      <keyword>PUSHSIB</keyword>
+      <keyword>PUSHSIW</keyword>
+      <keyword>PUSHI</keyword>
+      <keyword>PUSHII</keyword>
+      <keyword>PUSHIIB</keyword>
+      <keyword>PUSHIIW</keyword>
+      <keyword>PUSH0</keyword>
+      <keyword>PUSH1</keyword>
+      <keyword>PUSHM</keyword>
+      <keyword>POP</keyword>
+      <keyword>RET</keyword>
+      <keyword>BRA</keyword>
+      <keyword>BF</keyword>
+      <keyword>BT</keyword>
+      <keyword>JSR</keyword>
+      <keyword>CALL</keyword>
+      <keyword>ADD</keyword>
+      <keyword>SUB</keyword>
+      <keyword>MUL</keyword>
+      <keyword>DIV</keyword>
+      <keyword>SHL</keyword>
+      <keyword>SHR</keyword>
+      <keyword>AND</keyword>
+      <keyword>OR</keyword>
+      <keyword>XOR</keyword>
+      <keyword>LAND</keyword>
+      <keyword>LOR</keyword>
+      <keyword>EQ</keyword>
+      <keyword>NE</keyword>
+      <keyword>LT</keyword>
+      <keyword>LE</keyword>
+      <keyword>GT</keyword>
+      <keyword>GE</keyword>
+      <keyword>ASSIGN</keyword>
+      <keyword>PLUS</keyword>
+      <keyword>MINUS</keyword>
+      <keyword>INV</keyword>
+      <keyword>NOT</keyword>
+      <keyword>BLK</keyword>
+      <keyword>ILLEGAL</keyword>
+    </context>
+    <context id="label" style-ref="label">
+      <match>^[A-Za-z_.$][A-Za-z0-9_.$]*(?=:)</match>
+    </context>
+    <context id="symbol" style-ref="symbol">
+      <match>[$@][A-Za-z0-9_.\-]+</match>
+    </context>
+    <context id="number" style-ref="number">
+      <match extended="true">0[xX][0-9A-Fa-f]+|-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?</match>
+    </context>
+    <context id="qvm-assembly" class="no-spell-check">
+      <include>
+        <context ref="line-comment"/>
+        <context ref="string"/>
+        <context ref="opcode"/>
+        <context ref="label"/>
+        <context ref="symbol"/>
+        <context ref="number"/>
+      </include>
+    </context>
+  </definitions>
+</language>
