@@ -398,6 +398,7 @@ static int hybrid_call_x86(uint32_t function_address, const uint32_t *arguments,
 
 static const uint32_t hybrid_registration_functions[] = {
     0x005183D0u, /* TaskTypes_Open */
+    0x004813E0u, /* ExplodeObject_Open */
     0x00402FF0u, /* Config_RegisterScriptSymbols */
     0x00413DF0u, /* WeaponType_Init */
     0x00407290u, /* WeaponConfig_Init */
@@ -421,13 +422,10 @@ static const uint32_t hybrid_registration_functions[] = {
     0x00489560u, /* AIDetection_Init */
     0x0044EEB0u, /* HumanAI_RegisterConstants */
     0x00427FF0u, /* Missile_Open */
-    0x004E6070u, /* SoundSys_Init */
     0x00484F30u, /* Mission_Init */
     0x0044CCA0u, /* HumanAI_RegisterFunctions */
     0x0045E450u, /* Human_Open */
     0x00407D60u, /* Material_Init */
-    0x004EBE70u, /* AnimTrigger_Init */
-    0x004C3450u, /* RigidDynCubeObj_Open */
     0x00401FC0u, /* Flow_Init */
     0x00488BB0u, /* LevelFlow_Init */
     0x004230A0u, /* ControlsMenu_Init */
@@ -435,7 +433,6 @@ static const uint32_t hybrid_registration_functions[] = {
     0x00438390u, /* GunShotEffect_Init */
     0x0043E4F0u, /* GenericPhysicsMagicObj_Open */
     0x0043E8D0u, /* GenericPhysicsObj_Open */
-    0x004D9A00u, /* MagicObj_Open */
     0x00449970u, /* Glass_Open */
     0x00449D30u, /* GlassShatter_Open */
     0x004464C0u, /* Door_Open */
@@ -565,6 +562,8 @@ static void hybrid_preload_game_definitions(const char *game_path)
 
 static void hybrid_register_constant(const char *name, uint32_t value)
 {
+    if (hybrid_symbol_exists(name))
+        return;
     uint32_t name_length = (uint32_t)strlen(name) + 1u;
     uint32_t name_address = guest_alloc(name_length, 1u);
     memcpy(g_mem + name_address, name, name_length);
