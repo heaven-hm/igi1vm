@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "igi1vm.h"
+#include "igi1vm_engine.h"
 #include "igi1vm_internal.h"
 
 static void print_usage(FILE *stream)
@@ -41,7 +42,15 @@ static void print_usage(FILE *stream)
         "Subcommands (equivalent to the modes above):\n"
         "  compile <in.qas> [out.qvm]     decompile <in.qvm> [out.qas]\n"
         "  qsc <in.qvm> [out.qsc]         run <in.qvm>        inspect <in.qvm>\n"
-        "  version                        help\n");
+        "  version                        help\n"
+        "\n"
+        "Game Runtime (the linked engine; sections come from the same igi1vm.ini):\n"
+        "  igi1vm start runtime-game <name> [--frames N] [--logs]\n"
+        "                                 [--capture out.png] [--game-dir DIR]\n"
+        "  igi1vm start runtime-cli <name> [...]   run the viewer's section\n"
+        "  igi1vm ps | stop | restart | pause | resume <mode> <name>\n"
+        "  igi1vm runtime list                     list the viewer sections\n"
+        "  igi1vm --viewer <name> [--frames N]     run the viewer in this process\n");
 }
 
 static int report_status(igi1vm_status status, const char *error)
@@ -69,6 +78,8 @@ int main(int argc, char **argv)
         print_usage(stderr);
         return 2;
     }
+    if (igi1vm_engine_command(argc, argv))
+        return igi1vm_engine_run(argc, argv);
     if (getenv("IGI1VM_VERBOSE") != NULL)
         igi1vm_enable_logging(1);
 
