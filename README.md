@@ -329,6 +329,13 @@ strip with its keyboard shortcut.
   `VM: ERROR` in the status strip; a Game Runtime failure routes its log and
   return code into OUTPUT with the same `runtime:` label and keeps the window
   up. It never crashes, hangs or leaves a blank screen.
+* **Settings lists every section kind** — **Settings** (Ctrl+,) lists every
+  Game Runtime section kind (`model`, `human`, `hud`, `sound`, `script`,
+  `game`, `config`, `map`, `status`) with the section that carries it, and
+  **Switch to [section]** / **Add section** switches `[runtime] active` to that
+  section, adding `[<kind>]` with `kind = <kind>` when none exists. Each
+  section's `kind` row is a dropdown, so a section's kind can be switched too;
+  every write goes to the same `igi1vm.ini` and keeps its other keys.
 * **CLI equivalent** — the same chain without the window:
 
 ```sh

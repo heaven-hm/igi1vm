@@ -13,6 +13,42 @@
 
 #include "gtk_document.h"
 
+/* The section kinds the Game Runtime dispatches on.  The Settings dialog
+ * lists all of them so a section of any kind can be added or switched. */
+static const IgiRuntimeKind g_runtime_kinds[] = {
+    { "model", "3D model view" },
+    { "human", "Human / player model view" },
+    { "hud", "Game HUD (weapon, ammo, health)" },
+    { "sound", "Sound playback" },
+    { "script", "Compiled script run" },
+    { "game", "Playable game mode" },
+    { "config", "Configuration script view" },
+    { "map", "Map / level view" },
+    { "status", "Status message" },
+};
+
+int igi_runtime_kind_count(void)
+{
+    return (int)(sizeof(g_runtime_kinds) / sizeof(g_runtime_kinds[0]));
+}
+
+const IgiRuntimeKind *igi_runtime_kind_at(int index)
+{
+    if (index < 0 || index >= igi_runtime_kind_count())
+        return NULL;
+    return &g_runtime_kinds[index];
+}
+
+const IgiRuntimeKind *igi_runtime_kind_find(const char *kind)
+{
+    if (kind == NULL)
+        return NULL;
+    for (int index = 0; index < igi_runtime_kind_count(); index++)
+        if (strcmp(g_runtime_kinds[index].kind, kind) == 0)
+            return &g_runtime_kinds[index];
+    return NULL;
+}
+
 static void set_message(char *message, size_t size, const char *text)
 {
     if (message != NULL && size > 0)
@@ -50,6 +86,57 @@ int igi_runtime_find_section_kind(const char *ini_path, const char *kind,
         }
     }
     return 0;
+}
+
+static int ini_section_exists(const char *ini_path, const char *name)
+{
+    IgiGtkIniRow rows[IGI_GTK_INI_MAX_ROWS];
+    int count = igi_gtk_settings_read_rows(ini_path, rows, IGI_GTK_INI_MAX_ROWS);
+    for (int index = 0; index < count; index++)
+        if (strcmp(rows[index].section, name) == 0)
+            return 1;
+    return 0;
+}
+
+int igi_runtime_section_ensure(const char *ini_path, const char *kind,
+                               char *section, size_t section_size)
+{
+    if (ini_path == NULL || kind == NULL || section == NULL || section_size == 0)
+        return 0;
+    const IgiRuntimeKind *known = igi_runtime_kind_find(kind);
+    if (known == NULL)
+        return 0;
+    if (igi_runtime_find_section_kind(ini_path, kind, section, section_size))
+        return 1;
+    char name[IGI_GTK_INI_SECTION_CHARS];
+    snprintf(name, sizeof(name), "%s", kind);
+    if (ini_section_exists(ini_path, name)) {
+        snprintf(name, sizeof(name), "%s-viewer", kind);
+        for (int suffix = 2; ini_section_exists(ini_path, name); suffix++)
+            snprintf(name, sizeof(name), "%s-viewer%d", kind, suffix);
+    }
+    if (!igi_gtk_settings_write_value(ini_path, name, "kind", kind))
+        return 0;
+    if (!igi_gtk_settings_write_value(ini_path, name, "description", known->label))
+        return 0;
+    snprintf(section, section_size, "%s", name);
+    return 1;
+}
+
+int igi_runtime_section_switch(const char *ini_path, const char *section,
+                               const char *kind)
+{
+    if (ini_path == NULL || section == NULL || section[0] == '\0' ||
+        igi_runtime_kind_find(kind) == NULL)
+        return 0;
+    return igi_gtk_settings_write_value(ini_path, section, "kind", kind);
+}
+
+int igi_runtime_section_activate(const char *ini_path, const char *section)
+{
+    if (ini_path == NULL || section == NULL || section[0] == '\0')
+        return 0;
+    return igi_gtk_settings_write_value(ini_path, "runtime", "active", section);
 }
 
 static int directory_exists(const char *path)
