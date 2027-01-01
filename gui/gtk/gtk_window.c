@@ -738,25 +738,36 @@ static void action_run(GSimpleAction *action, GVariant *parameter, gpointer user
         log_message(self, "Open a .qvm image or compile the source before running");
         return;
     }
+    igi1vm_vm *session = NULL;
     igi1vm_vm_snapshot snapshot;
     memset(&snapshot, 0, sizeof(snapshot));
     char message[IGI_GTK_MESSAGE_CHARS] = "";
-    igi1vm_status status = igi1vm_run_snapshot(tab->document.image_path, &snapshot,
-                                               message, sizeof(message));
+    igi1vm_status status = igi1vm_vm_open(tab->document.image_path, &session,
+                                          message, sizeof(message));
+    if (status == IGI1VM_OK)
+        status = igi1vm_vm_run(session, &snapshot, 20000, message,
+                               sizeof(message));
     if (status != IGI1VM_OK) {
+        igi1vm_vm_close(session);
         log_level(self, IGI_OUTPUT_ERROR,
                   message[0] != '\0' ? message : "Run failed");
         return;
     }
+    int instructions_executed = session != NULL
+                                    ? (int)igi1vm_vm_instruction_count(session)
+                                    : 0;
+    igi1vm_vm_close(session);
     char line[256];
-    snprintf(line, sizeof(line), "Run: pc %d, sp %d, tsp %d, depth %d, error %d",
+    snprintf(line, sizeof(line),
+             "Run: pc %d, sp %d, tsp %d, depth %d, error %d, instructions %d",
              (int)snapshot.pc, (int)snapshot.sp, (int)snapshot.tsp,
-             (int)snapshot.stack_depth, (int)snapshot.error);
+             (int)snapshot.stack_depth, (int)snapshot.error,
+             instructions_executed);
     log_message(self, line);
     if (snapshot.message[0] != '\0')
         log_message(self, snapshot.message);
     self->last_snapshot = snapshot;
-    self->last_instructions = (int)snapshot.pc;
+    self->last_instructions = instructions_executed;
     self->last_outcome = snapshot.error != 0 ? IGI_OUTCOME_ERROR : IGI_OUTCOME_STOPPED;
     self->has_snapshot = 1;
     update_inspector(self);
@@ -1217,18 +1228,13 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     GtkWidget *header = gtk_header_bar_new();
     self->title_label = gtk_label_new("IGI QVM - Q-Virtual Machine");
     gtk_header_bar_set_title_widget(GTK_HEADER_BAR(header), self->title_label);
-    build_toolbar_button(header, "Open", "win.open", "Open a QSC source or QVM image");
-    build_toolbar_button(header, "Save", "win.save", "Save the source");
-    build_toolbar_button(header, "Compile", "win.compile", "Compile the buffer to a QVM image");
-    build_toolbar_button(header, "Assemble", "win.assemble", "Assemble the buffer to a QVM image");
-    build_toolbar_button(header, "Decompile", "win.decompile", "Decompile the image to QVM assembly");
-    build_toolbar_button(header, "Inspect", "win.inspect", "Inspect the open image header");
+    /* Three primary controls in the header; every other command lives in the
+     * menu button and keeps its keyboard accelerator. */
+    build_toolbar_button(header, "Compile", "win.compile",
+                         "Compile the buffer to a QVM image");
+    build_toolbar_button(header, "Decompile", "win.decompile-qsc",
+                         "Decompile the image to QSC (File > Decompile to QAS for the disassembly)");
     build_toolbar_button(header, "Run", "win.run", "Run the compiled QVM image");
-    build_toolbar_button(header, "Find", "win.find", "Find and replace in the source");
-    self->theme_button = gtk_button_new_with_label("Light theme");
-    gtk_widget_set_tooltip_text(self->theme_button, "Switch the dark/light theme");
-    gtk_actionable_set_action_name(GTK_ACTIONABLE(self->theme_button), "win.toggle-theme");
-    gtk_header_bar_pack_end(GTK_HEADER_BAR(header), self->theme_button);
     GtkWidget *menu_button = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
     GMenuModel *menu_model = build_menu_model();

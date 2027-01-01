@@ -42,8 +42,9 @@ int igi_gtk_document_save(IgiGtkDocument *document, const char *path,
 
 /* Compile the text buffer: QSC through igi1vm_compile_qsc, QVM assembly
  * through igi1vm_compile.  `output_path` may be NULL, in which case the
- * image keeps its path or the source's extension becomes ".qvm".  On
- * success the message carries the compiled image summary. */
+ * image keeps the document's image path or is written to a scratch `.qvm`
+ * in the temp directory, never beside the opened source.  On success the
+ * message carries the compiled image summary. */
 int igi_gtk_document_compile(IgiGtkDocument *document, const char *output_path,
                              char *message, size_t message_size);
 

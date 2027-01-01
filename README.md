@@ -265,15 +265,17 @@ Inspector / Opcodes notebook on the right.
 * **Document tabs** — every opened file gets its own tab with a modified
   marker and a close button; each tab keeps its own document, language and
   search context. `Ctrl+W` closes the active tab.
-* **Toolbar and menu** — Open, Save, Compile, Assemble, Decompile, Inspect, Run
-  and Find; the menu adds Save As, Save Compiled QVM, Close Tab, Undo/Redo, Find
-  next/previous, Decompile to QAS / to QSC, Clear Output, Inspect Image, List
-  Sections, Version, the dark/light theme switch and About. Shortcuts: `Ctrl+O`
-  open, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+B` compile,
-  `Ctrl+Shift+B` assemble, `Ctrl+D` decompile, `Ctrl+Shift+D` decompile to QSC,
-  `Ctrl+I` inspect, `Ctrl+L` list sections, `Ctrl+K` clear output, `F1`
-  version, `Ctrl+R` run, `Ctrl+W` close tab, `Ctrl+F` find, `F3` / `Shift+F3`
-  find next/previous, `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo, `Ctrl+Q` quit.
+* **Toolbar and menu** — the header bar keeps three primary controls:
+  **Compile**, **Decompile** and **Run**. Everything else lives in the menu
+  button: Open, Save, Save As, Close Tab, Compile QVM, Assemble QVM, Decompile
+  to QAS / to QSC, Save Compiled QVM, Run, Quit, Undo/Redo, Find next/previous,
+  Clear Output, Inspect Image, List Sections, the dark/light theme switch,
+  Version and About, with the same shortcuts: `Ctrl+O` open, `Ctrl+S` save,
+  `Ctrl+Shift+S` save as, `Ctrl+B` compile, `Ctrl+Shift+B` assemble, `Ctrl+D`
+  decompile, `Ctrl+Shift+D` decompile to QSC, `Ctrl+I` inspect, `Ctrl+L` list
+  sections, `Ctrl+K` clear output, `F1` version, `Ctrl+R` run, `Ctrl+W` close
+  tab, `Ctrl+F` find, `F3` / `Shift+F3` find next/previous, `Ctrl+Z` /
+  `Ctrl+Shift+Z` undo/redo, `Ctrl+Q` quit.
 * **Compile QVM / Assemble** — a QSC buffer is compiled with
   `igi1vm_compile_qsc`; a QVM-assembly buffer with `igi1vm_compile`. The image
   is written to a scratch path under the temp directory, never beside the
@@ -291,8 +293,9 @@ Inspector / Opcodes notebook on the right.
 * **Find and replace** — the search bar uses GtkSourceSearch to highlight
   matches, select the next/previous match with wrap-around and report the
   match count, with replace and replace-all.
-* **Run** executes the active tab's compiled image with `igi1vm_run_snapshot`
-  and reports the final `pc`, `sp`, `tsp`, stack depth and error code.
+* **Run** executes the active tab's compiled image on a live VM session
+  (`igi1vm_vm_open` / `igi1vm_vm_run`) and reports the final `pc`, `sp`, `tsp`,
+  stack depth, error code and executed instruction count.
 * **Settings** — the dark / light theme switch is persisted as
   `[gui] theme = dark|light` in `igi1vm.ini` (or the file named by
   `IGI1VM_INI`), preserving all other sections and keys.
