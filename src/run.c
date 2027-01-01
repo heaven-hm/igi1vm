@@ -227,15 +227,25 @@ static int execute_on_guest_stack(void *argument)
         request->status = IGI1VM_ERROR_RUN;
         return 0;
     }
+    /* Register the image's identifiers as script natives: test stubs in
+       sandbox mode, recovered natives in hybrid mode. */
+    igi1vm_script_runtime_reset();
+    igi1vm_script_runtime_register_image(request->input_qvm_path);
     int32_t outcome = Qvm_Run(image);
     capture_vm_snapshot(image, request->snapshot);
     igi1vm_fatal_jump_armed = 0;
     request->error_code = outcome;
     if (outcome != 0) {
         const char *detail = igi1vm_last_recovered_error();
-        set_error(request->error_message, request->error_message_size,
-                  "QVM execution stopped with error %d%s%s", outcome,
-                  detail[0] ? ": " : "", detail);
+        const char *unresolved = igi1vm_script_runtime_unresolved();
+        if (outcome == 7 && unresolved[0] != '\0')
+            set_error(request->error_message, request->error_message_size,
+                      "QVM execution stopped with error 7: unresolved script native(s): %s",
+                      unresolved);
+        else
+            set_error(request->error_message, request->error_message_size,
+                      "QVM execution stopped with error %d%s%s", outcome,
+                      detail[0] ? ": " : "", detail);
         request->status = IGI1VM_ERROR_RUN;
         return 0;
     }
@@ -393,6 +403,9 @@ static int vm_open_on_guest_stack(void *argument)
         request->status = IGI1VM_ERROR_RUN;
         return 0;
     }
+
+    igi1vm_script_runtime_reset();
+    igi1vm_script_runtime_register_image(request->input_qvm_path);
 
     /* Qvm_Run's prologue (0x004BD080): run from pc 0 with an empty operand
      * stack and no stop or error, then leave the machine to the caller's

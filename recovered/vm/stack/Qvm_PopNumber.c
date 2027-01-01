@@ -14,6 +14,7 @@
  * See docs/EVIDENCE.md for how each function was recovered and named.
  */
 #include "qtask.h"
+#include "igi1vm_internal.h"
 
 int Qvm_PopNumber(Qvm * qvm, int * intPtr, float * floatPtr)
 {
@@ -29,8 +30,7 @@ int Qvm_PopNumber(Qvm * qvm, int * intPtr, float * floatPtr)
   int32_t intValue4;
   int32_t * ptrVal5;
   int32_t localVar_20;
-  int32_t localVar_18 [2];
-  double stackDouble_10;
+  int32_t symbol_result [8];
 
   floatPtr1 = factor;
   ptrVal3 = index;
@@ -49,20 +49,22 @@ int Qvm_PopNumber(Qvm * qvm, int * intPtr, float * floatPtr)
   intValue2 = Qvm_PopSymbol(((Qvm *)igi_ptr((uintptr_t)((virtualMachine)))), ((ScriptSymbol **)igi_ptr((uintptr_t)((&virtualMachine)))));
   if (intValue2 != 0) {
     if ((*virtualMachine == 0) || (*virtualMachine == 2)) {
-      ptrVal3 = ((int32_t *)igi_ptr((uintptr_t)((*((CodePointer *)igi_ptr((uintptr_t)(virtualMachine[4]))))(localVar_18,virtualMachine[6],0))));
+      ptrVal3 = (int32_t *)igi1vm_script_native_dispatch(virtualMachine[4], (uint32_t *)symbol_result, virtualMachine[6], 0, 0u, 0u);
       intValue2 = virtualMachine[1];
-      ptrVal5 = localVar_18;
+      ptrVal5 = symbol_result;
       for (intValue4 = 6; intValue4 != 0; intValue4 = intValue4 + -1) {
         *ptrVal5 = *ptrVal3;
         ptrVal3 = ptrVal3 + 1;
         ptrVal5 = ptrVal5 + 1;
       }
       if (intValue2 == 1) {
-        *index = localVar_18[0];
-        *factor = (float)localVar_18[0];
+        *index = symbol_result[0];
+        *factor = (float)symbol_result[0];
         return (int)(intValue2);
       }
       if (intValue2 == 2) {
+        double stackDouble_10 = 0.0;
+        memcpy(&stackDouble_10, &symbol_result[2], sizeof stackDouble_10);
         localVar_20 = (int32_t)(int64_t)ROUND(stackDouble_10);
         *index = localVar_20;
         *factor = (float)stackDouble_10;

@@ -100,4 +100,23 @@ void vm_session_detach(void);
 /* Flush and close any host file handles left open by a recovered command. */
 void igi1vm_close_host_files(void);
 
+/* Sandbox host for script-native calls (shim/script_runtime.c).  In stub mode
+ * every identifier in the loaded image is answered by a labelled C test stub
+ * that logs the call name, arguments and return value; in hybrid mode only
+ * names with a recovered native address are registered. */
+void igi1vm_script_runtime_reset(void);
+void igi1vm_script_runtime_configure(const char *mode);
+const char *igi1vm_script_runtime_mode(void);
+int igi1vm_script_runtime_is_stub(void);
+void igi1vm_script_runtime_register_image(const char *qvm_path);
+uint32_t *igi1vm_script_native_dispatch(uint32_t handler, uint32_t *result_words,
+                                        uint32_t stack_pointer,
+                                        const int32_t *call_arguments,
+                                        uint32_t vm_guest,
+                                        uint32_t argument_table_guest);
+int igi1vm_script_native_call_count(void);
+const char *igi1vm_script_runtime_unresolved(void);
+
+#include "igi1vm_ini.h"
+
 #endif

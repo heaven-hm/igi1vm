@@ -23,7 +23,7 @@ void Qvm_OpAssign(Qvm * qvm)
   uint32_t uintValue2;
   int32_t intValue3;
   float stackFloat_18;
-  int32_t * piStack_14;
+  int32_t symbol_address = 0;
   char * stackCharPtr_10;
   uint8_t stackBytes_c [4];
   int64_t lStack_8;
@@ -36,34 +36,35 @@ void Qvm_OpAssign(Qvm * qvm)
     uintValue2 = -(uint32_t)(intValue3 != 0) & 3;
     if (uintValue2 == 0) goto label_004bdc14;
   }
-  intValue3 = Qvm_PopSymbol(((Qvm *)igi_ptr((uintptr_t)((intValue1)))), ((ScriptSymbol **)igi_ptr((uintptr_t)((&piStack_14)))));
-  if (intValue3 != 0) {
-    if (*piStack_14 != 0) {
+  intValue3 = Qvm_PopSymbol(((Qvm *)igi_ptr((uintptr_t)((intValue1)))), ((ScriptSymbol **)igi_ptr((uintptr_t)((&symbol_address)))));
+  int32_t * symbol_words = (int32_t *)igi_ptr((uintptr_t)symbol_address);
+  if (intValue3 != 0 && symbol_words != 0) {
+    if (*symbol_words != 0) {
       *((uint32_t *)igi_ptr((uintptr_t)((intValue1 + 0x20)))) = 8;
       *((uint32_t *)igi_ptr((uintptr_t)((intValue1 + 0x10)))) = *((uint32_t *)igi_ptr((uintptr_t)((intValue1 + 0x14))));
       Qvm_RestoreStack(((Qvm *)igi_ptr((uintptr_t)((intValue1)))));
       return;
     }
-    intValue3 = piStack_14[1];
+    intValue3 = symbol_words[1];
     if (intValue3 == 1) {
       if (uintValue2 == 1) {
-        if (piStack_14[3] == 1) {
-          *((char *)igi_ptr((uintptr_t)(piStack_14[6]))) = (char)virtualMachine;
+        if (symbol_words[3] == 1) {
+          *((char *)igi_ptr((uintptr_t)(symbol_words[6]))) = (char)virtualMachine;
           intValue3 = (int32_t)(char)virtualMachine;
         }
-        else if (piStack_14[3] == 2) {
-          *((int16_t *)igi_ptr((uintptr_t)(piStack_14[6]))) = (int16_t)virtualMachine;
+        else if (symbol_words[3] == 2) {
+          *((int16_t *)igi_ptr((uintptr_t)(symbol_words[6]))) = (int16_t)virtualMachine;
           intValue3 = (int32_t)(int16_t)virtualMachine;
         }
         else {
-          *((int32_t *)igi_ptr((uintptr_t)(piStack_14[6]))) = virtualMachine;
+          *((int32_t *)igi_ptr((uintptr_t)(symbol_words[6]))) = virtualMachine;
           intValue3 = virtualMachine;
         }
       }
       else {
         if (uintValue2 != 2) goto label_004bdc14;
         igi_store_subpiece32((void *)&((__typeof__((const void *)&(lStack_8))){(const void *)&(lStack_8)}), 0, (int32_t)(int64_t)ROUND(stackFloat_18));
-        *((int32_t *)igi_ptr((uintptr_t)(piStack_14[6]))) = (int32_t)lStack_8;
+        *((int32_t *)igi_ptr((uintptr_t)(symbol_words[6]))) = (int32_t)lStack_8;
         lStack_8 = (int64_t)ROUND(stackFloat_18);
         intValue3 = (int32_t)lStack_8;
       }
@@ -73,22 +74,22 @@ void Qvm_OpAssign(Qvm * qvm)
     }
     if (intValue3 == 2) {
       if (uintValue2 == 1) {
-        *((double *)igi_ptr((uintptr_t)(piStack_14[6]))) = (double)virtualMachine;
+        *((double *)igi_ptr((uintptr_t)(symbol_words[6]))) = (double)virtualMachine;
         Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((intValue1)))), (float)((float)virtualMachine));
         *((int32_t *)igi_ptr((uintptr_t)((intValue1 + 0x14)))) = *((int32_t *)igi_ptr((uintptr_t)((intValue1 + 0x14)))) + 1;
         return;
       }
       if (uintValue2 == 2) {
-        *((double *)igi_ptr((uintptr_t)(piStack_14[6]))) = (double)stackFloat_18;
+        *((double *)igi_ptr((uintptr_t)(symbol_words[6]))) = (double)stackFloat_18;
         Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((intValue1)))), (float)(stackFloat_18));
         *((int32_t *)igi_ptr((uintptr_t)((intValue1 + 0x14)))) = *((int32_t *)igi_ptr((uintptr_t)((intValue1 + 0x14)))) + 1;
         return;
       }
     }
     else if ((intValue3 == 3) && (uintValue2 == 3)) {
-      Crt_StringCopyBounded(((char *)igi_ptr((uintptr_t)(piStack_14[6]))),stackCharPtr_10,piStack_14[3] - 1);
-      *((uint8_t *)igi_ptr((uintptr_t)((piStack_14[6] + -1 + piStack_14[3])))) = 0;
-      Qvm_PushString(((Qvm *)igi_ptr((uintptr_t)((intValue1)))), ((const char *)igi_ptr((uintptr_t)((piStack_14[6])))), (int)(3));
+      Crt_StringCopyBounded(((char *)igi_ptr((uintptr_t)(symbol_words[6]))),stackCharPtr_10,symbol_words[3] - 1);
+      *((uint8_t *)igi_ptr((uintptr_t)((symbol_words[6] + -1 + symbol_words[3])))) = 0;
+      Qvm_PushString(((Qvm *)igi_ptr((uintptr_t)((intValue1)))), ((const char *)igi_ptr((uintptr_t)((symbol_words[6])))), (int)(3));
       *((int32_t *)igi_ptr((uintptr_t)((intValue1 + 0x14)))) = *((int32_t *)igi_ptr((uintptr_t)((intValue1 + 0x14)))) + 1;
       return;
     }

@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include "igi1vm.h"
+#include "igi1vm_internal.h"
 
 static void write_text(const char *path, const char *text)
 {
@@ -56,6 +57,32 @@ int main(void)
 
     /* The minimal program runs to completion through the recovered VM. */
     assert(igi1vm_run(binary_path, error, sizeof error) == IGI1VM_OK);
+
+    /* A script CALL is answered by the sandbox host's labelled test stub. */
+    write_text(source_path, "PUSHIIB    SandboxTestStub\nCALL       ()\nPOP\nBRK\n");
+    assert(igi1vm_compile(source_path, binary_path, error, sizeof error) == IGI1VM_OK);
+    assert(igi1vm_run(binary_path, error, sizeof error) == IGI1VM_OK);
+    assert(igi1vm_script_native_call_count() == 1);
+    assert(strcmp(igi1vm_script_runtime_mode(), "stub") == 0);
+
+    /* The single-file INI drives sections and ${IGI_GAME_PATH} expansion. */
+    const char *ini_path = "/tmp/igi1vm_test_config.ini";
+    write_text(ini_path,
+               "[runtime]\n"
+               "mode = stub\n"
+               "\n"
+               "[weapon]\n"
+               "mode = stub\n"
+               "script = ${IGI_GAME_PATH}/WEAPONS/weaponconfig.qvm\n"
+               "description = test section\n");
+    assert(igi1vm_ini_load(ini_path) == 1);
+    assert(igi1vm_ini_has_section("weapon"));
+    assert(strcmp(igi1vm_ini_get("weapon", "mode"), "stub") == 0);
+    setenv("IGI_GAME_PATH", "/games/igi", 1);
+    char expanded[256];
+    igi1vm_ini_expand(igi1vm_ini_get("weapon", "script"), NULL, expanded,
+                      sizeof expanded);
+    assert(strcmp(expanded, "/games/igi/WEAPONS/weaponconfig.qvm") == 0);
 
     /* Inspection reports the image header. */
     assert(igi1vm_inspect(binary_path, error, sizeof error) == IGI1VM_OK);
