@@ -13,6 +13,7 @@
 #include <string.h>
 
 #include "igi1vm.h"
+#include "gtk_actions.h"
 #include "gtk_app.h"
 
 #define GTK_PATH_CHARS 512
@@ -414,6 +415,7 @@ static void on_activate(GtkApplication *application, gpointer user_data)
     gtk_widget_set_margin_start(root, 8);
     gtk_widget_set_margin_end(root, 8);
     gtk_window_set_child(GTK_WINDOW(app_state.window), root);
+    gtk_actions_install(application, GTK_APPLICATION_WINDOW(app_state.window));
 
     GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_box_append(GTK_BOX(root), toolbar);
@@ -492,8 +494,10 @@ int main(int argc, char **argv)
 {
     igi1vm_init();
     memset(&app_state, 0, sizeof(app_state));
-    GtkApplication *application = gtk_application_new("org.igi1vm.editor",
-                                                      G_APPLICATION_DEFAULT_FLAGS);
+    GtkApplication *application = gtk_application_new(
+        "org.igi1vm.editor",
+        G_APPLICATION_DEFAULT_FLAGS | G_APPLICATION_HANDLES_OPEN);
+    gtk_actions_prepare(application);
     g_signal_connect(application, "activate", G_CALLBACK(on_activate), NULL);
     int status = g_application_run(G_APPLICATION(application), argc, argv);
     g_object_unref(application);
