@@ -2,7 +2,8 @@
 # igi1vm build — the VM runtime, the CLI and the C-Plus GUI are all compiled
 # with the C-Plus 0.5.0 compiler.
 #
-#   ./build.sh            build everything into build/
+#   ./build.sh            build everything into build/ (generating the dispatch
+#                         table and guest data from the retail executable)
 #   ./build.sh test       build, then run the test binaries
 #   ./build.sh clean      remove build/
 #
@@ -53,11 +54,23 @@ if true; then
     echo "   $CPLUS_VERSION"
 
     CORE_INCLUDES="-I$ROOT/include"
-    for directory in recovered recovered/asm recovered/chunk recovered/core \
-        recovered/device recovered/error recovered/list recovered/mem \
-        recovered/misc recovered/qtask recovered/script recovered/unknown; do
-        CORE_INCLUDES="$CORE_INCLUDES -I$ROOT/$directory"
+    for directory in $(find "$ROOT/recovered" -type d | sort); do
+        CORE_INCLUDES="$CORE_INCLUDES -I$directory"
     done
+
+    # The dispatch table and the runtime's static guest data are generated from
+    # the recovered tree and the retail executable, into the build directory.
+    GEN="$BUILD/gen"
+    mkdir -p "$GEN"
+    RETAIL_EXE="${IGI1VM_RETAIL_EXE:-$HOME/Downloads/IGI/IGI.EXE}"
+    if [ ! -f "$RETAIL_EXE" ]; then
+        echo "error: retail IGI.EXE not found at $RETAIL_EXE (set IGI1VM_RETAIL_EXE)" >&2
+        exit 1
+    fi
+    echo "== generating the dispatch table and guest data"
+    python3 "$ROOT/tools/generate_dispatch.py" --output "$GEN/dispatch.c"
+    python3 "$ROOT/tools/generate_guest_data.py" --exe "$RETAIL_EXE" \
+        --globals "$ROOT/recovered/globals.h" --output "$GEN/guest_data.c"
 
     # The recovered natives are decompiled C: they rebuild guest structures from
     # raw 32-bit values, so they compile in C-Plus's legacy-C mode with the
@@ -76,16 +89,19 @@ if true; then
         "'"$CPLUS"'" '"$RECOVERED_FLAGS"' -c "$0" '"$CORE_INCLUDES"' -o "$1" -- '"$RECOVERED_CODE"'
     ' < "$OBJ/recovered.txt"
 
-    echo "== compiling the tool layer and CLI"
-    for source in "$ROOT"/shim/*.c "$ROOT"/generated/*.c "$ROOT"/src/commands.c; do
+    echo "== compiling the host shim, public API and CLI"
+    for source in "$ROOT"/shim/*.c "$ROOT"/src/*.c; do
         name=$(echo "${source#$ROOT/}" | tr '/' '_')
         "$CPLUS" $CORE_FLAGS -c "$source" $CORE_INCLUDES \
             -DIGI1VM_VERSION_DEFINED_STRING="\"$(cat "$ROOT/VERSION")\"" \
             -o "$OBJ/core/$name.o" -- $CORE_CODE
     done
-    "$CPLUS" $CORE_FLAGS -c "$ROOT/src/main.c" $CORE_INCLUDES \
-        -DIGI1VM_VERSION_DEFINED_STRING="\"$(cat "$ROOT/VERSION")\"" \
-        -o "$OBJ/core/src_main.c.o" -- $CORE_CODE
+    for source in "$GEN"/*.c; do
+        name="gen_$(basename "$source")"
+        "$CPLUS" $CORE_FLAGS -c "$source" $CORE_INCLUDES \
+            -DIGI1VM_VERSION_DEFINED_STRING="\"$(cat "$ROOT/VERSION")\"" \
+            -o "$OBJ/core/$name.o" -- $CORE_CODE
+    done
 
     echo "== linking igi1vm"
     LINK_INPUTS="$OBJ/core/src_main.c.o"
