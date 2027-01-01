@@ -1467,6 +1467,8 @@ void GuiApp::draw_frame(struct nk_context *ctx, float width, float height)
         float body_height = height - 220.0f;
         if (body_height < 200.0f)
             body_height = 200.0f;
+        float editor_ratio = this->show_explorer ? 0.56f : 0.72f;
+        float side_ratio = this->show_explorer ? 0.26f : 0.28f;
         nk_layout_row_begin(ctx, NK_DYNAMIC, body_height, this->show_explorer ? 3 : 2);
         if (this->show_explorer) {
             nk_layout_row_push(ctx, 0.18f);
@@ -1475,16 +1477,16 @@ void GuiApp::draw_frame(struct nk_context *ctx, float width, float height)
                 nk_group_end(ctx);
             }
         }
-        nk_layout_row_push(ctx, 0.72f);
+        nk_layout_row_push(ctx, editor_ratio);
         if (nk_group_begin(ctx, "editor-column", NK_WINDOW_BORDER)) {
-            this->draw_editor_pane(ctx, width * 0.72f, body_height - 180.0f);
+            this->draw_editor_pane(ctx, width * editor_ratio, body_height - 180.0f);
             this->draw_output_pane(ctx, 70.0f);
             this->draw_status_bar(ctx);
             nk_group_end(ctx);
         }
-        nk_layout_row_push(ctx, 0.28f);
+        nk_layout_row_push(ctx, side_ratio);
         if (nk_group_begin(ctx, "side-column", NK_WINDOW_BORDER)) {
-            this->draw_main(ctx, width * 0.28f, body_height);
+            this->draw_main(ctx, width * side_ratio, body_height);
             nk_group_end(ctx);
         }
         nk_layout_row_end(ctx);
