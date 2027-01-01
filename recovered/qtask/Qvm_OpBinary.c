@@ -38,6 +38,7 @@ uint32_t Qvm_OpBinary(uint32_t param1, double param2, double param3, uint8_t * p
      double reads back as garbage. */
   float floatA = 0.0f;
   float floatB = 0.0f;
+  int unordered = 0;
 
   inStack00001028 = (int32_t *)igi_ptr((uintptr_t)param1);
   Unresolved_004A54A0();
@@ -371,6 +372,7 @@ label_004be4bc:
     }
     goto label_004be2bd;
   }
+  unordered = (floatA != floatA) || (floatB != floatB);
   switch(*((uint8_t *)igi_ptr((uintptr_t)((*inStack00001028 + intValue4))))) {
   case 0x19:
     Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (float)(floatB + floatA));
@@ -411,32 +413,31 @@ label_004be0da:
     Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(1));
     inStack00001028[5] = inStack00001028[5] + 1;
     return 0;
+  /* The retail float compares are x87 fcomp plus one flag test, and fcomp
+     reports an unordered (NaN) pair as C3=C2=C0=1.  EQ (C3) and LT (C0) and
+     their non-strict forms read those flags as true for a NaN, NE (!C3) and
+     GT/GE read false; a plain C comparison would invert every one of them. */
   case 0x24:
-    if (floatA != floatB) goto label_004be07c;
-    goto label_004bde15;
+    if ((floatA == floatB) || unordered) goto label_004bde15;
+    goto label_004be07c;
   case 0x25:
-    uintValue11 = (uint16_t)(floatA == floatB) << 0xe;
-    break;
+    if ((floatA != floatB) && !unordered) goto label_004bde15;
+    goto label_004be07c;
   case 0x26:
-    uintValue11 = (uint16_t)(floatA < floatB) << 8;
+    uintValue11 = (uint16_t)((floatA < floatB) || unordered) << 8;
     goto label_004be13e;
   case 0x27:
-    uintValue11 = (uint16_t)(floatA < floatB) << 8 | (uint16_t)(floatA == floatB) << 0xe;
+    uintValue11 = (uint16_t)((floatA <= floatB) || unordered) << 8 |
+                  (uint16_t)((floatA == floatB) || unordered) << 0xe;
 label_004be13e:
     if (uintValue11 != 0) goto label_004bde15;
     goto label_004be07c;
   case 0x28:
-    uintValue11 = (uint16_t)(floatA < floatB) << 8 | (uint16_t)(floatA == floatB) << 0xe;
-    break;
+    if (floatA > floatB) goto label_004bde15;
+    goto label_004be07c;
   case 0x29:
-    if (floatA < floatB) {
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(0));
-      inStack00001028[5] = inStack00001028[5] + 1;
-      return 0;
-    }
-    Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(1));
-    inStack00001028[5] = inStack00001028[5] + 1;
-    return 0;
+    if (floatA >= floatB) goto label_004bde15;
+    goto label_004be07c;
   default:
     inStack00001028[8] = 3;
     inStack00001028[4] = intValue4;
