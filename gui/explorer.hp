@@ -1,0 +1,68 @@
+/*
+ * igi1vm GUI file explorer: a flat, expandable listing of the project
+ * directory tree the GUI edits.  Hidden entries are skipped, directories
+ * sort before files, and the list is capped so a huge directory cannot
+ * exhaust the fixed buffers.
+ */
+#ifndef IGI1VM_GUI_EXPLORER_HP
+#define IGI1VM_GUI_EXPLORER_HP
+
+#include <stddef.h>
+
+#include "cplus/cplus.h"
+
+#define GUI_EXPLORER_ENTRIES 2000
+#define GUI_EXPLORER_EXPANDED 128
+#define GUI_EXPLORER_MAX_DEPTH 16
+#define GUI_EXPLORER_NAME_CHARS 128
+#define GUI_EXPLORER_PATH_CHARS 512
+
+#define GUI_EXPLORER_OK 1
+#define GUI_EXPLORER_FAILED 0
+
+/* One visible row of the tree: a flat entry carrying its indent depth. */
+typedef struct GuiExplorerEntry {
+    char name[GUI_EXPLORER_NAME_CHARS];
+    char path[GUI_EXPLORER_PATH_CHARS];
+    int is_directory;
+    int expanded;
+    int depth;
+} GuiExplorerEntry;
+
+class GuiExplorer {
+    char root_path[GUI_EXPLORER_PATH_CHARS];
+    GuiExplorerEntry entries[GUI_EXPLORER_ENTRIES];
+    int entry_count;
+    char expanded_paths[GUI_EXPLORER_EXPANDED][GUI_EXPLORER_PATH_CHARS];
+    int expanded_count;
+    char working_path[GUI_EXPLORER_PATH_CHARS];
+
+public:
+    GuiExplorer(void);
+    void init(void);
+    void set_root(const char *directory_path);
+    void refresh(void);
+    int toggle(int dir_index);
+    int is_expanded(const char *directory_path);
+    int count(void);
+    const char *name(int index);
+    const char *path(int index);
+    int is_directory(int index);
+    int depth(int index);
+    int create_file(const char *directory_path, const char *file_name);
+    int make_directory(const char *directory_path, const char *directory_name);
+    int rename_entry(int index, const char *new_name);
+    int delete_entry(int index);
+    void remember_working_directory(void);
+    int restore_working_directory(void);
+    const char *working_directory(void);
+
+    void scan_directory(const char *directory_path, int entry_depth);
+    void append_entry(const char *directory_path, const char *child_name, int entry_depth);
+    int expanded_add(const char *directory_path);
+    void expanded_remove(const char *directory_path);
+    void expanded_remove_prefix(const char *directory_path);
+    void rewrite_expanded_paths(const char *old_path, const char *new_path);
+};
+
+#endif

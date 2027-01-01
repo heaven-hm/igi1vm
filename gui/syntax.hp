@@ -1,0 +1,64 @@
+/*
+ * igi1vm GUI syntax highlighter: tokenizes a C-Plus source line and a QSC/QAS
+ * source line into the coloured spans the editor draws.  Each tokenizer works
+ * on one line of text with no allocation and no dependency on the VM.
+ */
+#ifndef IGI1VM_GUI_SYNTAX_HP
+#define IGI1VM_GUI_SYNTAX_HP
+
+#include <stddef.h>
+
+#include "cplus/cplus.h"
+#include "editor.hp"
+
+#define GUI_SYNTAX_TOKEN_MAX 128
+
+/* C-Plus token kinds. */
+#define GUI_SYNTAX_KEYWORD 1
+#define GUI_SYNTAX_TYPE 2
+#define GUI_SYNTAX_BUILTIN_TYPE 3
+#define GUI_SYNTAX_FUNCTION_CALL 4
+#define GUI_SYNTAX_IDENTIFIER 5
+#define GUI_SYNTAX_CONSTANT 6
+#define GUI_SYNTAX_NUMBER 7
+#define GUI_SYNTAX_STRING 8
+#define GUI_SYNTAX_CHAR_LITERAL 9
+#define GUI_SYNTAX_LINE_COMMENT 10
+#define GUI_SYNTAX_BLOCK_COMMENT 11
+#define GUI_SYNTAX_PREPROCESSOR 12
+#define GUI_SYNTAX_OPERATOR 13
+#define GUI_SYNTAX_PUNCTUATION 14
+
+/* Block-comment state carried from one line to the next. */
+#define GUI_SYNTAX_STATE_NORMAL 0
+#define GUI_SYNTAX_STATE_BLOCK_COMMENT 1
+
+typedef struct GuiSyntaxToken {
+    int start;
+    int length;
+    int kind;
+} GuiSyntaxToken;
+
+class GuiSyntax {
+public:
+    GuiSyntax(void);
+
+    /* Tokenize one C-Plus source line.  state_in_out carries the multi-line
+     * block-comment state: start at GUI_SYNTAX_STATE_NORMAL and pass the
+     * value the call leaves to the next line.  Returns the token count; the
+     * scan stops at max_tokens. */
+    int tokenize(const char *line, int *state_in_out, GuiSyntaxToken *tokens, int max_tokens);
+
+    /* Tokenize one QSC/QAS source line into the editor's GuiToken spans:
+     * opcodes from the opcode table, identifiers, numbers, strings (@"..."
+     * included), @/$ addresses and ;, //, block comments. */
+    int tokenize_qsc(const char *line, GuiToken *tokens, int max_tokens);
+
+    /* Whether a word names an opcode in the opcode table. */
+    int is_opcode(const char *word, int length);
+
+    /* Name of a GUI_SYNTAX_* token kind. */
+    const char *kind_name(int kind);
+};
+
+#endif
