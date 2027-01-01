@@ -658,6 +658,39 @@ failed:
                 raise SystemExit(f"token patch not found in {relative}")
             text = text.replace(old, new)
         path.write_text(text)
+    # Qvm_OpUnary passed the address of its own qvm pointer as the popped
+    # integer slot, so the unary operator saw a non-null pointer instead of the
+    # operand.  Use a dedicated local for the popped value.
+    op_unary = recovered / "qtask" / "Qvm_OpUnary.c"
+    text = op_unary.read_text()
+    if "int32_t popped_value = 0;" not in text:
+        text = text.replace("  float stackFloat_4;",
+                            "  float stackFloat_4;\n  int32_t popped_value = 0;", 1)
+        text = text.replace("((int *)igi_ptr((uintptr_t)((&virtualMachine))))",
+                            "((int *)igi_ptr((uintptr_t)((&popped_value))))")
+        text = text.replace("(int)(virtualMachine)", "(int)(popped_value)")
+        text = text.replace("-(int32_t)virtualMachine", "-(int32_t)popped_value")
+        text = text.replace("~(uint32_t)virtualMachine", "~(uint32_t)popped_value")
+        text = text.replace("(virtualMachine == (int32_t *)0x0)", "(popped_value == 0)")
+        if "popped_value == 0" not in text:
+            raise SystemExit("Qvm_OpUnary patch did not apply")
+        op_unary.write_text(text)
+
+    # Qvm_OpBinary is dispatched as Qvm_OpBinary(qvm, ...) but the recovered
+    # body reads its Qvm pointer from the decompiler's inStack slot.  Seed that
+    # slot from the first argument.
+    op_binary = recovered / "qtask" / "Qvm_OpBinary.c"
+    text = op_binary.read_text()
+    text = text.replace("_uStack00000000", "uStack00000000")
+    text = text.replace("  uint8_t uStack00000000;\n", "")
+    text = text.replace("  uint32_t uStack00000000;", "  uint32_t uStack00000000;", 1)
+    if "inStack00001028 = (int32_t *)igi_ptr((uintptr_t)param1);" not in text:
+        text = text.replace("  Unresolved_004A54A0();",
+                            "  inStack00001028 = (int32_t *)igi_ptr((uintptr_t)param1);\n  Unresolved_004A54A0();", 1)
+    if "inStack00001028 = (int32_t *)igi_ptr((uintptr_t)param1);" not in text:
+        raise SystemExit("Qvm_OpBinary qvm pointer patch did not apply")
+    op_binary.write_text(text)
+
     # Qvm_Execute reads its opcode handler from the 32-bit handler table and
     # called the retail address as a host function pointer.  Route it through
     # the recovered-dispatch table instead.

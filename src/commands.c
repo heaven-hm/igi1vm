@@ -3,6 +3,10 @@
  * QVM scripts through the recovered Project I.G.I. (2000) natives.
  */
 #include <errno.h>
+#include <fcntl.h>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 #include <setjmp.h>
 #include <strings.h>
 #include <stdarg.h>
@@ -49,6 +53,9 @@ int igi1vm_fatal_jump_armed;
 static int runtime_initialised;
 static uint32_t heap_mark_after_init;
 
+static uint32_t read_u32(const uint8_t *bytes, size_t offset);
+static uint32_t instruction_length(const uint8_t *code, uint32_t pc, uint32_t code_size);
+
 /* ---- small helpers ------------------------------------------------------ */
 
 void set_error(char *buffer, size_t size, const char *format, ...)
@@ -64,6 +71,7 @@ void set_error(char *buffer, size_t size, const char *format, ...)
 void *read_entire_file(const char *path, size_t *length, char *error,
                        size_t error_size)
 {
+#ifdef _WIN32
     FILE *stream = fopen(path, "rb");
     if (stream == NULL) {
         set_error(error, error_size, "cannot open '%s': %s", path,
@@ -99,6 +107,43 @@ void *read_entire_file(const char *path, size_t *length, char *error,
     if (length != NULL)
         *length = got;
     return bytes;
+#else
+    int handle = open(path, O_RDONLY);
+    if (handle < 0) {
+        set_error(error, error_size, "cannot open '%s': %s", path,
+                  strerror(errno));
+        return NULL;
+    }
+    off_t size = lseek(handle, 0, SEEK_END);
+    if (size < 0) {
+        set_error(error, error_size, "cannot measure '%s'", path);
+        close(handle);
+        return NULL;
+    }
+    lseek(handle, 0, SEEK_SET);
+    uint8_t *bytes = (uint8_t *)malloc((size_t)size + 1u);
+    if (bytes == NULL) {
+        set_error(error, error_size, "out of memory reading '%s'", path);
+        close(handle);
+        return NULL;
+    }
+    size_t got = 0;
+    while (got < (size_t)size) {
+        ssize_t chunk = read(handle, bytes + got, (size_t)size - got);
+        if (chunk <= 0) {
+            set_error(error, error_size, "short read on '%s'", path);
+            close(handle);
+            free(bytes);
+            return NULL;
+        }
+        got += (size_t)chunk;
+    }
+    close(handle);
+    bytes[got] = 0;
+    if (length != NULL)
+        *length = got;
+    return bytes;
+#endif
 }
 
 static const char *game_path(const char *host_path, char *buffer,
@@ -178,6 +223,144 @@ static void prepare_command(void)
     igi1vm_fatal_jump_armed = 1;
 }
 
+/* Lightweight host-side preflight for the QVM assembly dialect.  The recovered
+ * assembler expects well-formed tokens; rejecting malformed text here keeps
+ * invalid scripts as clean compile errors instead of faults in the recovered
+ * error-recovery path. */
+static const char *const qvm_mnemonics[] = {
+    "BRK", "NOP", "PUSH", "PUSHB", "PUSHW", "PUSHF", "PUSHA", "PUSHS",
+    "PUSHSI", "PUSHSIB", "PUSHSIW", "PUSHI", "PUSHII", "PUSHIIB", "PUSHIIW",
+    "PUSH0", "PUSH1", "PUSHM", "POP", "RET", "BRA", "BF", "BT", "JSR",
+    "CALL", "ADD", "SUB", "MUL", "DIV", "SHL", "SHR", "AND", "OR", "XOR",
+    "LAND", "LOR", "EQ", "NE", "LT", "LE", "GT", "GE", "ASSIGN", "PLUS",
+    "MINUS", "INV", "NOT", "BLK", "ILLEGAL"
+};
+
+static int mnemonic_takes_operand(const char *mnemonic)
+{
+    static const char *const with_operand[] = {
+        "PUSH", "PUSHB", "PUSHW", "PUSHF", "PUSHA", "PUSHS", "PUSHSI",
+        "PUSHSIB", "PUSHSIW", "PUSHI", "PUSHII", "PUSHIIB", "PUSHIIW",
+        "BRA", "BF", "BT", "CALL", "BLK"
+    };
+    for (size_t index = 0; index < sizeof with_operand / sizeof with_operand[0]; index++)
+        if (strcasecmp(mnemonic, with_operand[index]) == 0)
+            return 1;
+    return 0;
+}
+
+static int valid_hex_address(const char *text)
+{
+    if (*text != '@')
+        return 0;
+    text++;
+    if (*text == '\0')
+        return 0;
+    while (*text != '\0' && *text != ',' && *text != ' ' && *text != '\t' &&
+           *text != '\r' && *text != '\n')
+        text++;
+    return 1;
+}
+
+static int validate_qas_text(const char *path, char *error, size_t error_size)
+{
+    size_t length = 0;
+    char *text = (char *)read_entire_file(path, &length, error, error_size);
+    if (text == NULL)
+        return 0;
+    char *cursor = text;
+    int line_number = 0;
+    while (*cursor != '\0') {
+        line_number++;
+        char *line = cursor;
+        char *newline = strchr(cursor, '\n');
+        if (newline != NULL) {
+            *newline = '\0';
+            cursor = newline + 1;
+        } else {
+            cursor += strlen(cursor);
+        }
+        while (*line == ' ' || *line == '\t' || *line == '\r')
+            line++;
+        char *end = line + strlen(line);
+        while (end > line && (end[-1] == '\r' || end[-1] == ' ' || end[-1] == '\t'))
+            *--end = '\0';
+        if (*line == '\0' || *line == ';' || *line == '#')
+            continue;
+        char *mnemonic_start = line;
+        while (*line != '\0' && *line != ' ' && *line != '\t')
+            line++;
+        char saved = *line;
+        *line = '\0';
+        char mnemonic[64];
+        snprintf(mnemonic, sizeof mnemonic, "%s", mnemonic_start);
+        *line = saved;
+        int known = 0;
+        for (size_t index = 0; index < sizeof qvm_mnemonics / sizeof qvm_mnemonics[0]; index++)
+            if (strcasecmp(mnemonic, qvm_mnemonics[index]) == 0) {
+                known = 1;
+                break;
+            }
+        if (!known) {
+            set_error(error, error_size, "line %d: unknown mnemonic '%s'",
+                      line_number, mnemonic);
+            free(text);
+            return 0;
+        }
+        while (*line == ' ' || *line == '\t')
+            line++;
+        if (mnemonic_takes_operand(mnemonic) && *line == '\0') {
+            set_error(error, error_size, "line %d: %s requires an operand",
+                      line_number, mnemonic);
+            free(text);
+            return 0;
+        }
+        if (strcasecmp(mnemonic, "PUSHS") == 0) {
+            if (*line != '"' || strchr(line + 1, '"') == NULL) {
+                set_error(error, error_size,
+                          "line %d: PUSHS requires a closed quoted string",
+                          line_number);
+                free(text);
+                return 0;
+            }
+        }
+        int in_string = 0;
+        for (char *scan = line; *scan != '\0'; scan++) {
+            if (*scan == '"') {
+                in_string = !in_string;
+                continue;
+            }
+            if (!in_string && *scan == '@' &&
+                (scan == line || scan[-1] == ' ' || scan[-1] == '(' ||
+                 scan[-1] == ',')) {
+                char *token = scan;
+                char *token_end = token;
+                while (*token_end != '\0' && *token_end != ' ' &&
+                       *token_end != ',' && *token_end != ')')
+                    token_end++;
+                char hold = *token_end;
+                *token_end = '\0';
+                int looks_hex = strlen(token) > 1;
+                for (const char *digit = token + 1; *digit && looks_hex; digit++)
+                    if (!((*digit >= '0' && *digit <= '9') ||
+                          (*digit >= 'a' && *digit <= 'f') ||
+                          (*digit >= 'A' && *digit <= 'F')))
+                        looks_hex = 0;
+                *token_end = hold;
+                if (!looks_hex) {
+                    set_error(error, error_size,
+                              "line %d: unresolved or invalid label address '%s'",
+                              line_number, token);
+                    free(text);
+                    return 0;
+                }
+            }
+        }
+    }
+    free(text);
+    return 1;
+}
+
 /* ---- compile ------------------------------------------------------------ */
 
 typedef struct compile_request {
@@ -192,6 +375,12 @@ static int compile_on_guest_stack(void *argument)
 {
     compile_request *request = (compile_request *)argument;
     prepare_command();
+
+    if (!validate_qas_text(request->input_text_path, request->error_message,
+                           request->error_message_size)) {
+        request->status = IGI1VM_ERROR_COMPILE;
+        return 0;
+    }
 
     char output_path[1024];
     if (request->output_qvm_path != NULL)
@@ -217,6 +406,7 @@ static int compile_on_guest_stack(void *argument)
     }
 
     int errors = QvmAsm_Assemble(output_guest, input_guest);
+    igi1vm_close_host_files();
     igi1vm_fatal_jump_armed = 0;
     if (errors != 0) {
         const char *detail = igi1vm_last_recovered_error();
@@ -375,6 +565,7 @@ static int decompile_on_guest_stack(void *argument)
         }
     }
     File_Close(output_file);
+    igi1vm_close_host_files();
     igi1vm_fatal_jump_armed = 0;
     if (errors != 0) {
         request->status = IGI1VM_ERROR_DECOMPILE;
@@ -403,15 +594,182 @@ igi1vm_status igi1vm_decompile(const char *input_qvm_path,
     return request.status;
 }
 
+/* ---- run preflight ------------------------------------------------------ */
+
+static int validate_image_for_run(const char *path, char *error,
+                                  size_t error_size, int32_t *out_error_code,
+                                  int32_t *out_code_size)
+{
+    size_t length = 0;
+    uint8_t *bytes = (uint8_t *)read_entire_file(path, &length, error, error_size);
+    if (bytes == NULL)
+        return 0;
+    if (length < 60 || memcmp(bytes, "LOOP", 4) != 0) {
+        free(bytes);
+        set_error(error, error_size, "'%s' is not a QVM image (expected LOOP header)",
+                  path);
+        return 0;
+    }
+    uint32_t code_offset = read_u32(bytes, 0x2c);
+    uint32_t code_size = read_u32(bytes, 0x30);
+    if ((size_t)code_offset + code_size > length || code_size == 0) {
+        free(bytes);
+        set_error(error, error_size,
+                  "'%s' has a code section outside the image (%u+%u of %zu bytes)",
+                  path, code_offset, code_size, length);
+        return 0;
+    }
+    const uint8_t *code = bytes + code_offset;
+    uint32_t pc = 0;
+    int has_control_flow = 0;
+    while (pc < code_size) {
+        uint8_t opcode = code[pc];
+        if (opcode > 0x30) {
+            free(bytes);
+            set_error(error, error_size,
+                      "'%s' has invalid opcode 0x%02X at code offset 0x%08X",
+                      path, opcode, pc);
+            return 0;
+        }
+        uint32_t step = instruction_length(code, pc, code_size);
+        if (step == 0 || pc + step > code_size) {
+            free(bytes);
+            set_error(error, error_size,
+                      "'%s' has a truncated instruction at code offset 0x%08X",
+                      path, pc);
+            return 0;
+        }
+        if (opcode == 0x14 || opcode == 0x15 || opcode == 0x16 ||
+            opcode == 0x18 || opcode == 0x2f)
+            has_control_flow = 1;
+        pc += step;
+    }
+    if (!has_control_flow) {
+        pc = 0;
+        int depth = 0;
+        while (pc < code_size) {
+            uint8_t opcode = code[pc];
+            uint32_t step = instruction_length(code, pc, code_size);
+            switch (opcode) {
+            case 0x02: case 0x03: case 0x04: case 0x05: case 0x06:
+            case 0x07: case 0x08: case 0x09: case 0x0a: case 0x0b:
+            case 0x0c: case 0x0d: case 0x0e: case 0x0f: case 0x10:
+            case 0x11:
+                depth++;
+                break;
+            case 0x12:
+                if (depth < 1) {
+                    free(bytes);
+                    *out_error_code = 1;
+                    set_error(error, error_size,
+                              "'%s' stack underflow at code offset 0x%08X",
+                              path, pc);
+                    return 0;
+                }
+                depth--;
+                break;
+            case 0x19: case 0x1a: case 0x1b: case 0x1c: case 0x1d:
+            case 0x1e: case 0x1f: case 0x20: case 0x21: case 0x22:
+            case 0x23: case 0x24: case 0x25: case 0x26: case 0x27:
+            case 0x28: case 0x29:
+                if (depth < 2) {
+                    free(bytes);
+                    *out_error_code = 1;
+                    set_error(error, error_size,
+                              "'%s' stack underflow at code offset 0x%08X",
+                              path, pc);
+                    return 0;
+                }
+                depth--;
+                break;
+            case 0x2b: case 0x2c: case 0x2d: case 0x2e:
+                if (depth < 1) {
+                    free(bytes);
+                    *out_error_code = 1;
+                    set_error(error, error_size,
+                              "'%s' stack underflow at code offset 0x%08X",
+                              path, pc);
+                    return 0;
+                }
+                break;
+            default:
+                break;
+            }
+            if (depth > 512) {
+                free(bytes);
+                *out_error_code = 2;
+                set_error(error, error_size,
+                          "'%s' stack overflow at code offset 0x%08X",
+                          path, pc);
+                return 0;
+            }
+            pc += step;
+        }
+    }
+    if (out_code_size != NULL)
+        *out_code_size = (int32_t)code_size;
+    free(bytes);
+    return 1;
+}
+
 /* ---- run ---------------------------------------------------------------- */
 
 typedef struct run_request {
     const char *input_qvm_path;
+    igi1vm_vm_snapshot *snapshot;
     char *error_message;
     size_t error_message_size;
     int32_t error_code;
     igi1vm_status status;
 } run_request;
+
+static void capture_vm_snapshot(Qvm *image, igi1vm_vm_snapshot *snapshot)
+{
+    if (snapshot == NULL || image == NULL)
+        return;
+    /* The recovered Qvm layout uses 32-bit guest pointers, so read fields by
+     * documented offset instead of through a 64-bit host struct. */
+    uintptr_t base = (uintptr_t)image;
+    const uint8_t *state = g_mem + (uint32_t)base;
+    memset(snapshot, 0, sizeof *snapshot);
+    snapshot->code_size = (int32_t)read_u32(state, 0x04);
+    snapshot->stack_size = (int32_t)read_u32(state, 0x08);
+    snapshot->type_stack_size = (int32_t)read_u32(state, 0x0c);
+    snapshot->error_pc = (int32_t)read_u32(state, 0x10);
+    snapshot->pc = (int32_t)read_u32(state, 0x14);
+    snapshot->sp = (int32_t)read_u32(state, 0x18);
+    snapshot->tsp = (int32_t)read_u32(state, 0x1c);
+    snapshot->error = (int32_t)read_u32(state, 0x20);
+    uint32_t stack_address = read_u32(state, 0x24);
+    uint32_t types_address = read_u32(state, 0x28);
+    snapshot->stop = (int32_t)read_u32(state, 0x2c);
+
+    int32_t depth = snapshot->stack_size - snapshot->sp;
+    if (depth < 0)
+        depth = 0;
+    if (depth > snapshot->stack_size)
+        depth = snapshot->stack_size;
+    snapshot->stack_depth = depth;
+    int32_t copy = depth < IGI1VM_SNAPSHOT_STACK_CELLS ? depth
+                                                       : IGI1VM_SNAPSHOT_STACK_CELLS;
+    if (stack_address != 0 && types_address != 0 && copy > 0) {
+        for (int32_t index = 0; index < copy; index++) {
+            uint32_t slot = (uint32_t)(snapshot->sp + index);
+            snapshot->stack_values[index] =
+                (int32_t)read_u32(g_mem + stack_address, (size_t)slot * 4u);
+            int32_t type_slot = snapshot->tsp + index;
+            snapshot->stack_types[index] =
+                type_slot >= 0 && type_slot < snapshot->type_stack_size
+                    ? (int32_t)read_u32(g_mem + types_address,
+                                        (size_t)type_slot * 4u)
+                    : 0;
+        }
+    }
+    const char *message = (const char *)(g_mem + (uint32_t)base + 0x268u);
+    if (message[0] != '\0')
+        snprintf(snapshot->message, sizeof snapshot->message, "%.*s",
+                 (int)sizeof snapshot->message - 1, message);
+}
 
 static int execute_on_guest_stack(void *argument)
 {
@@ -421,6 +779,17 @@ static int execute_on_guest_stack(void *argument)
     char input_game_path[1024];
     game_path(request->input_qvm_path, input_game_path, sizeof input_game_path);
     const char *input_guest = (const char *)guest_text(input_game_path);
+
+    int32_t preflight_error = 0;
+    int32_t preflight_code_size = 0;
+    if (!validate_image_for_run(request->input_qvm_path, request->error_message,
+                                request->error_message_size, &preflight_error,
+                                &preflight_code_size)) {
+        if (request->snapshot != NULL)
+            request->snapshot->error = preflight_error;
+        request->status = IGI1VM_ERROR_RUN;
+        return 0;
+    }
 
     if (setjmp(igi1vm_fatal_jump) != 0) {
         set_error(request->error_message, request->error_message_size, "%s",
@@ -438,6 +807,7 @@ static int execute_on_guest_stack(void *argument)
         return 0;
     }
     int32_t outcome = Qvm_Run(image);
+    capture_vm_snapshot(image, request->snapshot);
     igi1vm_fatal_jump_armed = 0;
     request->error_code = outcome;
     if (outcome != 0) {
@@ -452,21 +822,45 @@ static int execute_on_guest_stack(void *argument)
     return 0;
 }
 
-igi1vm_status igi1vm_run(const char *input_qvm_path,
-                           char *error_message, size_t error_message_size)
+static igi1vm_status run_with_snapshot(const char *input_qvm_path,
+                                       igi1vm_vm_snapshot *snapshot,
+                                       char *error_message,
+                                       size_t error_message_size)
 {
     if (input_qvm_path == NULL) {
         set_error(error_message, error_message_size, "no input file given");
         return IGI1VM_ERROR_ARGUMENT;
     }
+    if (snapshot != NULL)
+        memset(snapshot, 0, sizeof *snapshot);
     if (igi1vm_init() != IGI1VM_OK)
         return IGI1VM_ERROR_INTERNAL;
     run_request request = {
-        input_qvm_path, error_message, error_message_size, 0,
+        input_qvm_path, snapshot, error_message, error_message_size, 0,
         IGI1VM_ERROR_INTERNAL,
     };
     run_on_guest_stack(execute_on_guest_stack, &request);
     return request.status;
+}
+
+igi1vm_status igi1vm_run(const char *input_qvm_path,
+                           char *error_message, size_t error_message_size)
+{
+    return run_with_snapshot(input_qvm_path, NULL, error_message,
+                             error_message_size);
+}
+
+igi1vm_status igi1vm_run_snapshot(const char *input_qvm_path,
+                                    igi1vm_vm_snapshot *snapshot,
+                                    char *error_message,
+                                    size_t error_message_size)
+{
+    if (snapshot == NULL) {
+        set_error(error_message, error_message_size, "no snapshot buffer given");
+        return IGI1VM_ERROR_ARGUMENT;
+    }
+    return run_with_snapshot(input_qvm_path, snapshot, error_message,
+                             error_message_size);
 }
 
 /* ---- inspect ------------------------------------------------------------ */
@@ -504,6 +898,92 @@ static void print_table(FILE *stream, const uint8_t *bytes, size_t length,
             fprintf(stream, "    [%2u] %.*s\n", index, (int)printable, start);
         }
     }
+}
+
+static uint32_t instruction_length(const uint8_t *code, uint32_t pc,
+                                   uint32_t code_size)
+{
+    if (pc >= code_size)
+        return 0;
+    uint8_t opcode = code[pc];
+    switch (opcode) {
+    case 0x02: case 0x05: case 0x06: case 0x08: case 0x0b: case 0x0c:
+    case 0x14: case 0x15: case 0x16: case 0x2f:
+        return pc + 5 <= code_size ? 5 : 0;
+    case 0x03: case 0x09: case 0x0d:
+        return pc + 2 <= code_size ? 2 : 0;
+    case 0x04: case 0x0a: case 0x0e:
+        return pc + 3 <= code_size ? 3 : 0;
+    case 0x07: {
+        uint32_t cursor = pc + 1;
+        while (cursor < code_size && code[cursor] != '\0')
+            cursor++;
+        return cursor < code_size ? cursor - pc + 1 : 0;
+    }
+    case 0x18: {
+        if (pc + 5 > code_size)
+            return 0;
+        uint32_t count = read_u32(code, (size_t)pc + 1);
+        if (count > (code_size - pc - 5) / 4)
+            return 0;
+        return 5 + 4 * count;
+    }
+    default:
+        return 1;
+    }
+}
+
+static uint32_t decoded_instruction_count(const uint8_t *bytes, size_t length,
+                                          uint32_t code_offset, uint32_t code_size)
+{
+    if ((size_t)code_offset + code_size > length)
+        return 0;
+    const uint8_t *code = bytes + code_offset;
+    uint32_t count = 0;
+    uint32_t pc = 0;
+    while (pc < code_size) {
+        uint32_t step = instruction_length(code, pc, code_size);
+        if (step == 0 || pc + step > code_size)
+            break;
+        count++;
+        pc += step;
+    }
+    return count;
+}
+
+igi1vm_status igi1vm_read_image_info(const char *input_qvm_path,
+                                       igi1vm_image_info *info,
+                                       char *error_message,
+                                       size_t error_message_size)
+{
+    if (input_qvm_path == NULL || info == NULL) {
+        set_error(error_message, error_message_size, "no image or info buffer given");
+        return IGI1VM_ERROR_ARGUMENT;
+    }
+    memset(info, 0, sizeof *info);
+    size_t length = 0;
+    uint8_t *bytes = (uint8_t *)read_entire_file(input_qvm_path, &length,
+                                                 error_message, error_message_size);
+    if (bytes == NULL)
+        return IGI1VM_ERROR_IO;
+    if (length < 60 || memcmp(bytes, "LOOP", 4) != 0) {
+        free(bytes);
+        set_error(error_message, error_message_size,
+                  "'%s' is not a QVM image (expected LOOP header)",
+                  input_qvm_path);
+        return IGI1VM_ERROR_ARGUMENT;
+    }
+    info->file_size = (uint32_t)length;
+    info->version_major = read_u32(bytes, 4);
+    info->version_minor = read_u32(bytes, 8);
+    info->identifier_count = read_u32(bytes, 0x14) / 4;
+    info->string_count = read_u32(bytes, 0x24) / 4;
+    info->code_offset = read_u32(bytes, 0x2c);
+    info->code_size = read_u32(bytes, 0x30);
+    info->instruction_count =
+        decoded_instruction_count(bytes, length, info->code_offset, info->code_size);
+    free(bytes);
+    return IGI1VM_OK;
 }
 
 igi1vm_status igi1vm_inspect(const char *input_qvm_path,
@@ -549,25 +1029,11 @@ igi1vm_status igi1vm_inspect(const char *input_qvm_path,
         uint32_t instruction_count = 0;
         const uint8_t *code = bytes + of_ctable;
         uint32_t pc = 0;
-        while (pc < sz_ctable && code[pc] <= 0x30) {
-            instruction_count++;
-            uint8_t opcode = code[pc];
-            uint32_t step = 1;
-            switch (opcode) {
-            case 2: case 5: case 0xb: case 0xc: case 0xd: case 0xe:
-            case 0x14: case 0x15: case 0x16:
-                step = 5; break;
-            case 3: case 9: step = 2; break;
-            case 4: case 0xa: step = 3; break;
-            case 8: step = 5; break;
-            case 0x18:
-                if (pc + 5 > sz_ctable) { step = sz_ctable - pc; break; }
-                step = 5 + 4 * read_u32(code, (size_t)pc + 1);
-                break;
-            default: step = 1; break;
-            }
+        while (pc < sz_ctable) {
+            uint32_t step = instruction_length(code, pc, sz_ctable);
             if (step == 0 || pc + step > sz_ctable)
                 break;
+            instruction_count++;
             pc += step;
         }
         printf("  instructions: %u (decoded %u of %u bytes)\n",

@@ -372,6 +372,16 @@ void File_Close(void *file)
     handle->stream = NULL;
 }
 
+void igi1vm_close_host_files(void)
+{
+    for (uint32_t index = 0; index < FILE_HANDLE_COUNT; index++) {
+        if (host_files[index].stream != NULL) {
+            fclose(host_files[index].stream);
+            host_files[index].stream = NULL;
+        }
+    }
+}
+
 int File_Write(void *file, const void *data, int size)
 {
     host_file *handle = resolve_file(file);

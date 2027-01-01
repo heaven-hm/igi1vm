@@ -12,6 +12,7 @@
 #define IGI1VM_H
 
 #include <stddef.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -26,6 +27,40 @@ typedef enum igi1vm_status {
     IGI1VM_ERROR_RUN = 5,
     IGI1VM_ERROR_INTERNAL = 6
 } igi1vm_status;
+
+
+#define IGI1VM_SNAPSHOT_STACK_CELLS 32
+
+/* QVM image metadata read from the LOOP header, for GUIs and tooling. */
+typedef struct igi1vm_image_info {
+    uint32_t file_size;
+    uint32_t version_major;
+    uint32_t version_minor;
+    uint32_t code_offset;
+    uint32_t code_size;
+    uint32_t identifier_count;
+    uint32_t string_count;
+    uint32_t instruction_count;
+} igi1vm_image_info;
+
+/* Last observable VM state captured when a program finishes (successfully or
+ * with an error).  `stack_values[i]` is the i-th active cell from the top of
+ * the operand stack and `stack_types[i]` its QVM type tag. */
+typedef struct igi1vm_vm_snapshot {
+    int32_t pc;
+    int32_t sp;
+    int32_t tsp;
+    int32_t error;
+    int32_t error_pc;
+    int32_t stop;
+    int32_t code_size;
+    int32_t stack_size;
+    int32_t type_stack_size;
+    int32_t stack_depth;
+    int32_t stack_values[IGI1VM_SNAPSHOT_STACK_CELLS];
+    int32_t stack_types[IGI1VM_SNAPSHOT_STACK_CELLS];
+    char message[512];
+} igi1vm_vm_snapshot;
 
 /* Version string, e.g. "0.1.0". */
 const char *igi1vm_version(void);
@@ -62,6 +97,19 @@ igi1vm_status igi1vm_run(const char *input_qvm_path,
 /* Print the .qvm header fields, string table, name table and code summary. */
 igi1vm_status igi1vm_inspect(const char *input_qvm_path,
                                char *error_message, size_t error_message_size);
+
+/* Read image header/table metadata without printing. */
+igi1vm_status igi1vm_read_image_info(const char *input_qvm_path,
+                                       igi1vm_image_info *info,
+                                       char *error_message,
+                                       size_t error_message_size);
+
+/* Load and run a .qvm, then capture the final VM state and operand stack into
+ * `snapshot`.  `snapshot` is filled even when execution returns an error. */
+igi1vm_status igi1vm_run_snapshot(const char *input_qvm_path,
+                                    igi1vm_vm_snapshot *snapshot,
+                                    char *error_message,
+                                    size_t error_message_size);
 
 #ifdef __cplusplus
 }

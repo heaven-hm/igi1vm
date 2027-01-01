@@ -66,4 +66,69 @@ if(BUILD_TESTING)
     add_executable(igi1vm_tests tests/test_igi1vm.c)
     target_link_libraries(igi1vm_tests PRIVATE igi1vm_core)
     add_test(NAME igi1vm_unit COMMAND igi1vm_tests)
+
+    set(IGI_GAME_PATH "/Users/haseeb-mir/Downloads/IGI" CACHE PATH
+        "Directory walked by the exhaustive game-file test")
+    add_executable(igi1vm_game_tests tests/test_game_files.c)
+    target_link_libraries(igi1vm_game_tests PRIVATE igi1vm_core)
+    target_compile_definitions(igi1vm_game_tests PRIVATE
+        IGI_GAME_PATH="${IGI_GAME_PATH}")
+    add_test(NAME igi1vm_game_files COMMAND igi1vm_game_tests)
+
+    add_executable(igi1vm_negative_tests tests/test_negative.c)
+    target_link_libraries(igi1vm_negative_tests PRIVATE igi1vm_core)
+    add_test(NAME igi1vm_negative COMMAND igi1vm_negative_tests)
+endif()
+
+option(IGI1VM_BUILD_GUI "Build the optional C++ Dear ImGui GUI" OFF)
+if(IGI1VM_BUILD_GUI)
+    enable_language(CXX)
+    include(FetchContent)
+    set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(GLFW_INSTALL OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(glfw
+        GIT_REPOSITORY https://github.com/glfw/glfw.git
+        GIT_TAG 3.4
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(glfw)
+
+    FetchContent_Declare(imgui
+        GIT_REPOSITORY https://github.com/ocornut/imgui.git
+        GIT_TAG v1.91.5
+        GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(imgui)
+
+    find_package(OpenGL REQUIRED)
+
+    add_library(igi1vm_imgui STATIC
+        "${imgui_SOURCE_DIR}/imgui.cpp"
+        "${imgui_SOURCE_DIR}/imgui_draw.cpp"
+        "${imgui_SOURCE_DIR}/imgui_tables.cpp"
+        "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_glfw.cpp"
+        "${imgui_SOURCE_DIR}/backends/imgui_impl_opengl3.cpp")
+    target_include_directories(igi1vm_imgui PUBLIC
+        "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends")
+    target_link_libraries(igi1vm_imgui PUBLIC glfw OpenGL::GL)
+    target_compile_definitions(igi1vm_imgui PUBLIC GL_SILENCE_DEPRECATION)
+
+    add_library(igi1vm_gui_model STATIC gui/model.cpp)
+    target_link_libraries(igi1vm_gui_model PUBLIC igi1vm_core)
+    set_target_properties(igi1vm_gui_model PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+
+    add_executable(igi1vm-gui gui/app.cpp)
+    target_link_libraries(igi1vm-gui PRIVATE igi1vm_gui_model igi1vm_imgui)
+    set_target_properties(igi1vm-gui PROPERTIES
+        CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+
+    if(BUILD_TESTING)
+        add_executable(igi1vm_gui_tests gui/gui_tests.cpp)
+        target_link_libraries(igi1vm_gui_tests PRIVATE igi1vm_gui_model)
+        set_target_properties(igi1vm_gui_tests PROPERTIES
+            CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+        add_test(NAME igi1vm_gui_e2e COMMAND igi1vm_gui_tests)
+    endif()
 endif()

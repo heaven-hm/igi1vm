@@ -29,8 +29,7 @@ Windows without the game executable, Win32 runtime or device layer.
 - [How It Works](#how-it-works)
 - [VM Specification](#specification)
 - [Verification](#verification)
-- [Branch Model](#branch-model)
-- [Provenance](#provenance)
+- [GUI](#gui)
 - [License](#license)
 
 <a id="features"></a>
@@ -44,7 +43,8 @@ Windows without the game executable, Win32 runtime or device layer.
 | **Virtual machine** | `Qvm_Load`, `Qvm_Run` and `Qvm_Execute` (`0x004BD220`, `0x004BD080`, `0x004BCFD0`) execute bytecode on the original 32-bit stack machine with the original opcode handlers, symbol resolution and error paths. |
 | **Inspector** | Prints the `LOOP` header, identifier and string tables, and a decoded instruction count. |
 | **q3asm-style CLI** | Familiar `-o`, `-d`, `-r`, `-i` and `-L` flags, plus subcommands for scripts and automation. |
-| **C API** | A small stable interface in `include/igi1vm.h` intended for a future GUI. |
+| **C API** | A small stable interface in `include/igi1vm.h` shared by the CLI and GUI. |
+| **C++ GUI** | Optional Dear ImGui + GLFW desktop interface with disassembly, assembly, run, inspector and opcode reference views. |
 
 <a id="install-and-build"></a>
 
@@ -127,6 +127,42 @@ bytecode region. The disassembler reads the same structures back and prints each
 instruction through the recovered `QvmDis_*` handlers. The VM loads an image,
 resolves symbols and dispatches opcodes through the recovered handler table.
 
+<a id="gui"></a>
+
+## 🖥️ GUI
+
+`igi1vm` ships an optional C++ desktop GUI built with Dear ImGui and GLFW on
+top of the same C core as the CLI. It provides an open/load view for `.qvm`
+images, a disassembly view, assembly of `.qas` files, VM execution, a live
+inspector for `pc`, `sp`, stack cells and error state, and a searchable opcode
+reference table.
+
+Build it with the optional CMake flag (the default CLI build stays
+dependency-free):
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DIGI1VM_BUILD_GUI=ON
+cmake --build build --parallel
+./build/igi1vm-gui
+```
+
+Run the GUI end-to-end test:
+
+```sh
+./build/igi1vm_gui_tests
+```
+
+The test assembles a script, loads the resulting image, disassembles and
+reassembles it byte-identically, runs it on the recovered VM, and checks the
+inspector state (`pc`, `sp`, stack value and type). When `IGI1VM_GAME_DATA` is
+set it also runs the same checks on that directory's `config.qvm`.
+
+| Disassembly view | Inspector after run |
+| --- | --- |
+| ![GUI disassembly](assets/screenshots/gui-disassembly.png) | ![GUI inspector](assets/screenshots/gui-inspector.png) |
+
+![GUI opcode reference](assets/screenshots/gui-opcodes.png)
+
 <a id="specification"></a>
 
 ## 📚 VM Specification
@@ -167,28 +203,6 @@ The unit tests cover assembly, disassembly, round-trip equality, execution,
 inspection and error cases. A minimal VM program (`PUSH 1234 / PUSH1 / ADD / POP
 / BRK`) assembles, disassembles, reassembles and executes with exit status 0
 through the recovered `Qvm_Run` / `Qvm_Execute` path.
-
-<a id="branch-model"></a>
-
-## 🌿 Branch Model
-
-`igi1vm` uses three branch tiers: `main` for releases, `develop` for
-integration, and short-lived `feature/<name>` branches that open pull requests
-into `develop`. Verified `develop` states are promoted to `main` through a pull
-request. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
-
-<a id="provenance"></a>
-
-## 📜 Provenance
-
-Built from the US retail Project I.G.I. (2000) v1.0 executable:
-
-- `IGI.EXE` SHA-256 `dea34892d417715873ea61d7b2ba5556655f1ad65385148104348146f9679915a01`
-- Recovered routines retain their retail address in the header comment of every
-  file under `recovered/`.
-- The recovered source is re-hosted on a 4 GiB-aligned guest image and routed
-  through the recovered handler tables; see `tools/refresh_recovered.py` for the
-  documented adaptation.
 
 <a id="license"></a>
 

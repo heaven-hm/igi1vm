@@ -23,10 +23,11 @@ void Qvm_OpUnary(Qvm * qvm)
   int32_t * ptrVal2;
   int32_t intValue3;
   float stackFloat_4;
+  int32_t popped_value = 0;
 
   ptrVal2 = virtualMachine;
   Qvm_SaveStack(((Qvm *)igi_ptr((uintptr_t)((virtualMachine)))));
-  intValue3 = Qvm_PopNumber(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), ((int *)igi_ptr((uintptr_t)((&virtualMachine)))), ((float *)igi_ptr((uintptr_t)((&stackFloat_4)))));
+  intValue3 = Qvm_PopNumber(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), ((int *)igi_ptr((uintptr_t)((&popped_value)))), ((float *)igi_ptr((uintptr_t)((&stackFloat_4)))));
   if (intValue3 == 0) {
     if (ptrVal2[8] == 0) {
       ptrVal2[8] = 6;
@@ -39,19 +40,19 @@ void Qvm_OpUnary(Qvm * qvm)
   if (intValue3 == 1) {
     switch(*((uint8_t *)igi_ptr((uintptr_t)((*ptrVal2 + intValue1))))) {
     case 0x2b:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), (int)(virtualMachine));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), (int)(popped_value));
       ptrVal2[5] = ptrVal2[5] + 1;
       return;
     case 0x2c:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), (int)(-(int32_t)virtualMachine));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), (int)(-(int32_t)popped_value));
       ptrVal2[5] = ptrVal2[5] + 1;
       return;
     case 0x2d:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), (int)(~(uint32_t)virtualMachine));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), (int)(~(uint32_t)popped_value));
       ptrVal2[5] = ptrVal2[5] + 1;
       return;
     case 0x2e:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), (int)(virtualMachine == (int32_t *)0x0));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal2)))), (int)(popped_value == 0));
       ptrVal2[5] = ptrVal2[5] + 1;
       return;
     }

@@ -20,7 +20,7 @@ uint32_t Qvm_OpBinary(uint32_t param1, double param2, double param3, uint8_t * p
   param4 = (uint8_t *)igi_ptr((uintptr_t)(param4));
   param5 = (uint8_t *)igi_ptr((uintptr_t)(param5));
   param6 = (uint8_t *)igi_ptr((uintptr_t)(param6));
-  uint32_t _uStack00000000;
+  uint32_t uStack00000000;
   uint8_t byteValue1;
   int32_t intValue2;
   uint8_t * alloc;
@@ -32,9 +32,9 @@ uint32_t Qvm_OpBinary(uint32_t param1, double param2, double param3, uint8_t * p
   uint8_t * bytePtr9;
   bool byteValue10;
   uint16_t uintValue11;
-  uint8_t uStack00000000;
   int32_t * inStack00001028;
 
+  inStack00001028 = (int32_t *)igi_ptr((uintptr_t)param1);
   Unresolved_004A54A0();
   Qvm_SaveStack(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))));
   intValue2 = Qvm_PopNumbers(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), ((int *)igi_ptr((uintptr_t)((&uStack00000000)))), ((int *)igi_ptr((uintptr_t)((&param1)))), ((float *)igi_ptr((uintptr_t)((&param3)))), ((float *)igi_ptr((uintptr_t)((&param2)))));
@@ -290,73 +290,73 @@ label_004be4bc:
   if (intValue2 == 1) {
     switch(*((uint8_t *)igi_ptr((uintptr_t)((*inStack00001028 + intValue4))))) {
     case 0x19:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(_uStack00000000 + param1));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(uStack00000000 + param1));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x1a:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(param1 - _uStack00000000));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(param1 - uStack00000000));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x1b:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(_uStack00000000 * param1));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(uStack00000000 * param1));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x1c:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)param1 / (int32_t)_uStack00000000));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)param1 / (int32_t)uStack00000000));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x1d:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(param1 << ((uint8_t)_uStack00000000 & 0x1f)));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(param1 << ((uint8_t)uStack00000000 & 0x1f)));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x1e:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)param1 >> ((uint8_t)_uStack00000000 & 0x1f)));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)param1 >> ((uint8_t)uStack00000000 & 0x1f)));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x1f:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(_uStack00000000 & param1));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(uStack00000000 & param1));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x20:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(_uStack00000000 | param1));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(uStack00000000 | param1));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x21:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(_uStack00000000 ^ param1));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(uStack00000000 ^ param1));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x22:
-      if ((param1 != 0) && (_uStack00000000 != 0)) goto label_004bde15;
+      if ((param1 != 0) && (uStack00000000 != 0)) goto label_004bde15;
       goto label_004be07c;
     case 0x23:
-      if ((param1 == 0) && (_uStack00000000 == 0)) {
+      if ((param1 == 0) && (uStack00000000 == 0)) {
         Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(0));
         inStack00001028[5] = inStack00001028[5] + 1;
         return 0;
       }
       goto label_004be0da;
     case 0x24:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(param1 == _uStack00000000));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(param1 == uStack00000000));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x25:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(param1 != _uStack00000000));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(param1 != uStack00000000));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x26:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)param1 < (int32_t)_uStack00000000));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)param1 < (int32_t)uStack00000000));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x27:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)param1 <= (int32_t)_uStack00000000));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)param1 <= (int32_t)uStack00000000));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x28:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)_uStack00000000 < (int32_t)param1));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)uStack00000000 < (int32_t)param1));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     case 0x29:
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)_uStack00000000 <= (int32_t)param1));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)((int32_t)uStack00000000 <= (int32_t)param1));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     default:
