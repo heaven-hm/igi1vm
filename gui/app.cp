@@ -28,11 +28,11 @@
 
 #include "model.hp"
 #include "theme.hp"
+#include "editor.hp"
 
 extern int stbi_write_png(const char *filename, int w, int h, int comp,
                           const void *data, int stride_in_bytes);
 
-#define GUI_SCREEN_DISASSEMBLY 0
 #define GUI_SCREEN_INSPECTOR 1
 #define GUI_SCREEN_OPCODES 2
 #define GUI_SCREEN_RUN 3
@@ -41,27 +41,22 @@ extern int stbi_write_png(const char *filename, int w, int h, int comp,
 
 class GuiApp {
     GuiModel model;
+    GuiEditor editor;
     SDL_Window *window;
     int screen;
     int frame_limit;
     int quit;
+    int cursor_line;
     char shot_path[GUI_PATH_CHARS];
     char opcode_filter[64];
     int opcode_selected;
-    int show_line_numbers;
-    int show_opcode_column;
 
     int run(int argc, char **argv);
     void draw_frame(struct nk_context *ctx, float width, float height);
     void draw_title_bar(struct nk_context *ctx);
     void draw_menu_bar(struct nk_context *ctx);
-    void draw_sidebar(struct nk_context *ctx);
     void draw_screen_tab(struct nk_context *ctx, int screen_index,
                          const char *label);
-    void draw_disassembly_row(struct nk_context *ctx, const GuiModel *model,
-                              int row_index);
-    void draw_disassembly(struct nk_context *ctx, float height);
-    void draw_toolchain_output(struct nk_context *ctx, float panel_height);
     void draw_vm_controls(struct nk_context *ctx);
     void draw_run(struct nk_context *ctx);
     void draw_inspector(struct nk_context *ctx);
@@ -70,6 +65,15 @@ class GuiApp {
     void draw_opcodes(struct nk_context *ctx, float height);
     void draw_settings(struct nk_context *ctx);
     void draw_main(struct nk_context *ctx, float width, float height);
+    void draw_toolbar(struct nk_context *ctx);
+    void draw_editor_pane(struct nk_context *ctx, float width, float height);
+    void draw_output_pane(struct nk_context *ctx, float height);
+    void draw_workspace_panel(struct nk_context *ctx);
+    void draw_binary_inspector(struct nk_context *ctx);
+    void draw_supported_formats(struct nk_context *ctx);
+    void open_chosen_file(const char *chosen);
+    int compile_editor(void);
+    int decompile_editor(void);
 };
 
 /* Native file picker: SDL_ShowOpenFileDialog (NSOpenPanel on macOS).  The
@@ -123,8 +127,53 @@ static int gui_has_suffix(const char *path, const char *suffix)
     return strcmp(path + path_length - suffix_length, suffix) == 0;
 }
 
-/* Apply a path chosen in the native dialog: a .qvm opens, a .qas assembles
- * into a .qvm first and then opens. */
+/* Apply a path chosen in the native dialog: a .qvm image is inspected and its
+ * QSC text loaded into the editor, a source file opens straight in the editor. */
+void GuiApp::open_chosen_file(const char *chosen)
+{
+    if (gui_has_suffix(chosen, ".qvm")) {
+        this->model.open_qvm(chosen);
+        this->editor.open_image(chosen);
+        return;
+    }
+    this->editor.open_source(chosen);
+    this->model.set_paths(NULL, chosen);
+}
+
+int GuiApp::decompile_editor(void)
+{
+    char qvm_path[GUI_PATH_CHARS];
+    qvm_path[0] = '\0';
+    if (gui_has_suffix(this->editor.path(), ".qvm"))
+        snprintf(qvm_path, sizeof(qvm_path), "%s", this->editor.path());
+    else if (this->model.qvm_path[0] != '\0')
+        snprintf(qvm_path, sizeof(qvm_path), "%s", this->model.qvm_path);
+    if (qvm_path[0] == '\0') {
+        this->editor.record("Open a .qvm image before decompiling to QSC.");
+        return GUI_EDITOR_FAILED;
+    }
+    return this->editor.open_image(qvm_path);
+}
+
+int GuiApp::compile_editor(void)
+{
+    char qvm_path[GUI_PATH_CHARS];
+    if (this->editor.path()[0] == '\0') {
+        this->editor.record("Choose a source file before compiling.");
+        return GUI_EDITOR_FAILED;
+    }
+    snprintf(qvm_path, sizeof(qvm_path), "%s", this->editor.path());
+    int length = (int)strlen(qvm_path);
+    if (length > 5 && (gui_has_suffix(qvm_path, ".qsc") || gui_has_suffix(qvm_path, ".qas")))
+        snprintf(qvm_path + length - 4, 5, ".qvm");
+    else
+        snprintf(qvm_path + length, sizeof(qvm_path) - (size_t)length, ".qvm");
+    if (this->editor.compile_to(qvm_path) != GUI_EDITOR_OK)
+        return GUI_EDITOR_FAILED;
+    this->model.open_qvm(qvm_path);
+    return GUI_EDITOR_OK;
+}
+
 static void gui_apply_file_request(GuiApp *app)
 {
     if (SDL_GetAtomicInt(&gui_file_request.ready) == 0)
@@ -132,122 +181,7 @@ static void gui_apply_file_request(GuiApp *app)
     SDL_SetAtomicInt(&gui_file_request.ready, 0);
     char chosen[GUI_PATH_CHARS];
     snprintf(chosen, sizeof(chosen), "%s", gui_file_request.path);
-    int target = SDL_GetAtomicInt(&gui_file_request.target);
-
-    if (target == GUI_FILE_QAS || gui_has_suffix(chosen, ".qas")) {
-        app->model.set_paths("", chosen);
-        app->screen = GUI_SCREEN_DISASSEMBLY;
-        if (app->model.assemble() == GUI_OK)
-            app->model.open_qvm(app->model.qvm_path);
-        return;
-    }
-    app->screen = GUI_SCREEN_DISASSEMBLY;
-    app->model.open_qvm(chosen);
-}
-
-void GuiApp::draw_sidebar(struct nk_context *ctx)
-{
-    GuiModel *model = &this->model;
-    char line[GUI_TEXT_CHARS];
-
-    nk_layout_row_dynamic(ctx, 20.0f, 1);
-    nk_label_colored(ctx, "FILES", NK_TEXT_LEFT, GUI_COLOR(accent));
-
-    nk_layout_row_dynamic(ctx, 16.0f, 1);
-    nk_label_colored(ctx, "QVM image", NK_TEXT_LEFT, GUI_COLOR(text_muted));
-    nk_layout_row_dynamic(ctx, 26.0f, 1);
-    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, model->qvm_path,
-                                   GUI_PATH_CHARS, nk_filter_default);
-
-    nk_layout_row_dynamic(ctx, 16.0f, 1);
-    nk_label_colored(ctx, "QAS text", NK_TEXT_LEFT, GUI_COLOR(text_muted));
-    nk_layout_row_dynamic(ctx, 26.0f, 1);
-    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, model->qas_path,
-                                   GUI_PATH_CHARS, nk_filter_default);
-    nk_layout_row_dynamic(ctx, 26.0f, 1);
-    if (nk_button_label(ctx, "Choose QAS file..."))
-        gui_ask_for_file(this->window, GUI_FILE_QAS);
-
-    nk_layout_row_dynamic(ctx, 28.0f, 1);
-    if (nk_button_label(ctx, "Open QVM file...")) {
-        this->screen = GUI_SCREEN_DISASSEMBLY;
-        gui_ask_for_file(this->window, GUI_FILE_QVM);
-    }
-    nk_layout_row_dynamic(ctx, 28.0f, 1);
-    if (nk_button_label(ctx, "Open typed path")) {
-        this->screen = GUI_SCREEN_DISASSEMBLY;
-        model->open_qvm(model->qvm_path);
-    }
-
-    nk_layout_row_dynamic(ctx, 20.0f, 1);
-    nk_label_colored(ctx, "ACTIONS", NK_TEXT_LEFT, GUI_COLOR(accent));
-
-    nk_layout_row_dynamic(ctx, 26.0f, 1);
-    if (nk_button_label(ctx, "Disassemble -> QAS")) {
-        this->screen = GUI_SCREEN_DISASSEMBLY;
-        model->disassemble();
-    }
-    nk_layout_row_dynamic(ctx, 26.0f, 1);
-    if (nk_button_label(ctx, "Assemble QAS -> QVM"))
-        model->assemble();
-    nk_layout_row_dynamic(ctx, 26.0f, 1);
-    if (nk_button_label(ctx, "Run VM")) {
-        this->screen = GUI_SCREEN_RUN;
-        model->run();
-    }
-    nk_layout_row_dynamic(ctx, 26.0f, 1);
-    if (nk_button_label(ctx, "Verify round-trip"))
-        model->verify_roundtrip();
-
-    nk_layout_row_dynamic(ctx, 20.0f, 1);
-    nk_label_colored(ctx, "STATUS", NK_TEXT_LEFT, GUI_COLOR(accent));
-    nk_layout_row_dynamic(ctx, 34.0f, 1);
-    if (model->error[0] != '\0')
-        nk_label_colored_wrap(ctx, model->error, GUI_COLOR(error));
-    else
-        nk_label_colored_wrap(ctx, model->status, GUI_COLOR(text));
-
-    if (model->has_image) {
-        nk_layout_row_dynamic(ctx, 20.0f, 1);
-        nk_label_colored(ctx, "IMAGE", NK_TEXT_LEFT, GUI_COLOR(accent));
-        nk_layout_row_dynamic(ctx, 18.0f, 1);
-        snprintf(line, sizeof(line), "Version %u.%u",
-                 (unsigned)model->image_info.version_major,
-                 (unsigned)model->image_info.version_minor);
-        nk_label(ctx, line, NK_TEXT_LEFT);
-        nk_layout_row_dynamic(ctx, 18.0f, 1);
-        snprintf(line, sizeof(line), "File size %u bytes",
-                 (unsigned)model->image_info.file_size);
-        nk_label(ctx, line, NK_TEXT_LEFT);
-        nk_layout_row_dynamic(ctx, 18.0f, 1);
-        snprintf(line, sizeof(line), "Code %u / %u bytes",
-                 (unsigned)model->image_info.code_offset,
-                 (unsigned)model->image_info.code_size);
-        nk_label(ctx, line, NK_TEXT_LEFT);
-        nk_layout_row_dynamic(ctx, 18.0f, 1);
-        snprintf(line, sizeof(line), "Instructions %u",
-                 (unsigned)model->image_info.instruction_count);
-        nk_label(ctx, line, NK_TEXT_LEFT);
-        nk_layout_row_dynamic(ctx, 18.0f, 1);
-        snprintf(line, sizeof(line), "Identifiers %u   Strings %u",
-                 (unsigned)model->image_info.identifier_count,
-                 (unsigned)model->image_info.string_count);
-        nk_label(ctx, line, NK_TEXT_LEFT);
-    }
-
-    if (model->has_snapshot) {
-        nk_layout_row_dynamic(ctx, 20.0f, 1);
-        nk_label_colored(ctx, "VM SUMMARY", NK_TEXT_LEFT, GUI_COLOR(accent));
-        nk_layout_row_dynamic(ctx, 18.0f, 1);
-        snprintf(line, sizeof(line), "PC %d   SP %d   TSP %d",
-                 (int)model->snapshot.pc, (int)model->snapshot.sp,
-                 (int)model->snapshot.tsp);
-        nk_label(ctx, line, NK_TEXT_LEFT);
-        nk_layout_row_dynamic(ctx, 18.0f, 1);
-        snprintf(line, sizeof(line), "Error %d   Stop %s",
-                 (int)model->snapshot.error, model->snapshot.stop ? "true" : "false");
-        nk_label(ctx, line, NK_TEXT_LEFT);
-    }
+    app->open_chosen_file(chosen);
 }
 
 void GuiApp::draw_screen_tab(struct nk_context *ctx, int screen_index,
@@ -256,125 +190,6 @@ void GuiApp::draw_screen_tab(struct nk_context *ctx, int screen_index,
     nk_bool selected = (this->screen == screen_index) ? 1 : 0;
     if (nk_selectable_label(ctx, label, NK_TEXT_CENTERED | NK_TEXT_LEFT, &selected))
         this->screen = screen_index;
-}
-
-void GuiApp::draw_disassembly_row(struct nk_context *ctx,
-                                  const GuiModel *model, int row_index)
-{
-    char number[16];
-    char mnemonic[40];
-    const char *text = model->row_text(row_index);
-
-    snprintf(number, sizeof(number), "%d", row_index + 1);
-    const char *space = strchr(text, ' ');
-    int mnemonic_length = space != NULL ? (int)(space - text) : (int)strlen(text);
-    if (mnemonic_length >= (int)sizeof(mnemonic))
-        mnemonic_length = (int)sizeof(mnemonic) - 1;
-    memcpy(mnemonic, text, (size_t)mnemonic_length);
-    mnemonic[mnemonic_length] = '\0';
-
-    int columns = 1 + (this->show_line_numbers ? 1 : 0) +
-                  (this->show_opcode_column ? 1 : 0);
-    nk_layout_row_begin(ctx, NK_STATIC, 16.0f, columns);
-    if (this->show_line_numbers) {
-        nk_layout_row_push(ctx, 44.0f);
-        nk_label_colored(ctx, number, NK_TEXT_LEFT, GUI_COLOR(text_dim));
-    }
-    if (this->show_opcode_column) {
-        nk_layout_row_push(ctx, 110.0f);
-        nk_label_colored(ctx, mnemonic, NK_TEXT_LEFT, GUI_COLOR(accent_strong));
-        nk_layout_row_push(ctx, 600.0f);
-        nk_label(ctx, space != NULL ? space + 1 : "", NK_TEXT_LEFT);
-    } else {
-        nk_layout_row_push(ctx, 600.0f);
-        nk_label(ctx, text, NK_TEXT_LEFT);
-    }
-    nk_layout_row_end(ctx);
-}
-
-void GuiApp::draw_toolchain_output(struct nk_context *ctx, float panel_height)
-{
-    GuiModel *model = &this->model;
-
-    nk_layout_row_dynamic(ctx, 18.0f, 1);
-    nk_label_colored(ctx, "OUTPUT - toolchain messages", NK_TEXT_LEFT,
-                     GUI_COLOR(accent));
-    nk_layout_row_dynamic(ctx, panel_height, 1);
-    if (nk_group_begin(ctx, "toolchain_output", NK_WINDOW_BORDER)) {
-        if (model->error[0] != '\0') {
-            nk_layout_row_dynamic(ctx, 16.0f, 1);
-            nk_label_colored_wrap(ctx, model->error, GUI_COLOR(error));
-        }
-        if (model->status[0] != '\0') {
-            nk_layout_row_dynamic(ctx, 16.0f, 1);
-            nk_label_colored_wrap(ctx, model->status, GUI_COLOR(text));
-        }
-        nk_group_end(ctx);
-    }
-}
-
-void GuiApp::draw_disassembly(struct nk_context *ctx, float height)
-{
-    GuiModel *model = &this->model;
-    char header[GUI_TEXT_CHARS];
-
-    nk_layout_row_dynamic(ctx, 22.0f, 1);
-    nk_label_colored(ctx, "QSC SOURCE", NK_TEXT_LEFT, GUI_COLOR(accent));
-    nk_layout_row_dynamic(ctx, 16.0f, 1);
-    if (model->qas_path[0] != '\0')
-        snprintf(header, sizeof(header), "%s", model->qas_path);
-    else
-        snprintf(header, sizeof(header), "No source loaded");
-    nk_label_colored(ctx, header, NK_TEXT_LEFT, GUI_COLOR(text_muted));
-
-    nk_layout_row_begin(ctx, NK_STATIC, 24.0f, 4);
-    nk_layout_row_push(ctx, 130.0f);
-    nk_bool numbers = this->show_line_numbers ? 1 : 0;
-    if (nk_selectable_label(ctx, "Line numbers", NK_TEXT_LEFT, &numbers))
-        this->show_line_numbers = numbers ? 1 : 0;
-    nk_layout_row_push(ctx, 130.0f);
-    nk_bool opcodes = this->show_opcode_column ? 1 : 0;
-    if (nk_selectable_label(ctx, "Opcode column", NK_TEXT_LEFT, &opcodes))
-        this->show_opcode_column = opcodes ? 1 : 0;
-    nk_layout_row_push(ctx, 260.0f);
-    nk_label_colored(ctx, "toggle columns beside each line", NK_TEXT_LEFT,
-                     GUI_COLOR(text_dim));
-    nk_layout_row_end(ctx);
-
-    if (model->row_count == 0) {
-        nk_layout_row_dynamic(ctx, 150.0f, 1);
-        if (nk_group_begin(ctx, "empty_state", NK_WINDOW_BORDER)) {
-            nk_layout_row_dynamic(ctx, 20.0f, 1);
-            nk_label_colored(ctx,
-                             "Open a .qvm file to detect its format and inspect the binary header",
-                             NK_TEXT_LEFT, GUI_COLOR(text_bright));
-            nk_layout_row_dynamic(ctx, 16.0f, 1);
-            nk_label_colored(ctx, "Supported formats: IGI 1 - QVM 8.5, IGI 2 - QVM 8.7",
-                             NK_TEXT_LEFT, GUI_COLOR(text_muted));
-            nk_layout_row_dynamic(ctx, 16.0f, 1);
-            nk_label_colored(ctx, "01 Open     02 Edit & validate     03 Compile & download",
-                             NK_TEXT_LEFT, GUI_COLOR(text_dim));
-            nk_group_end(ctx);
-        }
-        this->draw_toolchain_output(ctx, 80.0f);
-        return;
-    }
-
-    nk_layout_row_dynamic(ctx, height - 370.0f, 1);
-    if (nk_group_begin(ctx, "disassembly_rows", NK_WINDOW_BORDER)) {
-        int shown = model->row_count < GUI_ROWS_SHOWN ? model->row_count : GUI_ROWS_SHOWN;
-        for (int row = 0; row < shown; row++)
-            this->draw_disassembly_row(ctx, model, row);
-        nk_group_end(ctx);
-    }
-
-    char status_bar[160];
-    snprintf(status_bar, sizeof(status_bar),
-             "Ln 1, Col 1   UTF-8 - QSC - %d lines", model->row_count);
-    nk_layout_row_dynamic(ctx, 16.0f, 1);
-    nk_label_colored(ctx, status_bar, NK_TEXT_LEFT, GUI_COLOR(text_dim));
-
-    this->draw_toolchain_output(ctx, 92.0f);
 }
 
 void GuiApp::draw_vm_controls(struct nk_context *ctx)
@@ -486,6 +301,13 @@ void GuiApp::draw_inspector(struct nk_context *ctx)
     GuiModel *model = &this->model;
     const igi1vm_vm_snapshot *snapshot = &model->snapshot;
     char value[64];
+
+    if (!model->has_image && !model->has_snapshot) {
+        this->draw_workspace_panel(ctx);
+        this->draw_binary_inspector(ctx);
+        this->draw_supported_formats(ctx);
+        return;
+    }
 
     nk_layout_row_dynamic(ctx, 22.0f, 1);
     nk_label_colored(ctx, "VM INSPECTOR", NK_TEXT_LEFT, GUI_COLOR(accent));
@@ -752,30 +574,231 @@ void GuiApp::draw_opcodes(struct nk_context *ctx, float height)
 
 void GuiApp::draw_main(struct nk_context *ctx, float width, float height)
 {
-    nk_layout_row_begin(ctx, NK_STATIC, 26.0f, 5);
-    nk_layout_row_push(ctx, 120.0f);
-    this->draw_screen_tab(ctx, GUI_SCREEN_DISASSEMBLY, "Disassembly");
-    nk_layout_row_push(ctx, 120.0f);
+    nk_layout_row_begin(ctx, NK_STATIC, 26.0f, 4);
+    nk_layout_row_push(ctx, 70.0f);
     this->draw_screen_tab(ctx, GUI_SCREEN_RUN, "Run");
-    nk_layout_row_push(ctx, 120.0f);
+    nk_layout_row_push(ctx, 90.0f);
     this->draw_screen_tab(ctx, GUI_SCREEN_INSPECTOR, "Inspector");
-    nk_layout_row_push(ctx, 150.0f);
-    this->draw_screen_tab(ctx, GUI_SCREEN_OPCODES, "Opcode Reference");
-    nk_layout_row_push(ctx, 120.0f);
+    nk_layout_row_push(ctx, 90.0f);
+    this->draw_screen_tab(ctx, GUI_SCREEN_OPCODES, "Opcodes");
+    nk_layout_row_push(ctx, 90.0f);
     this->draw_screen_tab(ctx, GUI_SCREEN_SETTINGS, "Settings");
     nk_layout_row_end(ctx);
 
-    if (this->screen == GUI_SCREEN_DISASSEMBLY)
-        this->draw_disassembly(ctx, height);
-    else if (this->screen == GUI_SCREEN_RUN)
+    if (this->screen == GUI_SCREEN_RUN)
         this->draw_run(ctx);
-    else if (this->screen == GUI_SCREEN_INSPECTOR)
-        this->draw_inspector(ctx);
     else if (this->screen == GUI_SCREEN_SETTINGS)
         this->draw_settings(ctx);
-    else
+    else if (this->screen == GUI_SCREEN_OPCODES)
         this->draw_opcodes(ctx, height);
+    else
+        this->draw_inspector(ctx);
     (void)width;
+}
+
+void GuiApp::draw_toolbar(struct nk_context *ctx)
+{
+    nk_layout_row_begin(ctx, NK_STATIC, 30.0f, 5);
+    nk_layout_row_push(ctx, 110.0f);
+    if (nk_button_label(ctx, "Open file"))
+        gui_ask_for_file(this->window, GUI_FILE_QAS);
+    nk_layout_row_push(ctx, 150.0f);
+    if (nk_button_label(ctx, "Decompile to QSC"))
+        this->decompile_editor();
+    nk_layout_row_push(ctx, 20.0f);
+    nk_label(ctx, "", NK_TEXT_LEFT);
+    nk_layout_row_push(ctx, 170.0f);
+    if (nk_button_label(ctx, "Compile & download"))
+        this->compile_editor();
+    nk_layout_row_push(ctx, 150.0f);
+    nk_label_colored(ctx, "IGI 1 \u00b7 QVM 8.5", NK_TEXT_RIGHT, GUI_COLOR(accent));
+    nk_layout_row_end(ctx);
+}
+
+void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
+{
+    GuiEditor *editor = &this->editor;
+    char text[GUI_TEXT_CHARS];
+
+    nk_layout_row_begin(ctx, NK_STATIC, 24.0f, 4);
+    nk_layout_row_push(ctx, 150.0f);
+    nk_label_colored(ctx, "QSC source editor", NK_TEXT_LEFT, GUI_COLOR(text_bright));
+    nk_layout_row_push(ctx, width - 440.0f);
+    nk_label_colored(ctx, editor->path()[0] != '\0' ? editor->path() : "no file open",
+                     NK_TEXT_LEFT, GUI_COLOR(text_dim));
+    nk_layout_row_push(ctx, 120.0f);
+    nk_bool show_numbers = editor->line_numbers_visible() ? 1 : 0;
+    if (nk_checkbox_label(ctx, "Line numbers", &show_numbers))
+        editor->toggle_line_numbers();
+    nk_layout_row_push(ctx, 90.0f);
+    nk_bool show_opcodes = editor->opcodes_visible() ? 1 : 0;
+    if (nk_checkbox_label(ctx, "Opcodes", &show_opcodes))
+        editor->toggle_opcodes();
+    nk_layout_row_end(ctx);
+
+    float rows_height = height;
+    if (rows_height < 100.0f)
+        rows_height = 100.0f;
+    nk_layout_row_begin(ctx, NK_DYNAMIC, rows_height, 1);
+    nk_layout_row_push(ctx, 1.0f);
+    if (nk_group_begin(ctx, "qsc-rows", NK_WINDOW_BORDER)) {
+        if (editor->is_empty()) {
+            nk_layout_row_dynamic(ctx, 24.0f, 1);
+            nk_label_colored(ctx, "Open a QSC or QVM file to begin.", NK_TEXT_LEFT,
+                             GUI_COLOR(text_muted));
+            nk_layout_row_dynamic(ctx, 20.0f, 1);
+            nk_label_colored(ctx, "Open file loads a .qsc/.qas source or decompiles a .qvm; "
+                                   "Compile & download writes the .qvm back.",
+                             NK_TEXT_LEFT, GUI_COLOR(text_dim));
+        } else {
+            float row_width = width - 150.0f;
+            if (row_width < 160.0f)
+                row_width = 160.0f;
+            for (int index = 0; index < editor->line_total(); index++) {
+                char *buffer = editor->line(index);
+                char before[GUI_EDITOR_LINE_CHARS];
+                snprintf(before, sizeof(before), "%s", buffer);
+                int length = (int)strlen(buffer);
+                nk_layout_row_begin(ctx, NK_STATIC, 20.0f, 3);
+                if (editor->line_numbers_visible()) {
+                    nk_layout_row_push(ctx, 40.0f);
+                    snprintf(text, sizeof(text), "%d", index + 1);
+                    nk_label_colored(ctx, text, NK_TEXT_RIGHT, GUI_COLOR(text_dim));
+                } else {
+                    nk_layout_row_push(ctx, 4.0f);
+                    nk_label(ctx, "", NK_TEXT_LEFT);
+                }
+                if (editor->opcodes_visible()) {
+                    nk_layout_row_push(ctx, 92.0f);
+                    editor->line_opcode(index, text, (int)sizeof(text));
+                    nk_label_colored(ctx, text, NK_TEXT_LEFT, GUI_COLOR(accent_strong));
+                } else {
+                    nk_layout_row_push(ctx, 4.0f);
+                    nk_label(ctx, "", NK_TEXT_LEFT);
+                }
+                nk_layout_row_push(ctx, row_width);
+                unsigned flags = nk_edit_string(ctx, NK_EDIT_FIELD, buffer, &length,
+                                                GUI_EDITOR_LINE_CHARS - 1,
+                                                nk_filter_default);
+                if (flags & NK_EDIT_ACTIVE)
+                    this->cursor_line = index;
+                nk_layout_row_end(ctx);
+                if (strcmp(before, buffer) != 0)
+                    editor->mark_dirty();
+            }
+        }
+        nk_group_end(ctx);
+    }
+    nk_layout_row_end(ctx);
+
+    snprintf(text, sizeof(text), "Ln %d, Col 1   UTF-8 \u00b7 QSC \u00b7 %d line%s%s",
+             this->cursor_line + 1, editor->line_total(),
+             editor->line_total() == 1 ? "" : "s",
+             editor->is_dirty() ? "   (modified)" : "");
+    nk_layout_row_dynamic(ctx, 20.0f, 1);
+    nk_label_colored(ctx, text, NK_TEXT_LEFT, GUI_COLOR(text_muted));
+}
+
+void GuiApp::draw_output_pane(struct nk_context *ctx, float height)
+{
+    GuiEditor *editor = &this->editor;
+    nk_layout_row_begin(ctx, NK_STATIC, 20.0f, 2);
+    nk_layout_row_push(ctx, 70.0f);
+    nk_label_colored(ctx, "OUTPUT", NK_TEXT_LEFT, GUI_COLOR(text_bright));
+    nk_layout_row_push(ctx, 220.0f);
+    nk_label_colored(ctx, "Toolchain messages", NK_TEXT_LEFT, GUI_COLOR(text_muted));
+    nk_layout_row_end(ctx);
+
+    nk_layout_row_begin(ctx, NK_DYNAMIC, height, 1);
+    nk_layout_row_push(ctx, 1.0f);
+    if (nk_group_begin(ctx, "output-lines", NK_WINDOW_BORDER)) {
+        if (this->model.error[0] != '\0') {
+            nk_layout_row_dynamic(ctx, 18.0f, 1);
+            nk_label_colored_wrap(ctx, this->model.error, GUI_COLOR(error));
+        }
+        for (int index = 0; index < editor->log_total(); index++) {
+            nk_layout_row_dynamic(ctx, 18.0f, 1);
+            nk_label_colored_wrap(ctx, editor->log_text(index), GUI_COLOR(text));
+        }
+        if (editor->log_total() == 0 && this->model.error[0] == '\0') {
+            nk_layout_row_dynamic(ctx, 18.0f, 1);
+            nk_label_colored(ctx, this->model.status, NK_TEXT_LEFT, GUI_COLOR(text_dim));
+        }
+        nk_group_end(ctx);
+    }
+    nk_layout_row_end(ctx);
+}
+
+void GuiApp::draw_workspace_panel(struct nk_context *ctx)
+{
+    nk_layout_row_dynamic(ctx, 20.0f, 1);
+    nk_label_colored(ctx, "WORKSPACE", NK_TEXT_LEFT, GUI_COLOR(accent));
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label_colored(ctx, "QVM toolchain", NK_TEXT_LEFT, GUI_COLOR(text_bright));
+
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label_colored(ctx, "01  Open your file", NK_TEXT_LEFT, GUI_COLOR(text_bright));
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label_colored(ctx, "    QSC source or IGI QVM", NK_TEXT_LEFT, GUI_COLOR(text_dim));
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label_colored(ctx, "02  Edit & validate", NK_TEXT_LEFT, GUI_COLOR(text_bright));
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label_colored(ctx, "    Choose the target game", NK_TEXT_LEFT, GUI_COLOR(text_dim));
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label_colored(ctx, "03  Compile & download", NK_TEXT_LEFT, GUI_COLOR(text_bright));
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label_colored(ctx, "    Run the result in your game", NK_TEXT_LEFT, GUI_COLOR(text_dim));
+}
+
+void GuiApp::draw_binary_inspector(struct nk_context *ctx)
+{
+    char text[GUI_TEXT_CHARS];
+    nk_layout_row_dynamic(ctx, 20.0f, 1);
+    nk_label_colored(ctx, "BINARY INSPECTOR", NK_TEXT_LEFT, GUI_COLOR(accent));
+    if (!this->model.has_image) {
+        nk_layout_row_dynamic(ctx, 18.0f, 1);
+        nk_label_colored_wrap(ctx,
+                              "Open a .qvm file to detect its format and inspect the binary header.",
+                              GUI_COLOR(text_dim));
+        return;
+    }
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    snprintf(text, sizeof(text), "Detected game      IGI %s",
+             this->model.image_info.version_major == 2 ? "2" : "1");
+    nk_label(ctx, text, NK_TEXT_LEFT);
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    snprintf(text, sizeof(text), "QVM version        %u.%u",
+             (unsigned)this->model.image_info.version_major,
+             (unsigned)this->model.image_info.version_minor);
+    nk_label(ctx, text, NK_TEXT_LEFT);
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    snprintf(text, sizeof(text), "Instructions       %u",
+             (unsigned)this->model.image_info.instruction_count);
+    nk_label(ctx, text, NK_TEXT_LEFT);
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    snprintf(text, sizeof(text), "Identifiers        %u",
+             (unsigned)this->model.image_info.identifier_count);
+    nk_label(ctx, text, NK_TEXT_LEFT);
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    snprintf(text, sizeof(text), "Strings            %u",
+             (unsigned)this->model.image_info.string_count);
+    nk_label(ctx, text, NK_TEXT_LEFT);
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    snprintf(text, sizeof(text), "File size          %u bytes",
+             (unsigned)this->model.image_info.file_size);
+    nk_label(ctx, text, NK_TEXT_LEFT);
+}
+
+void GuiApp::draw_supported_formats(struct nk_context *ctx)
+{
+    nk_layout_row_dynamic(ctx, 20.0f, 1);
+    nk_label_colored(ctx, "SUPPORTED FORMATS", NK_TEXT_LEFT, GUI_COLOR(accent));
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label(ctx, "IGI 1 \u00b7 QVM 8.5", NK_TEXT_LEFT);
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label(ctx, "IGI 2 \u00b7 QVM 8.7", NK_TEXT_LEFT);
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label(ctx, "QSC source scripts", NK_TEXT_LEFT);
 }
 
 void GuiApp::draw_title_bar(struct nk_context *ctx)
@@ -802,11 +825,11 @@ void GuiApp::draw_menu_bar(struct nk_context *ctx)
     if (nk_menu_begin_label(ctx, "File", NK_TEXT_LEFT, nk_vec2(220.0f, 190.0f))) {
         nk_layout_row_dynamic(ctx, 22.0f, 1);
         if (nk_menu_item_label(ctx, "Open QVM", NK_TEXT_LEFT)) {
-            this->screen = GUI_SCREEN_DISASSEMBLY;
+            this->screen = GUI_SCREEN_INSPECTOR;
             this->model.open_qvm(this->model.qvm_path);
         }
         if (nk_menu_item_label(ctx, "Disassemble -> QAS", NK_TEXT_LEFT)) {
-            this->screen = GUI_SCREEN_DISASSEMBLY;
+            this->screen = GUI_SCREEN_INSPECTOR;
             this->model.disassemble();
         }
         if (nk_menu_item_label(ctx, "Assemble QAS -> QVM", NK_TEXT_LEFT))
@@ -836,7 +859,7 @@ void GuiApp::draw_menu_bar(struct nk_context *ctx)
     if (nk_menu_begin_label(ctx, "View", NK_TEXT_LEFT, nk_vec2(220.0f, 190.0f))) {
         nk_layout_row_dynamic(ctx, 22.0f, 1);
         if (nk_menu_item_label(ctx, "Disassembly", NK_TEXT_LEFT))
-            this->screen = GUI_SCREEN_DISASSEMBLY;
+            this->screen = GUI_SCREEN_INSPECTOR;
         if (nk_menu_item_label(ctx, "Run", NK_TEXT_LEFT))
             this->screen = GUI_SCREEN_RUN;
         if (nk_menu_item_label(ctx, "Inspector", NK_TEXT_LEFT))
@@ -935,16 +958,21 @@ void GuiApp::draw_frame(struct nk_context *ctx, float width, float height)
                  NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
         this->draw_menu_bar(ctx);
         this->draw_title_bar(ctx);
+        this->draw_toolbar(ctx);
 
-        nk_layout_row_begin(ctx, NK_DYNAMIC, height - 112.0f, 2);
-        nk_layout_row_push(ctx, 0.30f);
-        if (nk_group_begin(ctx, "sidebar", NK_WINDOW_BORDER)) {
-            this->draw_sidebar(ctx);
+        float body_height = height - 150.0f;
+        if (body_height < 200.0f)
+            body_height = 200.0f;
+        nk_layout_row_begin(ctx, NK_DYNAMIC, body_height, 2);
+        nk_layout_row_push(ctx, 0.62f);
+        if (nk_group_begin(ctx, "editor-column", NK_WINDOW_BORDER)) {
+            this->draw_editor_pane(ctx, width * 0.62f, body_height - 150.0f);
+            this->draw_output_pane(ctx, 120.0f);
             nk_group_end(ctx);
         }
-        nk_layout_row_push(ctx, 0.70f);
-        if (nk_group_begin(ctx, "main", NK_WINDOW_BORDER)) {
-            this->draw_main(ctx, width * 0.70f, height);
+        nk_layout_row_push(ctx, 0.38f);
+        if (nk_group_begin(ctx, "side-column", NK_WINDOW_BORDER)) {
+            this->draw_main(ctx, width * 0.38f, body_height);
             nk_group_end(ctx);
         }
         nk_layout_row_end(ctx);
@@ -980,7 +1008,7 @@ static int parse_screen_name(const char *name)
         return GUI_SCREEN_OPCODES;
     if (strcmp(name, "settings") == 0)
         return GUI_SCREEN_SETTINGS;
-    return GUI_SCREEN_DISASSEMBLY;
+    return GUI_SCREEN_INSPECTOR;
 }
 
 int GuiApp::run(int argc, char **argv)
@@ -989,14 +1017,16 @@ int GuiApp::run(int argc, char **argv)
 
     memset(this, 0, sizeof(GuiApp));
     this->opcode_selected = -1;
-    this->show_line_numbers = 1;
-    this->show_opcode_column = 1;
     this->model.init();
+    this->editor.init();
     for (int index = 1; index < argc; index++) {
         if (strcmp(argv[index], "--qvm") == 0 && index + 1 < argc)
             this->model.set_paths(argv[++index], NULL);
-        else if (strcmp(argv[index], "--qas") == 0 && index + 1 < argc)
+        else if ((strcmp(argv[index], "--qas") == 0 || strcmp(argv[index], "--qsc") == 0) &&
+                 index + 1 < argc) {
             this->model.set_paths(NULL, argv[++index]);
+            this->editor.open_source(argv[index]);
+        }
         else if (strcmp(argv[index], "--screen") == 0 && index + 1 < argc)
             this->screen = parse_screen_name(argv[++index]);
         else if (strcmp(argv[index], "--shot") == 0 && index + 1 < argc)
@@ -1011,8 +1041,11 @@ int GuiApp::run(int argc, char **argv)
     }
     gui_theme_select(this->model.theme);
 
-    if (this->model.qvm_path[0] != '\0')
+    if (this->model.qvm_path[0] != '\0') {
         this->model.open_qvm(this->model.qvm_path);
+        if (this->editor.is_empty())
+            this->editor.open_image(this->model.qvm_path);
+    }
     if (run_on_start && this->model.qvm_path[0] != '\0')
         this->model.run();
 
