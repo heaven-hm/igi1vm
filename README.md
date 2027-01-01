@@ -1,66 +1,69 @@
-# igi1vm
+<div align="center">
+  <img src="assets/logo.svg" alt="igi1vm logo" width="620">
+  <p><strong>Standalone assembler, disassembler and virtual machine for Project I.G.I. (2000) QVM bytecode</strong></p>
+  <p>
+    <img alt="License: GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-blue.svg">
+    <img alt="Language: C11" src="https://img.shields.io/badge/language-C11-00599C.svg">
+    <img alt="Build: CMake" src="https://img.shields.io/badge/build-CMake-064F8C.svg">
+    <img alt="Version: 0.1.0" src="https://img.shields.io/badge/version-0.1.0-brightgreen.svg">
+  </p>
+</div>
 
-`igi1vm` is a standalone assembler, disassembler and virtual machine for the
-QVM bytecode used by **Project I.G.I. (2000)**. It is built from the original
-game's own recovered source code with native addresses, and runs without the
-game executable, Win32 runtime or device layer.
+## Overview
 
-The command line follows the classic Quake III `q3asm` / `q3vm` workflow:
+`igi1vm` is a standalone toolchain for the QVM bytecode used by **Project I.G.I.
+(2000)**. It assembles the game's QVM text dialect into `.qvm` images,
+disassembles images back into assembler-ready text, inspects their headers and
+tables, and executes bytecode on a virtual machine built from the game's own
+recovered native routines at their retail addresses. It runs on macOS, Linux and
+Windows without the game executable, Win32 runtime or device layer.
+
+<a id="contents"></a>
+
+## 🧭 Table of Contents
+
+- [Overview](#overview)
+- [Features](#features)
+- [Install and Build](#install-and-build)
+- [Usage](#usage)
+- [How It Works](#how-it-works)
+- [VM Specification](#specification)
+- [Verification](#verification)
+- [Branch Model](#branch-model)
+- [Provenance](#provenance)
+- [License](#license)
+
+<a id="features"></a>
+
+## ✨ Features
+
+| Feature | What it does |
+| --- | --- |
+| **Assembler** | `QvmAsm_Assemble` (`0x004BB270`) parses QVM assembly, resolves labels, strings and identifiers, and writes a complete `LOOP` image with its identifier and string tables. |
+| **Disassembler** | The recovered `QvmDis_*` handlers (`0x004C10E0`) walk a `.qvm` image and emit the same text dialect, so disassemble then assemble reproduces the input byte for byte. |
+| **Virtual machine** | `Qvm_Load`, `Qvm_Run` and `Qvm_Execute` (`0x004BD220`, `0x004BD080`, `0x004BCFD0`) execute bytecode on the original 32-bit stack machine with the original opcode handlers, symbol resolution and error paths. |
+| **Inspector** | Prints the `LOOP` header, identifier and string tables, and a decoded instruction count. |
+| **q3asm-style CLI** | Familiar `-o`, `-d`, `-r`, `-i` and `-L` flags, plus subcommands for scripts and automation. |
+| **C API** | A small stable interface in `include/igi1vm.h` intended for a future GUI. |
+
+<a id="install-and-build"></a>
+
+## 🔧 Install and Build
+
+Requirements: CMake 3.20+ and a C11 compiler. On macOS/arm64 the recovered
+sources compile at `-O0` to preserve the decompiled frame layout.
 
 ```sh
-# assemble QVM text into a .qvm image (q3asm style)
-igi1vm -o config.qvm config.qas
+git clone https://github.com/heaven-hm/igi1vm.git
+cd igi1vm
 
-# disassemble a .qvm image into assembler-ready QVM text
-igi1vm -d config.qvm -o config.qas
-
-# execute a .qvm image with the recovered VM
-igi1vm -r script.qvm
-
-# inspect the image header, tables and code summary
-igi1vm -i config.qvm
-```
-
-`-h` prints help and `-v` prints the version and provenance banner. The
-equivalent subcommands `compile`, `decompile`, `run`, `inspect`, `version` and
-`help` are also accepted. `-L`/`--listing` adds byte offsets to disassembly
-output for reading; the default text is assembler-ready.
-
-## Features
-
-* **Assembler** — `QvmAsm_Assemble` (retail `0x004BB270`) parses the recovered
-  QVM text dialect, resolves labels, strings and identifiers and writes a
-  complete `LOOP` image with its identifier and string tables.
-* **Disassembler** — the recovered `QvmDis_*` handlers (`0x004C10E0`) walk a
-  `.qvm` image and emit the same text dialect, so disassemble then assemble
-  reproduces the original image byte for byte.
-* **VM** — `Qvm_Load`/`Qvm_Run`/`Qvm_Execute` (retail `0x004BD220` /
-  `0x004BD080` / `0x004BCFD0`) execute bytecode on the original 32-bit stack
-  machine with the original opcode handlers, symbol resolution and error paths.
-* **Inspect** — prints the `LOOP` header, identifier and string tables, and a
-  decoded instruction count.
-* **C API** — `include/igi1vm.h` is a small stable interface intended for a GUI
-  later (`igi1vm_compile`, `igi1vm_decompile`, `igi1vm_run`, `igi1vm_inspect`).
-
-## VM specification
-
-The complete ISA, file format, stack layout, calling convention and error
-reference is in [docs/vm-spec.md](docs/vm-spec.md). It includes the full opcode
-table with encodings, stack effects, engine handler addresses and a comparison
-against the Quake III VM.
-
-## Build
-
-Requires CMake 3.20+ and a C11 compiler. On macOS/arm64 the recovered sources
-are compiled at `-O0` to preserve the decompiled frame layout.
-
-```sh
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
+
 ./build/igi1vm -v
 ```
 
-The unit tests are built alongside the executable:
+Run the unit tests:
 
 ```sh
 ctest --test-dir build --output-on-failure
@@ -68,39 +71,127 @@ ctest --test-dir build --output-on-failure
 ./build/igi1vm_tests
 ```
 
-## Round-trip evidence
+<a id="usage"></a>
 
-The following retail `.qvm` images were disassembled with `igi1vm -d` and
-re-assembled with `igi1vm -o`; every result is byte-identical to the input:
+## 🚀 Usage
+
+The command line follows the classic Quake III `q3asm` / `q3vm` workflow:
+
+```sh
+# Assemble QVM text into a .qvm image (q3asm style)
+igi1vm -o config.qvm config.qas
+
+# Disassemble a .qvm image into assembler-ready QVM text
+igi1vm -d config.qvm -o config.qas
+
+# Execute a .qvm image with the recovered VM
+igi1vm -r script.qvm
+
+# Inspect the image header, tables and code summary
+igi1vm -i config.qvm
+
+# Disassemble with byte offsets for reading
+igi1vm -d -L config.qvm
+```
+
+Subcommand equivalents are also accepted:
+
+```sh
+igi1vm compile   -o config.qvm config.qas
+igi1vm decompile config.qvm -o config.qas
+igi1vm run       script.qvm
+igi1vm inspect   config.qvm
+igi1vm version
+```
+
+`-h` prints help and `-v` prints the version and provenance banner. Default
+disassembly output is assembler-ready; `-L` / `--listing` adds byte offsets for
+reading.
+
+<a id="how-it-works"></a>
+
+## 🧩 How It Works
+
+```mermaid
+flowchart LR
+    QAS[".qas assembly text"] -->|"igi1vm -o"| QVM[".qvm image"]
+    QVM -->|"igi1vm -d"| QAS2[".qas assembly text"]
+    QAS2 -->|"igi1vm -o"| QVM2["reassembled .qvm"]
+    QVM -->|"igi1vm -r"| VM["Recovered QVM"]
+    QVM -->|"igi1vm -i"| INFO["Header, tables, code summary"]
+    QVM2 -.->|"byte-identical"| QVM
+```
+
+The assembler produces the `LOOP` header, identifier and string tables, and the
+bytecode region. The disassembler reads the same structures back and prints each
+instruction through the recovered `QvmDis_*` handlers. The VM loads an image,
+resolves symbols and dispatches opcodes through the recovered handler table.
+
+<a id="specification"></a>
+
+## 📚 VM Specification
+
+The complete ISA, file format, stack layout, calling convention and error
+reference lives in [docs/vm-spec.md](docs/vm-spec.md), including the full opcode
+table with encodings, stack effects, engine handler addresses and a comparison
+against the Quake III VM.
+
+- [File format](docs/vm-spec.md#file-format)
+- [Stack model](docs/vm-spec.md#stack-model)
+- [Opcode table](docs/vm-spec.md#opcode-table)
+- [Calling convention](docs/vm-spec.md#calling-convention)
+- [Native interface](docs/vm-spec.md#native-interface)
+- [Error paths](docs/vm-spec.md#error-paths)
+
+<a id="verification"></a>
+
+## 🧪 Verification
+
+Every retail `.qvm` image below was disassembled with `igi1vm -d` and
+reassembled with `igi1vm -o`; each result is byte-identical to the input:
 
 | Image | Result |
 | --- | --- |
 | `config.qvm` | byte-identical |
-| `humanplayer.qvm` | byte-identical |
+| `humanplayer/humanplayer.qvm` | byte-identical |
 | `lod.qvm` | byte-identical |
-| `material.qvm` | byte-identical |
-| `physicsobj.qvm` | byte-identical |
-| `weaponconfig.qvm` | byte-identical |
-| `animtrigger.qvm` | byte-identical |
-| `magicobj.qvm` | byte-identical |
+| `material/material.qvm` | byte-identical |
+| `physicsobj/physicsobj.qvm` | byte-identical |
+| `weapons/weaponconfig.qvm` | byte-identical |
+| `animtrigger/animtrigger.qvm` | byte-identical |
+| `magicobj/magicobj.qvm` | byte-identical |
 | `menusystem/mainmenu.qvm` | byte-identical |
 | `menusystem/ingamemenu.qvm` | byte-identical |
 
-A minimal VM program (`PUSH 1234 / PUSH1 / ADD / POP / BRK`) assembles,
-disassembles, re-assembles and executes with exit status 0 through the recovered
-`Qvm_Run`/`Qvm_Execute` path.
+The unit tests cover assembly, disassembly, round-trip equality, execution,
+inspection and error cases. A minimal VM program (`PUSH 1234 / PUSH1 / ADD / POP
+/ BRK`) assembles, disassembles, reassembles and executes with exit status 0
+through the recovered `Qvm_Run` / `Qvm_Execute` path.
 
-## Provenance
+<a id="branch-model"></a>
+
+## 🌿 Branch Model
+
+`igi1vm` uses three branch tiers: `main` for releases, `develop` for
+integration, and short-lived `feature/<name>` branches that open pull requests
+into `develop`. Verified `develop` states are promoted to `main` through a pull
+request. See [CONTRIBUTING.md](CONTRIBUTING.md) for the full workflow.
+
+<a id="provenance"></a>
+
+## 📜 Provenance
 
 Built from the US retail Project I.G.I. (2000) v1.0 executable:
 
-* `IGI.EXE` SHA-256 `dea34892d417715873ea61d7b2ba5556655f1ad65385148104348146f9679915a01`
-* Recovered routines retain their retail address in the header comment of every
+- `IGI.EXE` SHA-256 `dea34892d417715873ea61d7b2ba5556655f1ad65385148104348146f9679915a01`
+- Recovered routines retain their retail address in the header comment of every
   file under `recovered/`.
-* The recovered source was re-hosted on a 4 GiB-aligned guest image and routed
+- The recovered source is re-hosted on a 4 GiB-aligned guest image and routed
   through the recovered handler tables; see `tools/refresh_recovered.py` for the
   documented adaptation.
 
-## Licence
+<a id="license"></a>
+
+## ⚖️ License
 
 GPL-2.0. See [LICENSE](LICENSE).
