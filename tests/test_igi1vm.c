@@ -90,6 +90,43 @@ int main(void)
     assert(igi1vm_script_native_call_count() == 1);
     assert(strcmp(igi1vm_script_runtime_mode(), "stub") == 0);
 
+    /* A second VM session in the same process must resolve its script symbols
+       against a fresh table: the command prologue restores the guest heap, so
+       the previous session's symbol nodes no longer exist. */
+    igi1vm_vm *repeat_session = NULL;
+    igi1vm_vm_snapshot repeat_snapshot;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        assert(igi1vm_vm_open(binary_path, &repeat_session, error,
+                              sizeof error) == IGI1VM_OK);
+        assert(igi1vm_vm_run(repeat_session, &repeat_snapshot, 0, error,
+                             sizeof error) == IGI1VM_OK);
+        assert(repeat_snapshot.stop != 0 && repeat_snapshot.error == 0);
+        igi1vm_vm_close(repeat_session);
+    }
+    /* Many identifiers per image make the stale-node reuse deterministic:
+       without a fresh symbol table the second session walks freed records. */
+    char many_source[8192];
+    int many_used = 0;
+    for (int index = 0; index < 48; index++) {
+        many_used += snprintf(many_source + many_used,
+                              sizeof many_source - (size_t)many_used,
+                              "PUSHIIB Stub%03d\nPOP\n", index);
+    }
+    snprintf(many_source + many_used, sizeof many_source - (size_t)many_used,
+             "BRK\n");
+    write_text(source_path, many_source);
+    assert(igi1vm_compile(source_path, binary_path, error, sizeof error) == IGI1VM_OK);
+    for (int attempt = 0; attempt < 2; attempt++) {
+        assert(igi1vm_vm_open(binary_path, &repeat_session, error,
+                              sizeof error) == IGI1VM_OK);
+        assert(igi1vm_vm_run(repeat_session, &repeat_snapshot, 0, error,
+                             sizeof error) == IGI1VM_OK);
+        assert(repeat_snapshot.stop != 0 && repeat_snapshot.error == 0);
+        igi1vm_vm_close(repeat_session);
+    }
+    write_text(source_path, "PUSH 1\nBRK\n");
+    assert(igi1vm_compile(source_path, binary_path, error, sizeof error) == IGI1VM_OK);
+
     /* The single-file INI drives sections and ${IGI_GAME_PATH} expansion. */
     const char *ini_path = "/tmp/igi1vm_test_config.ini";
     write_text(ini_path,

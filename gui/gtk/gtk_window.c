@@ -1613,10 +1613,10 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     gtk_header_bar_set_title_widget(GTK_HEADER_BAR(header), self->title_label);
     /* Three primary controls in the header; every other command lives in the
      * menu button and keeps its keyboard accelerator. */
+    build_toolbar_button(header, "Open", "win.open", "Open a source or image");
+    build_toolbar_button(header, "Save", "win.save", "Save the active buffer");
     build_toolbar_button(header, "Compile", "win.compile",
                          "Compile the buffer to a QVM image");
-    build_toolbar_button(header, "Decompile", "win.decompile-qsc",
-                         "Decompile the image to QSC (File > Decompile to QAS for the disassembly)");
     build_toolbar_button(header, "Run", "win.run", "Run the compiled QVM image");
     GtkWidget *vm_button = gtk_menu_button_new();
     gtk_menu_button_set_label(GTK_MENU_BUTTON(vm_button), "VM");
