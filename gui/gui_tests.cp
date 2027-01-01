@@ -282,11 +282,23 @@ int main(void)
     check("compiled image has 4 instructions",
           image_model.image_info.instruction_count == 4);
 
-    check("editor decompiles the image", editor.open_image(editor_image) == GUI_EDITOR_OK);
-    check("decompiled text carries the edit",
-          strstr(editor.line_text(1), "99") != NULL);
+    check("editor decompiles the image to QSC",
+          editor.open_image(editor_image) == GUI_EDITOR_OK);
+    check("decompiled text is QSC, not assembly",
+          strcmp(editor.line_text(0), "1234 + 99;") == 0);
     check("decompile resets the modified flag", editor.is_dirty() == 0);
-    check("editor validates the buffer", editor.validate() == GUI_EDITOR_OK);
+    check("editor validates the decompiled QSC", editor.validate() == GUI_EDITOR_OK);
+
+    const char *qsc_source = "/tmp/igi1vm-editor-qsc-test.qsc";
+    check("QSC source written",
+          write_script(qsc_source, "Foo(\"hello\", 2001, 3.5);\n"));
+    check("editor opens QSC source", editor.open_source(qsc_source) == GUI_EDITOR_OK);
+    check("editor compiles QSC source to an image",
+          editor.compile_to(editor_image) == GUI_EDITOR_OK);
+    check("editor decompiles the QSC-built image",
+          editor.open_image(editor_image) == GUI_EDITOR_OK);
+    check("decompiled QSC matches the source",
+          strcmp(editor.line_text(0), "Foo(\"hello\", 2001, 3.5);") == 0);
 
     editor.open_source(editor_source);
     editor.caret_at(0, 4);
