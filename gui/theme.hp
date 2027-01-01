@@ -167,6 +167,31 @@ static void gui_apply_theme(struct nk_context *ctx)
     style->selectable.text_alignment = NK_TEXT_LEFT;
     style->selectable.padding = nk_vec2(2.0f, 2.0f);
 
+    style->window.header.normal = nk_style_item_color(GUI_COLOR(button));
+    style->window.header.hover = nk_style_item_color(GUI_COLOR(button_hover));
+    style->window.header.active = nk_style_item_color(GUI_COLOR(button_active));
+    style->window.header.label_normal = GUI_COLOR(button_text);
+    style->window.header.label_hover = GUI_COLOR(text_bright);
+    style->window.header.label_active = GUI_COLOR(accent);
+
+    style->combo.normal = nk_style_item_color(GUI_COLOR(input));
+    style->combo.hover = nk_style_item_color(GUI_COLOR(input_hover));
+    style->combo.active = nk_style_item_color(GUI_COLOR(input_hover));
+    style->combo.border_color = GUI_COLOR(panel_border);
+    style->combo.border = 1.0f;
+    style->combo.label_normal = GUI_COLOR(text);
+    style->combo.label_hover = GUI_COLOR(text_bright);
+    style->combo.label_active = GUI_COLOR(text_bright);
+    style->combo.symbol_normal = GUI_COLOR(accent);
+    style->combo.symbol_hover = GUI_COLOR(text_bright);
+    style->combo.symbol_active = GUI_COLOR(accent);
+    style->combo.button.normal = nk_style_item_color(GUI_COLOR(button));
+    style->combo.button.hover = nk_style_item_color(GUI_COLOR(button_hover));
+    style->combo.button.active = nk_style_item_color(GUI_COLOR(button_active));
+    style->combo.button.text_normal = GUI_COLOR(text);
+    style->combo.button.text_hover = GUI_COLOR(text_bright);
+    style->combo.button.text_active = GUI_COLOR(text_bright);
+
     style->edit.normal = nk_style_item_color(GUI_COLOR(input));
     style->edit.hover = nk_style_item_color(GUI_COLOR(input));
     style->edit.active = nk_style_item_color(GUI_COLOR(input));
