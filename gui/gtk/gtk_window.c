@@ -738,25 +738,36 @@ static void action_run(GSimpleAction *action, GVariant *parameter, gpointer user
         log_message(self, "Open a .qvm image or compile the source before running");
         return;
     }
+    igi1vm_vm *session = NULL;
     igi1vm_vm_snapshot snapshot;
     memset(&snapshot, 0, sizeof(snapshot));
     char message[IGI_GTK_MESSAGE_CHARS] = "";
-    igi1vm_status status = igi1vm_run_snapshot(tab->document.image_path, &snapshot,
-                                               message, sizeof(message));
+    igi1vm_status status = igi1vm_vm_open(tab->document.image_path, &session,
+                                          message, sizeof(message));
+    if (status == IGI1VM_OK)
+        status = igi1vm_vm_run(session, &snapshot, 20000, message,
+                               sizeof(message));
     if (status != IGI1VM_OK) {
+        igi1vm_vm_close(session);
         log_level(self, IGI_OUTPUT_ERROR,
                   message[0] != '\0' ? message : "Run failed");
         return;
     }
+    int instructions_executed = session != NULL
+                                    ? (int)igi1vm_vm_instruction_count(session)
+                                    : 0;
+    igi1vm_vm_close(session);
     char line[256];
-    snprintf(line, sizeof(line), "Run: pc %d, sp %d, tsp %d, depth %d, error %d",
+    snprintf(line, sizeof(line),
+             "Run: pc %d, sp %d, tsp %d, depth %d, error %d, instructions %d",
              (int)snapshot.pc, (int)snapshot.sp, (int)snapshot.tsp,
-             (int)snapshot.stack_depth, (int)snapshot.error);
+             (int)snapshot.stack_depth, (int)snapshot.error,
+             instructions_executed);
     log_message(self, line);
     if (snapshot.message[0] != '\0')
         log_message(self, snapshot.message);
     self->last_snapshot = snapshot;
-    self->last_instructions = (int)snapshot.pc;
+    self->last_instructions = instructions_executed;
     self->last_outcome = snapshot.error != 0 ? IGI_OUTCOME_ERROR : IGI_OUTCOME_STOPPED;
     self->has_snapshot = 1;
     update_inspector(self);
