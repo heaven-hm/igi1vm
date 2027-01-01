@@ -77,7 +77,7 @@ if true; then
     ' < "$OBJ/recovered.txt"
 
     echo "== compiling the tool layer and CLI"
-    for source in "$ROOT"/shim/*.c "$ROOT"/generated/*.c "$ROOT"/src/commands.c; do
+    for source in "$ROOT"/shim/*.c "$ROOT"/generated/*.c "$ROOT"/src/commands.c "$ROOT"/src/ini.c; do
         name=$(echo "${source#$ROOT/}" | tr '/' '_')
         "$CPLUS" $CORE_FLAGS -c "$source" $CORE_INCLUDES \
             -DIGI1VM_VERSION_DEFINED_STRING="\"$(cat "$ROOT/VERSION")\"" \

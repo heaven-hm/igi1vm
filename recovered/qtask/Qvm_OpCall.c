@@ -14,6 +14,7 @@
  * See docs/EVIDENCE.md for how each function was recovered and named.
  */
 #include "qtask.h"
+#include "igi1vm_internal.h"
 
 void Qvm_OpCall(Qvm * qvm)
 {
@@ -31,9 +32,9 @@ void Qvm_OpCall(Qvm * qvm)
   int32_t aiStack_2c [3];
   int32_t * piStack_20;
   int32_t stackInt_1c;
-  uint32_t stackBytes_18 [2];
-  double stackDouble_10;
-  uint32_t stackUint_8;
+  /* The handler's six-word result block: word 0 is an integer result, words
+     2-3 a double (float result) and word 4 a string pointer. */
+  uint32_t callResult [8];
 
   ptrVal5 = virtualMachine;
   Qvm_SaveStack(((Qvm *)igi_ptr((uintptr_t)((virtualMachine)))));
@@ -50,9 +51,15 @@ void Qvm_OpCall(Qvm * qvm)
       aiStack_2c[1] = 1;
       piStack_20 = ptrVal5;
       aiStack_2c[0] = intValue3;
-      uintPtr7 = ((uint32_t *)igi_ptr((uintptr_t)((*((CodePointer *)igi_ptr((uintptr_t)(virtualMachine[4]))))(stackBytes_18,virtualMachine[6],aiStack_2c))));
+      /* The native handler is reached through the host dispatcher: the
+         standalone VM has the recovered C bodies, not the game's function
+         pointer.  The dispatcher answers with a test stub or a recovered
+         native and returns the six-word result block. */
+      uintPtr7 = igi1vm_script_native_dispatch(virtualMachine[4], callResult,
+          virtualMachine[6], aiStack_2c,
+          (uint32_t)igi_guest_addr(ptrVal5), (uint32_t)stackInt_1c);
       intValue4 = ptrVal5[8];
-      uintPtr9 = stackBytes_18;
+      uintPtr9 = callResult;
       for (intValue8 = 6; intValue8 != 0; intValue8 = intValue8 + -1) {
         *uintPtr9 = *uintPtr7;
         uintPtr7 = uintPtr7 + 1;
@@ -66,14 +73,16 @@ void Qvm_OpCall(Qvm * qvm)
       ptrVal5[5] = intValue6 + 5 + intValue3 * 4;
       ptrVal5[6] = intValue2;
       if (virtualMachine[1] == 3) {
-        Qvm_PushString(((Qvm *)igi_ptr((uintptr_t)((ptrVal5)))), ((const char *)igi_ptr((uintptr_t)((stackUint_8)))), (int)(3));
+        Qvm_PushString(((Qvm *)igi_ptr((uintptr_t)((ptrVal5)))), ((const char *)igi_ptr((uintptr_t)((callResult[4])))), (int)(3));
         return;
       }
       if (virtualMachine[1] == 2) {
-        Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((ptrVal5)))), (float)((float)stackDouble_10));
+        double floatResult;
+        memcpy(&floatResult, &callResult[2], sizeof floatResult);
+        Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((ptrVal5)))), (float)((float)floatResult));
         return;
       }
-      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal5)))), (int)(stackBytes_18[0]));
+      Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((ptrVal5)))), (int)(callResult[0]));
       return;
     }
     ptrVal5[8] = 9;

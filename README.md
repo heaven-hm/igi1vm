@@ -117,6 +117,72 @@ igi1vm version
 disassembly output is assembler-ready; `-L` / `--listing` adds byte offsets for
 reading.
 
+<a id="sandbox"></a>
+
+## 🧪 Sandbox Host and `igi1vm.ini`
+
+Real game scripts call engine natives (`Task_New`, `Task_DeclareParameters`, ...)
+that do not exist outside `IGI.EXE`. The standalone VM answers those calls
+through a sandbox host in `shim/script_runtime.c`:
+
+* **`mode = stub`** (default) — every identifier in the loaded image is
+  registered as a script native whose handler is a clearly labelled C **test
+  stub**. The stub is not a game native: it evaluates the argument records the
+  script passed, logs the call and answers with zero. Identifiers the script
+  uses as constants are registered as value stubs that answer zero.
+* **`mode = hybrid`** — only identifiers that resolve to a recovered native
+  address are registered; the rest are listed as unresolved.
+
+Every stubbed call is logged to stderr on one line with its name, arguments and
+return value:
+
+```
+stub-test: Task_DeclareParameters argc=5 arg0="TagItemReal32" arg1="Name" arg2="String256" arg3="Value" arg4="Real32" -> ret=0
+stub-test: Task_New argc=27 arg0=-1 arg1="WeaponConfigContainer" arg2="" ... -> ret=0
+igi1vm: stub-calls=52 mode=stub
+```
+
+`igi1vm.ini` is the single configuration file for these runs. It has one
+section per environment/subsystem (`runtime`, `weapon`, `player`, `ui`, `ai`,
+`mission`, `sound`, `magicobj`, `material`, `animtrigger`, `physicsobj`, `lod`,
+`config`), each naming a real game script and the VM mode it runs in:
+
+```ini
+[weapon]
+mode = stub
+script = ${IGI_GAME_PATH}/WEAPONS/weaponconfig.qvm
+description = Weapon configuration: weapon types, parameters and values.
+```
+
+```sh
+export IGI_GAME_PATH=~/Downloads/IGI
+
+# List the sections and run one of them against its real game script
+igi1vm --list-sections
+igi1vm -r --ini igi1vm.ini --section weapon --state
+
+# Override the section's VM mode
+igi1vm -r --ini igi1vm.ini --section weapon --mode hybrid
+```
+
+### Per-section proof
+
+`tests/run_profiles.py` runs every section of `igi1vm.ini` separately against
+its real game script: it copies the script, decompiles it, records the baseline
+stub-call log, edits one real parameter literal in the script's assembly text,
+reassembles and runs it again, and checks that the edited value reaches the
+script-native call log. It then renders a report card per section (and an
+`igi1vm-gui --run --screen inspector` frame of the edited script) into
+`reports/runtime-profiles/`:
+
+```sh
+python3 tests/run_profiles.py --game-path ~/Downloads/IGI
+```
+
+Each section directory holds `original.qas`, `original.log`, `modified.qas`,
+`modified.log` and `hybrid.log`; `screenshots/<section>.png` is the report card
+and `screenshots/<section>-gui.png` the GUI inspector frame.
+
 <a id="how-it-works"></a>
 
 ## 🧩 How It Works
