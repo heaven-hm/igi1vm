@@ -39,16 +39,26 @@ extern int stbi_write_png(const char *filename, int w, int h, int comp,
 #define GUI_SCREEN_RUN 3
 #define GUI_SCREEN_SETTINGS 4
 #define GUI_ROWS_SHOWN 240
+#define GUI_TAB_MAX 2
 
 class GuiApp {
     GuiModel model;
-    GuiEditor editor;
+    GuiEditor documents[GUI_TAB_MAX];
+    int active_tab;
+    int tab_count;
+    int runtime;
     SDL_Window *window;
     int screen;
     int frame_limit;
     int quit;
     int cursor_line;
     int editing_line;
+    int text_mode;
+    int find_open;
+    int find_line;
+    int find_column;
+    char find_text[128];
+    char replace_text[128];
     char shot_path[GUI_PATH_CHARS];
     char opcode_filter[64];
     int opcode_selected;
@@ -56,6 +66,10 @@ class GuiApp {
     int run(int argc, char **argv);
     void draw_frame(struct nk_context *ctx, float width, float height);
     void draw_title_bar(struct nk_context *ctx);
+    void draw_menu_bar(struct nk_context *ctx);
+    void draw_document_tabs(struct nk_context *ctx);
+    void draw_find_bar(struct nk_context *ctx);
+    void handle_shortcut(unsigned key, unsigned modifiers);
     void draw_screen_tab(struct nk_context *ctx, int screen_index,
                          const char *label);
     void draw_vm_controls(struct nk_context *ctx);
@@ -78,6 +92,11 @@ class GuiApp {
     int validate_editor(void);
     void save_editor(void);
     void draw_file_tab(struct nk_context *ctx, float width);
+    GuiEditor *editor(void);
+    void open_in_new_tab(const char *chosen);
+    void close_tab(void);
+    int open_path(const char *path);
+    void apply_chosen(int target, const char *chosen);
 };
 
 /* Native file picker: SDL_ShowOpenFileDialog (NSOpenPanel on macOS).  The
@@ -159,33 +178,36 @@ static int gui_file_is_qvm(const char *path)
 
 void GuiApp::open_chosen_file(const char *chosen)
 {
+    GuiEditor *editor = &this->documents[this->active_tab];
     if (gui_has_suffix(chosen, ".qvm")) {
         this->model.open_qvm(chosen);
-        this->editor.open_image(chosen);
+        editor->open_image(chosen);
         return;
     }
-    this->editor.open_source(chosen);
+    editor->open_source(chosen);
     this->model.set_paths(NULL, chosen);
 }
 
 int GuiApp::decompile_editor(void)
 {
+    GuiEditor *editor = &this->documents[this->active_tab];
     char qvm_path[GUI_PATH_CHARS];
     qvm_path[0] = '\0';
-    if (gui_file_is_qvm(this->editor.path()))
-        snprintf(qvm_path, sizeof(qvm_path), "%s", this->editor.path());
+    if (gui_file_is_qvm(editor->path()))
+        snprintf(qvm_path, sizeof(qvm_path), "%s", editor->path());
     else if (this->model.qvm_path[0] != '\0')
         snprintf(qvm_path, sizeof(qvm_path), "%s", this->model.qvm_path);
     if (qvm_path[0] == '\0') {
-        this->editor.record("Open a .qvm image before decompiling to QSC.");
+        editor->record("Open a .qvm image before decompiling to QSC.");
         return GUI_EDITOR_FAILED;
     }
-    return this->editor.open_image(qvm_path);
+    return editor->open_image(qvm_path);
 }
 
 int GuiApp::compile_editor_to(const char *qvm_path)
 {
-    if (this->editor.compile_to(qvm_path) != GUI_EDITOR_OK)
+    GuiEditor *editor = &this->documents[this->active_tab];
+    if (editor->compile_to(qvm_path) != GUI_EDITOR_OK)
         return GUI_EDITOR_FAILED;
     this->model.open_qvm(qvm_path);
     return GUI_EDITOR_OK;
@@ -202,7 +224,8 @@ int GuiApp::compile_editor(void)
 
 int GuiApp::validate_editor(void)
 {
-    return this->editor.validate();
+    GuiEditor *editor = &this->documents[this->active_tab];
+    return editor->validate();
 }
 
 /* Saving a buffer that came from an image (or from a source that ships under
@@ -210,12 +233,13 @@ int GuiApp::validate_editor(void)
  * written back in place. */
 void GuiApp::save_editor(void)
 {
-    const char *path = this->editor.path();
+    GuiEditor *editor = &this->documents[this->active_tab];
+    const char *path = editor->path();
     if (path[0] == '\0' || gui_has_suffix(path, ".qvm")) {
         gui_ask_for_file(this->window, GUI_FILE_SAVE_SOURCE);
         return;
     }
-    this->editor.save_source();
+    editor->save_source();
 }
 
 static void gui_apply_file_request(GuiApp *app)
@@ -226,12 +250,73 @@ static void gui_apply_file_request(GuiApp *app)
     char chosen[GUI_PATH_CHARS];
     snprintf(chosen, sizeof(chosen), "%s", gui_file_request.path);
     int target = SDL_GetAtomicInt(&gui_file_request.target);
+    app->apply_chosen(target, chosen);
+}
+
+void GuiApp::apply_chosen(int target, const char *chosen)
+{
+    GuiEditor *editor = &this->documents[this->active_tab];
     if (target == GUI_FILE_SAVE_SOURCE)
-        app->editor.save_source_as(chosen);
+        editor->save_source_as(chosen);
     else if (target == GUI_FILE_SAVE_QVM)
-        app->compile_editor_to(chosen);
+        this->compile_editor_to(chosen);
     else
-        app->open_chosen_file(chosen);
+        this->open_path(chosen);
+}
+
+GuiEditor *GuiApp::editor(void)
+{
+    return &this->documents[this->active_tab];
+}
+
+/* Open a path in the current tab when it is still empty, otherwise in a new
+ * tab (up to GUI_TAB_MAX documents open at once). */
+int GuiApp::open_path(const char *path)
+{
+    GuiEditor *editor = &this->documents[this->active_tab];
+    GuiEditor *current = this->editor();
+    if (current->is_empty() && current->path()[0] == '\0') {
+        this->open_chosen_file(path);
+        return GUI_EDITOR_OK;
+    }
+    if (this->tab_count >= GUI_TAB_MAX) {
+        current->record("Both tabs are in use: close one before opening another file.");
+        return GUI_EDITOR_FAILED;
+    }
+    this->tab_count++;
+    this->active_tab = this->tab_count - 1;
+    editor->init();
+    this->open_chosen_file(path);
+    return GUI_EDITOR_OK;
+}
+
+void GuiApp::close_tab(void)
+{
+    GuiEditor *editor = &this->documents[this->active_tab];
+    editor->init();
+    if (this->tab_count > 1 && this->active_tab == this->tab_count - 1) {
+        this->tab_count--;
+        this->active_tab = this->tab_count - 1;
+    }
+    this->text_mode = 0;
+    this->editing_line = -1;
+}
+
+void GuiApp::handle_shortcut(unsigned key, unsigned modifiers)
+{
+    (void)modifiers;
+    if (key == SDLK_O)
+        gui_ask_for_file(this->window, GUI_FILE_OPEN);
+    else if (key == SDLK_S)
+        this->save_editor();
+    else if (key == SDLK_F)
+        this->find_open = !this->find_open;
+    else if (key == SDLK_W)
+        this->close_tab();
+    else if (key == SDLK_Q)
+        this->quit = 1;
+    else if (key == SDLK_E)
+        this->text_mode = !this->text_mode;
 }
 
 void GuiApp::draw_screen_tab(struct nk_context *ctx, int screen_index,
@@ -645,31 +730,205 @@ void GuiApp::draw_main(struct nk_context *ctx, float width, float height)
 
 void GuiApp::draw_toolbar(struct nk_context *ctx)
 {
-    nk_layout_row_begin(ctx, NK_DYNAMIC, 38.0f, 7);
+    static const char *runtime_names[] = { "IGI 1 \u00b7 QVM 8.5", "IGI 2 \u00b7 QVM 8.7" };
+
+    nk_layout_row_begin(ctx, NK_DYNAMIC, 34.0f, 8);
     nk_layout_row_push(ctx, 0.10f);
-    if (nk_button_label(ctx, "Open"))
-        gui_ask_for_file(this->window, GUI_FILE_OPEN);
-    nk_layout_row_push(ctx, 0.07f);
-    if (nk_button_label(ctx, "Save"))
-        this->save_editor();
-    nk_layout_row_push(ctx, 0.26f);
+    nk_label_colored(ctx, "Runtime", NK_TEXT_RIGHT, GUI_COLOR(text_muted));
+    nk_layout_row_push(ctx, 0.20f);
+    this->runtime = nk_combo(ctx, runtime_names, 2, this->runtime, 24,
+                             nk_vec2(190.0f, 80.0f));
+    nk_layout_row_push(ctx, 0.10f);
+    if (nk_button_label(ctx, "Run")) {
+        this->screen = GUI_SCREEN_RUN;
+        this->model.run();
+    }
+    nk_layout_row_push(ctx, 0.10f);
+    if (nk_button_label(ctx, "Step")) {
+        this->screen = GUI_SCREEN_RUN;
+        this->model.step();
+    }
+    nk_layout_row_push(ctx, 0.10f);
+    if (nk_button_label(ctx, "Reset"))
+        this->model.reset_vm();
+    nk_layout_row_push(ctx, 0.16f);
     nk_label(ctx, "", NK_TEXT_LEFT);
-    nk_layout_row_push(ctx, 0.14f);
-    nk_label_colored(ctx, "Target", NK_TEXT_RIGHT, GUI_COLOR(text_muted));
-    nk_layout_row_push(ctx, 0.16f);
-    nk_label_colored(ctx, "IGI 1 \u00b7 QVM 8.5", NK_TEXT_LEFT, GUI_COLOR(text));
-    nk_layout_row_push(ctx, 0.11f);
-    if (nk_button_label(ctx, "Validate"))
-        this->validate_editor();
-    nk_layout_row_push(ctx, 0.16f);
-    if (nk_button_label(ctx, "Compile"))
-        this->compile_editor();
+    nk_layout_row_push(ctx, 0.09f);
+    if (nk_button_label(ctx, "Find"))
+        this->find_open = !this->find_open;
+    nk_layout_row_push(ctx, 0.15f);
+    if (nk_button_label(ctx, this->text_mode ? "Done editing" : "Edit text"))
+        this->text_mode = !this->text_mode;
+    nk_layout_row_end(ctx);
+}
+
+void GuiApp::draw_menu_bar(struct nk_context *ctx)
+{
+    GuiEditor *editor = &this->documents[this->active_tab];
+    nk_menubar_begin(ctx);
+    nk_layout_row_begin(ctx, NK_STATIC, 22.0f, 6);
+    nk_layout_row_push(ctx, 60.0f);
+    if (nk_menu_begin_label(ctx, "File", NK_TEXT_LEFT, nk_vec2(240.0f, 210.0f))) {
+        nk_layout_row_dynamic(ctx, 22.0f, 1);
+        if (nk_menu_item_label(ctx, "Open...            Ctrl+O", NK_TEXT_LEFT))
+            gui_ask_for_file(this->window, GUI_FILE_OPEN);
+        if (nk_menu_item_label(ctx, "Save               Ctrl+S", NK_TEXT_LEFT))
+            this->save_editor();
+        if (nk_menu_item_label(ctx, "Save As...", NK_TEXT_LEFT))
+            gui_ask_for_file(this->window, GUI_FILE_SAVE_SOURCE);
+        if (nk_menu_item_label(ctx, "Close tab          Ctrl+W", NK_TEXT_LEFT))
+            this->close_tab();
+        if (nk_menu_item_label(ctx, "Compile to QVM...", NK_TEXT_LEFT))
+            this->compile_editor();
+        if (nk_menu_item_label(ctx, "Quit               Ctrl+Q", NK_TEXT_LEFT))
+            this->quit = 1;
+        nk_menu_end(ctx);
+    }
+    nk_layout_row_push(ctx, 60.0f);
+    if (nk_menu_begin_label(ctx, "Edit", NK_TEXT_LEFT, nk_vec2(240.0f, 140.0f))) {
+        nk_layout_row_dynamic(ctx, 22.0f, 1);
+        if (nk_menu_item_label(ctx, "Find...            Ctrl+F", NK_TEXT_LEFT))
+            this->find_open = 1;
+        if (nk_menu_item_label(ctx, "Find next          F3", NK_TEXT_LEFT)) {
+            int line = 0;
+            int column = 0;
+            if (editor->find_next(this->find_text, this->find_line + 1, &line, &column)) {
+                this->cursor_line = line;
+                this->find_line = line;
+                this->find_column = column;
+            }
+        }
+        if (nk_menu_item_label(ctx, "Replace all", NK_TEXT_LEFT))
+            editor->replace_all(this->find_text, this->replace_text);
+        nk_menu_end(ctx);
+    }
+    nk_layout_row_push(ctx, 60.0f);
+    if (nk_menu_begin_label(ctx, "Run", NK_TEXT_LEFT, nk_vec2(200.0f, 130.0f))) {
+        nk_layout_row_dynamic(ctx, 22.0f, 1);
+        if (nk_menu_item_label(ctx, "Run                F5", NK_TEXT_LEFT)) {
+            this->screen = GUI_SCREEN_RUN;
+            this->model.run();
+        }
+        if (nk_menu_item_label(ctx, "Step               F10", NK_TEXT_LEFT)) {
+            this->screen = GUI_SCREEN_RUN;
+            this->model.step();
+        }
+        if (nk_menu_item_label(ctx, "Reset", NK_TEXT_LEFT))
+            this->model.reset_vm();
+        nk_menu_end(ctx);
+    }
+    nk_layout_row_push(ctx, 70.0f);
+    if (nk_menu_begin_label(ctx, "View", NK_TEXT_LEFT, nk_vec2(220.0f, 180.0f))) {
+        nk_layout_row_dynamic(ctx, 22.0f, 1);
+        if (nk_menu_item_label(ctx, "Run pane", NK_TEXT_LEFT))
+            this->screen = GUI_SCREEN_RUN;
+        if (nk_menu_item_label(ctx, "Inspector", NK_TEXT_LEFT))
+            this->screen = GUI_SCREEN_INSPECTOR;
+        if (nk_menu_item_label(ctx, "Opcodes", NK_TEXT_LEFT))
+            this->screen = GUI_SCREEN_OPCODES;
+        if (nk_menu_item_label(ctx, "Settings", NK_TEXT_LEFT))
+            this->screen = GUI_SCREEN_SETTINGS;
+        if (nk_menu_item_label(ctx, "Line numbers", NK_TEXT_LEFT))
+            editor->toggle_line_numbers();
+        if (nk_menu_item_label(ctx, "Opcode column", NK_TEXT_LEFT))
+            editor->toggle_opcodes();
+        nk_menu_end(ctx);
+    }
+    nk_layout_row_push(ctx, 70.0f);
+    if (nk_menu_begin_label(ctx, "Settings", NK_TEXT_LEFT, nk_vec2(210.0f, 110.0f))) {
+        nk_layout_row_dynamic(ctx, 22.0f, 1);
+        if (nk_menu_item_label(ctx, "Theme: Dark", NK_TEXT_LEFT)) {
+            this->model.set_theme(GUI_THEME_DARK);
+            gui_theme_select(GUI_THEME_DARK);
+        }
+        if (nk_menu_item_label(ctx, "Theme: Light", NK_TEXT_LEFT)) {
+            this->model.set_theme(GUI_THEME_LIGHT);
+            gui_theme_select(GUI_THEME_LIGHT);
+        }
+        if (nk_menu_item_label(ctx, "Settings pane", NK_TEXT_LEFT))
+            this->screen = GUI_SCREEN_SETTINGS;
+        nk_menu_end(ctx);
+    }
+    nk_layout_row_push(ctx, 60.0f);
+    if (nk_menu_begin_label(ctx, "Help", NK_TEXT_LEFT, nk_vec2(200.0f, 60.0f))) {
+        nk_layout_row_dynamic(ctx, 22.0f, 1);
+        if (nk_menu_item_label(ctx, "About", NK_TEXT_LEFT))
+            this->screen = GUI_SCREEN_SETTINGS;
+        nk_menu_end(ctx);
+    }
+    nk_layout_row_end(ctx);
+    nk_menubar_end(ctx);
+}
+
+void GuiApp::draw_document_tabs(struct nk_context *ctx)
+{
+    nk_layout_row_begin(ctx, NK_STATIC, 24.0f, GUI_TAB_MAX + 1);
+    for (int index = 0; index < GUI_TAB_MAX; index++) {
+        nk_layout_row_push(ctx, 190.0f);
+        if (index >= this->tab_count) {
+            nk_label(ctx, "", NK_TEXT_LEFT);
+            continue;
+        }
+        GuiEditor *document = &this->documents[index];
+        const char *base = document->path();
+        for (const char *cursor = document->path(); *cursor != '\0'; cursor++) {
+            if (*cursor == '/' || *cursor == '\\')
+                base = cursor + 1;
+        }
+        char label[96];
+        snprintf(label, sizeof(label), "%s%s", base[0] != '\0' ? base : "untitled",
+                 document->is_dirty() ? " *" : "");
+        nk_bool selected = this->active_tab == index ? 1 : 0;
+        if (nk_selectable_label(ctx, label, NK_TEXT_LEFT, &selected))
+            this->active_tab = index;
+    }
+    nk_layout_row_push(ctx, 110.0f);
+    if (nk_button_label(ctx, "Open file"))
+        gui_ask_for_file(this->window, GUI_FILE_OPEN);
+    nk_layout_row_end(ctx);
+}
+
+void GuiApp::draw_find_bar(struct nk_context *ctx)
+{
+    GuiEditor *editor = &this->documents[this->active_tab];
+    nk_layout_row_begin(ctx, NK_DYNAMIC, 26.0f, 6);
+    nk_layout_row_push(ctx, 0.26f);
+    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, this->find_text,
+                                   (int)sizeof(this->find_text), nk_filter_default);
+    nk_layout_row_push(ctx, 0.26f);
+    nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, this->replace_text,
+                                   (int)sizeof(this->replace_text), nk_filter_default);
+    nk_layout_row_push(ctx, 0.10f);
+    if (nk_button_label(ctx, "Find next")) {
+        int line = 0;
+        int column = 0;
+        if (editor->find_next(this->find_text, this->find_line + 1, &line, &column)) {
+            this->cursor_line = line;
+            this->find_line = line;
+            this->find_column = column;
+        } else {
+            this->find_line = -1;
+        }
+    }
+    nk_layout_row_push(ctx, 0.10f);
+    if (nk_button_label(ctx, "Replace")) {
+        int line = editor->replace_next(this->find_text, this->replace_text,
+                                                this->find_line + 1);
+        if (line >= 0)
+            this->find_line = line;
+    }
+    nk_layout_row_push(ctx, 0.12f);
+    if (nk_button_label(ctx, "Replace all"))
+        editor->replace_all(this->find_text, this->replace_text);
+    nk_layout_row_push(ctx, 0.08f);
+    if (nk_button_label(ctx, "Close"))
+        this->find_open = 0;
     nk_layout_row_end(ctx);
 }
 
 void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
 {
-    GuiEditor *editor = &this->editor;
+    GuiEditor *editor = this->editor();
     char text[GUI_TEXT_CHARS];
 
     const char *base_name = editor->path();
@@ -677,27 +936,22 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
         if (*cursor == '/' || *cursor == '\\')
             base_name = cursor + 1;
     }
-    nk_layout_row_begin(ctx, NK_DYNAMIC, 24.0f, 4);
-    nk_layout_row_push(ctx, 0.30f);
+    nk_layout_row_begin(ctx, NK_DYNAMIC, 24.0f, 3);
+    nk_layout_row_push(ctx, 0.45f);
     nk_label_colored(ctx, base_name[0] != '\0' ? base_name : "untitled.qsc", NK_TEXT_LEFT,
                      GUI_COLOR(text_bright));
-    nk_layout_row_push(ctx, 0.10f);
-    nk_label_colored(ctx, editor->is_dirty() ? "QSC \u00b7 modified" : "QSC", NK_TEXT_LEFT,
+    nk_layout_row_push(ctx, 0.25f);
+    nk_label_colored(ctx, editor->is_dirty() ? "modified" : "saved", NK_TEXT_LEFT,
                      GUI_COLOR(text_dim));
     nk_layout_row_push(ctx, 0.30f);
-    nk_label(ctx, "", NK_TEXT_LEFT);
-    nk_layout_row_push(ctx, 0.30f);
-    nk_layout_row_begin(ctx, NK_DYNAMIC, 22.0f, 2);
-    nk_layout_row_push(ctx, 0.5f);
-    nk_bool show_numbers = editor->line_numbers_visible() ? 1 : 0;
-    if (nk_selectable_label(ctx, "Line numbers", NK_TEXT_LEFT, &show_numbers))
-        editor->toggle_line_numbers();
-    nk_layout_row_push(ctx, 0.5f);
-    nk_bool show_opcodes = editor->opcodes_visible() ? 1 : 0;
-    if (nk_selectable_label(ctx, "Opcodes", NK_TEXT_LEFT, &show_opcodes))
-        editor->toggle_opcodes();
+    nk_label_colored(ctx, this->text_mode ? "editing text" : "syntax view", NK_TEXT_RIGHT,
+                     GUI_COLOR(text_dim));
     nk_layout_row_end(ctx);
-    nk_layout_row_end(ctx);
+
+    if (this->find_open) {
+        this->draw_find_bar(ctx);
+        height -= 30.0f;
+    }
 
     float rows_height = height - 64.0f;
     if (rows_height < 100.0f)
@@ -705,7 +959,17 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
     nk_layout_row_begin(ctx, NK_DYNAMIC, rows_height, 1);
     nk_layout_row_push(ctx, 1.0f);
     if (nk_group_begin(ctx, "qsc-rows", NK_WINDOW_BORDER)) {
-        if (editor->is_empty()) {
+        if (this->text_mode) {
+            nk_layout_row_dynamic(ctx, rows_height - 36.0f, 1);
+            int length = editor->text_chars() - 1;
+            unsigned int before_hash = editor->text_hash();
+            nk_edit_string(ctx, NK_EDIT_EDITOR | NK_EDIT_MULTILINE,
+                           editor->text_buffer(), editor->text_length_ptr(), length,
+                           nk_filter_default);
+            editor->sync_after_edit();
+            if (editor->text_hash() != before_hash)
+                editor->mark_dirty();
+        } else if (editor->is_empty()) {
             nk_layout_row_dynamic(ctx, 24.0f, 1);
             nk_label_colored(ctx, "Open a .qvm image or a .qsc source to begin.", NK_TEXT_LEFT,
                              GUI_COLOR(text_muted));
@@ -729,10 +993,13 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
                 nk_layout_row_begin(ctx, NK_STATIC, 20.0f, columns);
                 if (editor->line_numbers_visible()) {
                     nk_layout_row_push(ctx, 40.0f);
-                    snprintf(text, sizeof(text), "%d", index + 1);
+                    char number_text[16];
+                    snprintf(number_text, sizeof(number_text), "%d", index + 1);
                     nk_bool picked = this->editing_line == index ? 1 : 0;
-                    if (nk_selectable_label(ctx, text, NK_TEXT_RIGHT, &picked))
+                    if (nk_selectable_label(ctx, number_text, NK_TEXT_RIGHT, &picked)) {
                         this->editing_line = index;
+                        this->text_mode = 1;
+                    }
                 } else {
                     nk_layout_row_push(ctx, 4.0f);
                     nk_label(ctx, "", NK_TEXT_LEFT);
@@ -803,7 +1070,7 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
 
 void GuiApp::draw_status_bar(struct nk_context *ctx)
 {
-    GuiEditor *editor = &this->editor;
+    GuiEditor *editor = this->editor();
     char text[GUI_TEXT_CHARS];
     snprintf(text, sizeof(text), "Ln %d, Col 1   UTF-8 \u00b7 QSC \u00b7 %d line%s%s",
              this->cursor_line + 1, editor->line_total(),
@@ -815,7 +1082,7 @@ void GuiApp::draw_status_bar(struct nk_context *ctx)
 
 void GuiApp::draw_output_pane(struct nk_context *ctx, float height)
 {
-    GuiEditor *editor = &this->editor;
+    GuiEditor *editor = this->editor();
     nk_layout_row_begin(ctx, NK_STATIC, 20.0f, 2);
     nk_layout_row_push(ctx, 70.0f);
     nk_label_colored(ctx, "OUTPUT", NK_TEXT_LEFT, GUI_COLOR(text_bright));
@@ -984,10 +1251,12 @@ void GuiApp::draw_frame(struct nk_context *ctx, float width, float height)
     if (nk_begin(ctx, "IGI QVM - Q-Virtual Machine",
                  nk_rect(0.0f, 0.0f, width, height),
                  NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
+        this->draw_menu_bar(ctx);
         this->draw_title_bar(ctx);
         this->draw_toolbar(ctx);
+        this->draw_document_tabs(ctx);
 
-        float body_height = height - 190.0f;
+        float body_height = height - 220.0f;
         if (body_height < 200.0f)
             body_height = 200.0f;
         nk_layout_row_begin(ctx, NK_DYNAMIC, body_height, 2);
@@ -1046,15 +1315,20 @@ int GuiApp::run(int argc, char **argv)
     memset(this, 0, sizeof(GuiApp));
     this->opcode_selected = -1;
     this->editing_line = -1;
+    this->find_line = -1;
+    this->tab_count = 1;
+    this->active_tab = 0;
     this->model.init();
-    this->editor.init();
+    for (int index = 0; index < GUI_TAB_MAX; index++)
+        this->documents[index].init();
+    GuiEditor *editor = &this->documents[this->active_tab];
     for (int index = 1; index < argc; index++) {
         if (strcmp(argv[index], "--qvm") == 0 && index + 1 < argc)
             this->model.set_paths(argv[++index], NULL);
         else if ((strcmp(argv[index], "--qas") == 0 || strcmp(argv[index], "--qsc") == 0) &&
                  index + 1 < argc) {
             this->model.set_paths(NULL, argv[++index]);
-            this->editor.open_source(argv[index]);
+            editor->open_source(argv[index]);
         }
         else if (strcmp(argv[index], "--screen") == 0 && index + 1 < argc)
             this->screen = parse_screen_name(argv[++index]);
@@ -1064,6 +1338,10 @@ int GuiApp::run(int argc, char **argv)
             this->frame_limit = atoi(argv[++index]);
         else if (strcmp(argv[index], "--run") == 0)
             run_on_start = 1;
+        else if (strcmp(argv[index], "--edit") == 0)
+            this->text_mode = 1;
+        else if (strcmp(argv[index], "--find") == 0)
+            this->find_open = 1;
         else if (strcmp(argv[index], "--theme") == 0 && index + 1 < argc)
             this->model.theme = strcmp(argv[++index], "light") == 0 ? GUI_THEME_LIGHT
                                                                    : GUI_THEME_DARK;
@@ -1073,10 +1351,10 @@ int GuiApp::run(int argc, char **argv)
     if (this->model.qvm_path[0] != '\0') {
         if (gui_file_is_qvm(this->model.qvm_path)) {
             this->model.open_qvm(this->model.qvm_path);
-            if (this->editor.is_empty())
-                this->editor.open_image(this->model.qvm_path);
+            if (editor->is_empty())
+                editor->open_image(this->model.qvm_path);
         } else {
-            this->editor.open_source(this->model.qvm_path);
+            editor->open_source(this->model.qvm_path);
             this->model.qvm_path[0] = '\0';
         }
     }
@@ -1123,6 +1401,10 @@ int GuiApp::run(int argc, char **argv)
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT)
                 running = 0;
+            if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != NULL)
+                this->open_path(event.drop.data);
+            if (event.type == SDL_EVENT_KEY_DOWN && (event.key.mod & SDL_KMOD_CTRL) != 0)
+                this->handle_shortcut(event.key.key, event.key.mod);
             ui.handle_event(&event);
         }
         ui.input_end();
@@ -1157,6 +1439,6 @@ int GuiApp::run(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
-    GuiApp app;
+    static GuiApp app;
     return app.run(argc, argv);
 }
