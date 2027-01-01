@@ -268,13 +268,13 @@ Inspector / Opcodes notebook on the right.
 * **Document tabs** — every opened file gets its own tab with a modified
   marker and a close button; each tab keeps its own document, language and
   search context. `Ctrl+W` closes the active tab.
-* **Toolbar and menu** — the header bar keeps three primary controls:
-  **Compile**, **Decompile** and **Run**, plus a **VM** menu with Start,
+* **Toolbar and menu** — the header bar keeps four primary controls:
+  **Open**, **Save**, **Compile** and **Run**, plus a **VM** menu with Start,
   Pause, Resume, Stop, Step, Reset, Run to End and Settings. Everything else
-  lives in the menu button: Open, Save, Save As, Close Tab, Compile QVM,
-  Assemble QVM, Decompile to QAS / to QSC, Save Compiled QVM, Run, Quit,
-  Undo/Redo, Find next/previous, Clear Output, Inspect Image, List Sections,
-  the dark/light theme switch, Version and About, with the same shortcuts:
+  lives in the menu button: Save As, Close Tab, Compile QVM, Assemble QVM,
+  Decompile to QAS / to QSC, Save Compiled QVM, Quit, Undo/Redo, Find
+  next/previous, Clear Output, Inspect Image, List Sections, the dark/light
+  theme switch, Version and About, with the same shortcuts:
   `Ctrl+O` open, `Ctrl+S` save, `Ctrl+Shift+S` save as, `Ctrl+B` compile,
   `Ctrl+Shift+B` assemble, `Ctrl+D` decompile, `Ctrl+Shift+D` decompile to
   QSC, `Ctrl+I` inspect, `Ctrl+L` list sections, `Ctrl+K` clear output, `F1`

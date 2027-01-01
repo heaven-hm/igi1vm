@@ -88,6 +88,11 @@ void igi1vm_script_runtime_reset(void)
     script_native_count = 0;
     stub_call_count = 0;
     unresolved_names[0] = '\0';
+    /* The recovered Script symbol table lives in the guest heap; the command
+       prologue restores the heap arena, which frees any symbols added by the
+       previous image.  Recreate the table so its buckets never point at the
+       freed nodes of an earlier VM session. */
+    Script_InitSymbols();
 }
 
 void igi1vm_script_runtime_configure(const char *mode)
@@ -117,6 +122,7 @@ const char *igi1vm_script_runtime_unresolved(void)
 {
     return unresolved_names;
 }
+
 
 /* ---- image identifiers -> script symbol table --------------------------- */
 
