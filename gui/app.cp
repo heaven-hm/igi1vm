@@ -30,6 +30,8 @@
 #include "model.hp"
 #include "theme.hp"
 #include "editor.hp"
+#include "syntax.hp"
+#include "explorer.hp"
 
 extern int stbi_write_png(const char *filename, int w, int h, int comp,
                           const void *data, int stride_in_bytes);
@@ -52,6 +54,10 @@ static const char *gui_log_level_names[] = { "Error", "Warning", "Information", 
 
 class GuiApp {
     GuiModel model;
+    GuiSyntax syntax;
+    GuiExplorer explorer;
+    int show_explorer;
+    int cplus_document;
     GuiEditor documents[GUI_TAB_MAX];
     int active_tab;
     int tab_count;
@@ -86,6 +92,9 @@ class GuiApp {
     void handle_shortcut(unsigned key, unsigned modifiers);
     void log_event(int level, const char *message);
     void draw_log_panel(struct nk_context *ctx);
+    void draw_explorer_pane(struct nk_context *ctx, float height);
+    struct nk_color syntax_colour(int kind);
+    int line_tokens(GuiEditor *editor, int index, GuiToken *tokens, int max_tokens);
     void draw_screen_tab(struct nk_context *ctx, int screen_index,
                          const char *label);
     void draw_vm_controls(struct nk_context *ctx);
@@ -336,6 +345,95 @@ void GuiApp::handle_shortcut(unsigned key, unsigned modifiers)
         this->documents[this->active_tab].undo();
     else if (key == SDLK_Y)
         this->documents[this->active_tab].redo();
+}
+
+struct nk_color GuiApp::syntax_colour(int kind)
+{
+    if (kind == GUI_SYNTAX_KEYWORD)
+        return GUI_COLOR(accent);
+    if (kind == GUI_SYNTAX_TYPE || kind == GUI_SYNTAX_BUILTIN_TYPE)
+        return GUI_COLOR(success);
+    if (kind == GUI_SYNTAX_FUNCTION_CALL)
+        return GUI_COLOR(accent_strong);
+    if (kind == GUI_SYNTAX_CONSTANT || kind == GUI_SYNTAX_NUMBER)
+        return GUI_COLOR(warning);
+    if (kind == GUI_SYNTAX_STRING || kind == GUI_SYNTAX_CHAR_LITERAL)
+        return GUI_COLOR(success);
+    if (kind == GUI_SYNTAX_LINE_COMMENT || kind == GUI_SYNTAX_BLOCK_COMMENT)
+        return GUI_COLOR(text_dim);
+    if (kind == GUI_SYNTAX_PREPROCESSOR)
+        return GUI_COLOR(accent_strong);
+    if (kind == GUI_SYNTAX_OPERATOR || kind == GUI_SYNTAX_PUNCTUATION)
+        return GUI_COLOR(text_muted);
+    return GUI_COLOR(text);
+}
+
+/* Pick the tokenizer for the open document: C-Plus sources (.cp/.hp) use the
+ * C+ lexer, QSC/QAS/QVM text uses the QSC tokenizer. */
+int GuiApp::line_tokens(GuiEditor *editor, int index, GuiToken *tokens, int max_tokens)
+{
+    const char *path = editor->path();
+    int length = (int)strlen(path);
+    int is_cplus = 0;
+    if (length > 3) {
+        const char *tail = path + length - 3;
+        is_cplus = (tail[0] == '.' && (tail[1] == 'c' || tail[1] == 'h') && tail[2] == 'p');
+    }
+    if (!is_cplus)
+        return this->syntax.tokenize_qsc(editor->line_text(index), tokens, max_tokens);
+    GuiSyntaxToken cplus_tokens[GUI_SYNTAX_TOKEN_MAX];
+    int state = GUI_SYNTAX_STATE_NORMAL;
+    for (int line_index = 0; line_index < index; line_index++) {
+        this->syntax.tokenize(editor->line_text(line_index), &state, cplus_tokens,
+                              GUI_SYNTAX_TOKEN_MAX);
+    }
+    int count = this->syntax.tokenize(editor->line_text(index), &state, cplus_tokens,
+                                      GUI_SYNTAX_TOKEN_MAX);
+    if (count > max_tokens)
+        count = max_tokens;
+    for (int token_index = 0; token_index < count; token_index++) {
+        tokens[token_index].start = cplus_tokens[token_index].start;
+        tokens[token_index].length = cplus_tokens[token_index].length;
+        tokens[token_index].kind = cplus_tokens[token_index].kind;
+    }
+    return count;
+}
+
+void GuiApp::draw_explorer_pane(struct nk_context *ctx, float height)
+{
+    GuiExplorer *explorer = &this->explorer;
+    nk_layout_row_begin(ctx, NK_DYNAMIC, 22.0f, 2);
+    nk_layout_row_push(ctx, 0.7f);
+    nk_label_colored(ctx, "FILES", NK_TEXT_LEFT, GUI_COLOR(accent));
+    nk_layout_row_push(ctx, 0.3f);
+    if (nk_button_label(ctx, "Refresh"))
+        explorer->refresh();
+    nk_layout_row_end(ctx);
+
+    nk_layout_row_dynamic(ctx, height - 30.0f, 1);
+    if (nk_group_begin(ctx, "explorer_list", NK_WINDOW_BORDER)) {
+        for (int index = 0; index < explorer->count(); index++) {
+            nk_layout_row_dynamic(ctx, 18.0f, 1);
+            char label[GUI_PATH_CHARS];
+            const char *name = explorer->name(index);
+            if (explorer->is_directory(index))
+                snprintf(label, sizeof(label), "%s %s/",
+                         explorer->is_expanded(explorer->path(index)) ? "v" : ">", name);
+            else
+                snprintf(label, sizeof(label), "   %s", name);
+            nk_bool selected = 0;
+            if (nk_selectable_label(ctx, label, NK_TEXT_LEFT, &selected)) {
+                if (explorer->is_directory(index)) {
+                    explorer->toggle(index);
+                } else {
+                    this->open_path(explorer->path(index));
+                    this->log_event(GUI_LOG_INFO, "Opened from the explorer");
+                }
+            }
+        }
+        nk_group_end(ctx);
+    }
+    nk_layout_row_end(ctx);
 }
 
 void GuiApp::draw_screen_tab(struct nk_context *ctx, int screen_index,
@@ -1081,7 +1179,7 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
                 snprintf(before, sizeof(before), "%s", buffer);
                 int length = (int)strlen(buffer);
                 GuiToken tokens[GUI_TOKEN_MAX];
-                int token_count = editor->tokenize(index, tokens, GUI_TOKEN_MAX);
+                int token_count = this->line_tokens(editor, index, tokens, GUI_TOKEN_MAX);
                 int caret_here = this->editor_focus && editor->caret_line_index() == index;
                 int columns = 2 + (caret_here ? 1 : 0) + (token_count > 0 ? token_count : 1);
                 nk_layout_row_begin(ctx, NK_STATIC, 20.0f, columns);
@@ -1140,7 +1238,9 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
                         memcpy(piece, buffer + token->start, (size_t)copy);
                         piece[copy] = '\0';
                         struct nk_color colour = GUI_COLOR(text);
-                        if (token->kind == GUI_TOKEN_OPCODE)
+                        if (this->cplus_document)
+                            colour = this->syntax_colour(token->kind);
+                        else if (token->kind == GUI_TOKEN_OPCODE)
                             colour = GUI_COLOR(accent);
                         else if (token->kind == GUI_TOKEN_IDENTIFIER)
                             colour = GUI_COLOR(text_bright);
@@ -1368,7 +1468,14 @@ void GuiApp::draw_frame(struct nk_context *ctx, float width, float height)
         float body_height = height - 220.0f;
         if (body_height < 200.0f)
             body_height = 200.0f;
-        nk_layout_row_begin(ctx, NK_DYNAMIC, body_height, 2);
+        nk_layout_row_begin(ctx, NK_DYNAMIC, body_height, this->show_explorer ? 3 : 2);
+        if (this->show_explorer) {
+            nk_layout_row_push(ctx, 0.18f);
+            if (nk_group_begin(ctx, "explorer-column", NK_WINDOW_BORDER)) {
+                this->draw_explorer_pane(ctx, body_height);
+                nk_group_end(ctx);
+            }
+        }
         nk_layout_row_push(ctx, 0.72f);
         if (nk_group_begin(ctx, "editor-column", NK_WINDOW_BORDER)) {
             this->draw_editor_pane(ctx, width * 0.72f, body_height - 180.0f);
@@ -1432,6 +1539,11 @@ int GuiApp::run(int argc, char **argv)
     this->model.init();
     for (int index = 0; index < GUI_TAB_MAX; index++)
         this->documents[index].init();
+    this->syntax = GuiSyntax();
+    this->explorer = GuiExplorer();
+    this->explorer.init();
+    this->show_explorer = 1;
+    this->explorer.set_root("/Users/haseeb-mir/Downloads/IGI");
     GuiEditor *editor = &this->documents[this->active_tab];
     for (int index = 1; index < argc; index++) {
         if (strcmp(argv[index], "--qvm") == 0 && index + 1 < argc)
@@ -1568,6 +1680,8 @@ int GuiApp::run(int argc, char **argv)
 
 int main(int argc, char **argv)
 {
-    static GuiApp app;
-    return app.run(argc, argv);
+    GuiApp *app = (GuiApp *)calloc(1, sizeof(GuiApp));
+    if (app == NULL)
+        return 1;
+    return app->run(argc, argv);
 }
