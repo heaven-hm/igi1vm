@@ -74,6 +74,7 @@ static GtkWidget *settings_kind_dropdown(const char *current)
             selected = position;
         position++;
     }
+    /* gtk_drop_down_new takes ownership of the model reference. */
     GtkWidget *dropdown = gtk_drop_down_new(G_LIST_MODEL(kinds), NULL);
     gtk_drop_down_set_selected(GTK_DROP_DOWN(dropdown), (guint)selected);
     return dropdown;
@@ -85,6 +86,17 @@ static const char *settings_kind_selected(GtkWidget *dropdown)
     if (item == NULL || !GTK_IS_STRING_OBJECT(item))
         return NULL;
     return gtk_string_object_get_string(GTK_STRING_OBJECT(item));
+}
+
+static const char *settings_existing_kind(const IgiGtkIniRow *rows, int count,
+                                          const char *section)
+{
+    for (int index = 0; index < count; index++) {
+        if (strcmp(rows[index].section, section) == 0 &&
+            strcmp(rows[index].key, "kind") == 0)
+            return rows[index].value;
+    }
+    return NULL;
 }
 
 /* Reload after the button's click emission has returned: the reload rebuilds
@@ -208,27 +220,43 @@ static void settings_load_rows(IgiSettingsState *state)
             grid_row++;
             snprintf(previous_section, sizeof(previous_section), "%s",
                      rows[index].section);
+
+            GtkWidget *kind_label = gtk_label_new("kind");
+            gtk_label_set_xalign(GTK_LABEL(kind_label), 0.0f);
+            gtk_grid_attach(GTK_GRID(state->grid), kind_label, 0, grid_row, 1, 1);
+            const char *current_kind = settings_existing_kind(rows, count,
+                                                              rows[index].section);
+            GtkWidget *dropdown = settings_kind_dropdown(current_kind);
+            gtk_widget_set_hexpand(dropdown, TRUE);
+            gtk_grid_attach(GTK_GRID(state->grid), dropdown, 1, grid_row, 1, 1);
+            IgiSettingsEntry *kind_item = &state->entries[state->entry_count++];
+            kind_item->entry = NULL;
+            kind_item->kind_dropdown = dropdown;
+            snprintf(kind_item->section, sizeof(kind_item->section), "%s",
+                     rows[index].section);
+            snprintf(kind_item->key, sizeof(kind_item->key), "kind");
+            const char *selected_kind = current_kind;
+            if (selected_kind == NULL)
+                selected_kind = settings_kind_selected(dropdown);
+            snprintf(kind_item->original, sizeof(kind_item->original), "%s",
+                     selected_kind != NULL ? selected_kind : "");
+            grid_row++;
         }
+        if (strcmp(rows[index].key, "kind") == 0)
+            continue;
         GtkWidget *key_label = gtk_label_new(rows[index].key);
         gtk_label_set_xalign(GTK_LABEL(key_label), 0.0f);
         gtk_widget_set_hexpand(key_label, FALSE);
         gtk_grid_attach(GTK_GRID(state->grid), key_label, 0, grid_row, 1, 1);
 
+        GtkWidget *entry = gtk_entry_new();
+        gtk_editable_set_text(GTK_EDITABLE(entry), rows[index].value);
+        gtk_widget_set_hexpand(entry, TRUE);
+        gtk_grid_attach(GTK_GRID(state->grid), entry, 1, grid_row, 1, 1);
+
         IgiSettingsEntry *item = &state->entries[state->entry_count++];
+        item->entry = entry;
         item->kind_dropdown = NULL;
-        if (strcmp(rows[index].key, "kind") == 0) {
-            GtkWidget *dropdown = settings_kind_dropdown(rows[index].value);
-            gtk_widget_set_hexpand(dropdown, TRUE);
-            gtk_grid_attach(GTK_GRID(state->grid), dropdown, 1, grid_row, 1, 1);
-            item->entry = NULL;
-            item->kind_dropdown = dropdown;
-        } else {
-            GtkWidget *entry = gtk_entry_new();
-            gtk_editable_set_text(GTK_EDITABLE(entry), rows[index].value);
-            gtk_widget_set_hexpand(entry, TRUE);
-            gtk_grid_attach(GTK_GRID(state->grid), entry, 1, grid_row, 1, 1);
-            item->entry = entry;
-        }
         snprintf(item->section, sizeof(item->section), "%s", rows[index].section);
         snprintf(item->key, sizeof(item->key), "%s", rows[index].key);
         snprintf(item->original, sizeof(item->original), "%s", rows[index].value);
