@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 editor document: the file-backed text buffer and the QSC/QVM
+ * Project IGI - VM: the file-backed script document and the QSC/QVM
  * toolchain actions that act on it.  This layer holds no GTK state so the
  * editor's open / save / compile behaviour can be tested without a display.
  * Every QVM operation goes through the public C API in include/igi1vm.h.
@@ -15,6 +15,9 @@
 typedef struct IgiGtkDocument {
     char source_path[IGI_GTK_PATH_CHARS];
     char image_path[IGI_GTK_PATH_CHARS];
+    /* The file as it was opened, before the compiled scratch image replaced
+       image_path: maps the edited script back into the game folder. */
+    char origin_path[IGI_GTK_PATH_CHARS];
     char *text;
     size_t text_length;
     int dirty;
