@@ -23,7 +23,9 @@ void Qvm_DumpStack(Qvm * qvm)
   bool byteValue2;
   int32_t intValue3;
   int32_t intValue4;
-  uint8_t local_res02;
+  /* Game_DataSymbolLoad writes a formatted line here; retail has room for the
+     whole text, so one byte would overwrite the saved frame. */
+  uint8_t local_res02 [1024];
 
   Unresolved_004A54A0();
   byteValue2 = false;
@@ -33,22 +35,22 @@ void Qvm_DumpStack(Qvm * qvm)
     do {
       switch(*((uint32_t *)igi_ptr((uintptr_t)((*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x28)))) + intValue3 * 4))))) {
       case 1:
-        Game_DataSymbolLoad(&local_res02,&globalData_0053fde4,
+        Game_DataSymbolLoad(local_res02,&globalData_0053fde4,
                             *((uint32_t *)igi_ptr((uintptr_t)((*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + intValue4 * 4)))));
         intValue4 = intValue4 + 1;
         break;
       case 2:
         { double d = (double)*((float *)igi_ptr((uintptr_t)((*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + intValue4 * 4))));
           uint64_t bits; memcpy(&bits, &d, sizeof bits);
-          Game_DataSymbolLoad(&local_res02,&globalData_00547a60,(uint32_t)bits,(uint32_t)(bits >> 32)); }
+          Game_DataSymbolLoad(local_res02,&globalData_00547a60,(uint32_t)bits,(uint32_t)(bits >> 32)); }
         intValue4 = intValue4 + 1;
         break;
       case 3:
-        Game_DataSymbolLoad(&local_res02,&globalData_00547aac,*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + 4 + intValue4 * 4);
+        Game_DataSymbolLoad(local_res02,&globalData_00547aac,*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + 4 + intValue4 * 4);
         intValue4 = intValue4 + 1 + *((int32_t *)igi_ptr((uintptr_t)((*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + intValue4 * 4))));
         break;
       case 4:
-        Game_DataSymbolLoad(&local_res02,&globalData_0053f730,*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + 4 + intValue4 * 4);
+        Game_DataSymbolLoad(local_res02,&globalData_0053f730,*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + 4 + intValue4 * 4);
         intValue4 = intValue4 + 1 + *((int32_t *)igi_ptr((uintptr_t)((*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + intValue4 * 4))));
         break;
       default:
@@ -57,7 +59,7 @@ void Qvm_DumpStack(Qvm * qvm)
         break;
       case 7:
         intValue1 = *((int32_t *)igi_ptr((uintptr_t)((*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + intValue4 * 4))));
-        Game_DataSymbolLoad(&local_res02,string_d_words_of_data_00547a98,intValue1);
+        Game_DataSymbolLoad(local_res02,string_d_words_of_data_00547a98,intValue1);
         intValue4 = intValue4 + 1 + intValue1;
       }
       intValue3 = intValue3 + 1;

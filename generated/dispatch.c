@@ -638,7 +638,7 @@ static uint32_t wrapper_Qvm_PushAddress(const uintptr_t *arguments)
 
 static uint32_t wrapper_Qvm_PushFloat(const uintptr_t *arguments)
 {
-    (void)Qvm_PushFloat((Qvm *)qvm_argument_pointer(arguments[0]), (uint32_t)(arguments[1]));
+    (void)Qvm_PushFloat((Qvm *)qvm_argument_pointer(arguments[0]), ((union { uint32_t word; float value; }){ .word = (uint32_t)(arguments[1]) }).value);
     return 0u;
 }
 

@@ -33,11 +33,16 @@ uint32_t Qvm_OpBinary(uint32_t param1, double param2, double param3, uint8_t * p
   bool byteValue10;
   uint16_t uintValue11;
   int32_t * inStack00001028;
+  /* The float operands live in 32-bit host floats: the recovered signature
+     carries them in double parameters, and a float written over half of a
+     double reads back as garbage. */
+  float floatA = 0.0f;
+  float floatB = 0.0f;
 
   inStack00001028 = (int32_t *)igi_ptr((uintptr_t)param1);
   Unresolved_004A54A0();
   Qvm_SaveStack(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))));
-  intValue2 = Qvm_PopNumbers(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), ((int *)igi_ptr((uintptr_t)((&uStack00000000)))), ((int *)igi_ptr((uintptr_t)((&param1)))), ((float *)igi_ptr((uintptr_t)((&param3)))), ((float *)igi_ptr((uintptr_t)((&param2)))));
+  intValue2 = Qvm_PopNumbers(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), ((int *)igi_ptr((uintptr_t)((&uStack00000000)))), ((int *)igi_ptr((uintptr_t)((&param1)))), ((float *)igi_ptr((uintptr_t)((&floatB)))), ((float *)igi_ptr((uintptr_t)((&floatA)))));
   if (intValue2 == 0) {
     param6 = (uint8_t *)0x0;
     intValue2 = Qvm_PopString(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), ((char **)igi_ptr((uintptr_t)((&param4)))), ((int *)igi_ptr((uintptr_t)((&param7)))), (int)(3));
@@ -368,19 +373,19 @@ label_004be4bc:
   }
   switch(*((uint8_t *)igi_ptr((uintptr_t)((*inStack00001028 + intValue4))))) {
   case 0x19:
-    Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (float)(param3 + param2));
+    Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (float)(floatB + floatA));
     inStack00001028[5] = inStack00001028[5] + 1;
     return 0;
   case 0x1a:
-    Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (float)(param2 - param3));
+    Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (float)(floatA - floatB));
     inStack00001028[5] = inStack00001028[5] + 1;
     return 0;
   case 0x1b:
-    Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (float)(param3 * param2));
+    Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (float)(floatB * floatA));
     inStack00001028[5] = inStack00001028[5] + 1;
     return 0;
   case 0x1c:
-    Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (float)(param2 / param3));
+    Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (float)(floatA / floatB));
     inStack00001028[5] = inStack00001028[5] + 1;
     return 0;
   case 0x1d:
@@ -390,14 +395,14 @@ label_004be4bc:
   case 0x21:
     goto switchTable_004bdf96_caseD_1d;
   case 0x22:
-    if ((param2 != 0.0) && (param3 != 0.0)) {
+    if ((floatA != 0.0) && (floatB != 0.0)) {
       Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(1));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     }
     goto label_004be07c;
   case 0x23:
-    if ((param2 == 0.0) && (param3 == 0.0)) {
+    if ((floatA == 0.0) && (floatB == 0.0)) {
       Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(0));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
@@ -407,24 +412,24 @@ label_004be0da:
     inStack00001028[5] = inStack00001028[5] + 1;
     return 0;
   case 0x24:
-    if (param2 != param3) goto label_004be07c;
+    if (floatA != floatB) goto label_004be07c;
     goto label_004bde15;
   case 0x25:
-    uintValue11 = (uint16_t)(param2 == param3) << 0xe;
+    uintValue11 = (uint16_t)(floatA == floatB) << 0xe;
     break;
   case 0x26:
-    uintValue11 = (uint16_t)(param2 < param3) << 8;
+    uintValue11 = (uint16_t)(floatA < floatB) << 8;
     goto label_004be13e;
   case 0x27:
-    uintValue11 = (uint16_t)(param2 < param3) << 8 | (uint16_t)(param2 == param3) << 0xe;
+    uintValue11 = (uint16_t)(floatA < floatB) << 8 | (uint16_t)(floatA == floatB) << 0xe;
 label_004be13e:
     if (uintValue11 != 0) goto label_004bde15;
     goto label_004be07c;
   case 0x28:
-    uintValue11 = (uint16_t)(param2 < param3) << 8 | (uint16_t)(param2 == param3) << 0xe;
+    uintValue11 = (uint16_t)(floatA < floatB) << 8 | (uint16_t)(floatA == floatB) << 0xe;
     break;
   case 0x29:
-    if (param2 < param3) {
+    if (floatA < floatB) {
       Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(0));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
