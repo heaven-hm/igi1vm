@@ -1228,18 +1228,13 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     GtkWidget *header = gtk_header_bar_new();
     self->title_label = gtk_label_new("IGI QVM - Q-Virtual Machine");
     gtk_header_bar_set_title_widget(GTK_HEADER_BAR(header), self->title_label);
-    build_toolbar_button(header, "Open", "win.open", "Open a QSC source or QVM image");
-    build_toolbar_button(header, "Save", "win.save", "Save the source");
-    build_toolbar_button(header, "Compile", "win.compile", "Compile the buffer to a QVM image");
-    build_toolbar_button(header, "Assemble", "win.assemble", "Assemble the buffer to a QVM image");
-    build_toolbar_button(header, "Decompile", "win.decompile", "Decompile the image to QVM assembly");
-    build_toolbar_button(header, "Inspect", "win.inspect", "Inspect the open image header");
+    /* Three primary controls in the header; every other command lives in the
+     * menu button and keeps its keyboard accelerator. */
+    build_toolbar_button(header, "Compile", "win.compile",
+                         "Compile the buffer to a QVM image");
+    build_toolbar_button(header, "Decompile", "win.decompile-qsc",
+                         "Decompile the image to QSC (File > Decompile to QAS for the disassembly)");
     build_toolbar_button(header, "Run", "win.run", "Run the compiled QVM image");
-    build_toolbar_button(header, "Find", "win.find", "Find and replace in the source");
-    self->theme_button = gtk_button_new_with_label("Light theme");
-    gtk_widget_set_tooltip_text(self->theme_button, "Switch the dark/light theme");
-    gtk_actionable_set_action_name(GTK_ACTIONABLE(self->theme_button), "win.toggle-theme");
-    gtk_header_bar_pack_end(GTK_HEADER_BAR(header), self->theme_button);
     GtkWidget *menu_button = gtk_menu_button_new();
     gtk_menu_button_set_icon_name(GTK_MENU_BUTTON(menu_button), "open-menu-symbolic");
     GMenuModel *menu_model = build_menu_model();
