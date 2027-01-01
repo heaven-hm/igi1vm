@@ -1,0 +1,66 @@
+/*
+ * igi1vm GTK4 editor document: the file-backed text buffer and the QSC/QVM
+ * toolchain actions that act on it.  This layer holds no GTK state so the
+ * editor's open / save / compile behaviour can be tested without a display.
+ * Every QVM operation goes through the public C API in include/igi1vm.h.
+ */
+#ifndef IGI1VM_GTK_DOCUMENT_H
+#define IGI1VM_GTK_DOCUMENT_H
+
+#include <stddef.h>
+
+#define IGI_GTK_PATH_CHARS 1024
+#define IGI_GTK_MESSAGE_CHARS 512
+
+typedef struct IgiGtkDocument {
+    char source_path[IGI_GTK_PATH_CHARS];
+    char image_path[IGI_GTK_PATH_CHARS];
+    char *text;
+    size_t text_length;
+    int dirty;
+    int is_qsc;
+    int has_image;
+} IgiGtkDocument;
+
+void igi_gtk_document_init(IgiGtkDocument *document);
+void igi_gtk_document_release(IgiGtkDocument *document);
+
+/* Open a .qsc/.qas source or a .qvm image.  A LOOP image is decompiled to
+ * QSC through the public API and remembered as the compiled image of the
+ * buffer; every other file is opened as text.  Returns 1 on success. */
+int igi_gtk_document_open(IgiGtkDocument *document, const char *path,
+                          char *message, size_t message_size);
+
+/* Replace the text buffer with the editor contents. */
+int igi_gtk_document_update_text(IgiGtkDocument *document, const char *text,
+                                 size_t text_length);
+
+/* Save the text buffer to `path` (or the document's source path when `path`
+ * is NULL).  Returns 1 on success. */
+int igi_gtk_document_save(IgiGtkDocument *document, const char *path,
+                          char *message, size_t message_size);
+
+/* Compile the text buffer: QSC through igi1vm_compile_qsc, QVM assembly
+ * through igi1vm_compile.  `output_path` may be NULL, in which case the
+ * image keeps its path or the source's extension becomes ".qvm".  On
+ * success the message carries the compiled image summary. */
+int igi_gtk_document_compile(IgiGtkDocument *document, const char *output_path,
+                             char *message, size_t message_size);
+
+/* "QSC" or "QVM assembly", chosen from the document contents. */
+const char *igi_gtk_document_language_name(const IgiGtkDocument *document);
+
+/* A .qvm image starts with the LOOP magic; retail trees also ship QSC text
+ * under a .QVM name, so the decision is by content, not extension. */
+int igi_gtk_file_is_qvm_image(const char *path);
+
+/* Status-bar text: "Ln 4, Col 12   UTF-8 - QSC - 22 lines". */
+void igi_gtk_status_text(char *buffer, size_t size, int line, int column,
+                         const char *language, int lines);
+
+/* Settings live in igi1vm.ini (or $IGI1VM_INI), section [gui], key theme. */
+void igi_gtk_settings_path(char *path, size_t size);
+const char *igi_gtk_settings_load_theme(void);
+int igi_gtk_settings_save_theme(const char *theme);
+
+#endif
