@@ -16,14 +16,16 @@ static void print_usage(FILE *stream)
         "Usage:\n"
         "  igi1vm [options] <input.qas>          assemble to .qvm (q3asm style)\n"
         "  igi1vm -d <input.qvm> [-o out.qas]    disassemble to QVM assembly text\n"
+        "  igi1vm --qsc <input.qvm> [-o out.qsc]  decompile to QSC script text\n"
         "  igi1vm -r <input.qvm>                 execute with the recovered VM\n"
         "  igi1vm -i <input.qvm>                 print header, tables and code info\n"
         "  igi1vm -v | -h                        version / this help\n"
         "\n"
         "Options:\n"
         "  -o <file>               output file (default: replace extension with\n"
-        "                          .qvm for assemble, .qas for disassemble)\n"
+        "                          .qvm for assemble, .qas/.qsc for disassembly)\n"
         "  -d, --disasm            disassemble a .qvm image\n"
+        "  --qsc                   decompile a .qvm image to QSC script text\n"
         "  -r, --run               load and run a .qvm image\n"
         "  -i, --inspect           inspect a .qvm header and tables\n"
         "  -L, --listing           include byte offsets in disassembly output\n"
@@ -38,7 +40,7 @@ static void print_usage(FILE *stream)
         "\n"
         "Subcommands (equivalent to the modes above):\n"
         "  compile <in.qas> [out.qvm]     decompile <in.qvm> [out.qas]\n"
-        "  run <in.qvm>                   inspect <in.qvm>\n"
+        "  qsc <in.qvm> [out.qsc]         run <in.qvm>        inspect <in.qvm>\n"
         "  version                        help\n");
 }
 
@@ -56,6 +58,7 @@ static int report_status(igi1vm_status status, const char *error)
 typedef enum command_mode {
     MODE_ASSEMBLE,
     MODE_DISASSEMBLE,
+    MODE_QSC,
     MODE_RUN,
     MODE_INSPECT
 } command_mode;
@@ -99,6 +102,9 @@ int main(int argc, char **argv)
     } else if (strcmp(command, "decompile") == 0) {
         mode = MODE_DISASSEMBLE;
         mode_set = 1;
+    } else if (strcmp(command, "qsc") == 0) {
+        mode = MODE_QSC;
+        mode_set = 1;
     } else if (strcmp(command, "run") == 0) {
         mode = MODE_RUN;
         mode_set = 1;
@@ -118,6 +124,9 @@ int main(int argc, char **argv)
             output_path = argv[++index];
         } else if (strcmp(argument, "-d") == 0 || strcmp(argument, "--disasm") == 0) {
             mode = MODE_DISASSEMBLE;
+            mode_set = 1;
+        } else if (strcmp(argument, "--qsc") == 0) {
+            mode = MODE_QSC;
             mode_set = 1;
         } else if (strcmp(argument, "-r") == 0 || strcmp(argument, "--run") == 0) {
             mode = MODE_RUN;
@@ -246,6 +255,10 @@ int main(int argc, char **argv)
         status = igi1vm_decompile(input_path, output_path, listing, error, sizeof error);
         if (status == IGI1VM_OK)
             printf("disassemble %s -> %s\n", input_path, output_path ? output_path : "(.qas)");
+    } else if (mode == MODE_QSC) {
+        status = igi1vm_decompile_qsc(input_path, output_path, error, sizeof error);
+        if (status == IGI1VM_OK)
+            printf("decompile-qsc %s -> %s\n", input_path, output_path ? output_path : "(.qsc)");
     } else if (mode == MODE_RUN) {
         if (section_name != NULL)
             fprintf(stderr, "igi1vm: profile=%s mode=%s script=%s\n",

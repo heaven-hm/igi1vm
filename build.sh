@@ -184,6 +184,11 @@ if true; then
     "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_game_tests" \
         "$OBJ/tests/test_game_files.o" $RUNTIME_INPUTS -- -framework CoreFoundation -lm $UNICORN_LIBS
 
+    "$CPLUS" $CORE_FLAGS -c "$ROOT/tests/test_qsc_decompiler.c" $CORE_INCLUDES \
+        -o "$OBJ/tests/test_qsc_decompiler.o" -- $CORE_CODE
+    "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_qsc_tests" \
+        "$OBJ/tests/test_qsc_decompiler.o" $RUNTIME_INPUTS -- -framework CoreFoundation -lm $UNICORN_LIBS
+
     "$CPLUS" $GUI_FLAGS -c "$ROOT/gui/gui_tests.cp" $GUI_INCLUDES \
         -o "$OBJ/tests/gui_tests.o"
     "$CPLUS" $GUI_FLAGS -o "$BUILD/igi1vm_gui_tests" \
@@ -198,6 +203,8 @@ if [ "${1:-}" = "test" ]; then
     "$BUILD/igi1vm_tests"
     echo "== igi1vm_negative_tests"
     "$BUILD/igi1vm_negative_tests"
+    echo "== igi1vm_qsc_tests"
+    "$BUILD/igi1vm_qsc_tests"
     echo "== igi1vm_gui_tests"
     "$BUILD/igi1vm_gui_tests"
     if [ "${IGI_GAME_PATH:-$HOME/Downloads/IGI}" != "" ] && [ -d "${IGI_GAME_PATH:-$HOME/Downloads/IGI}" ]; then

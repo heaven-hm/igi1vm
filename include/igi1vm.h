@@ -90,6 +90,22 @@ igi1vm_status igi1vm_decompile(const char *input_qvm_path,
                                int include_offsets,
                                char *error_message, size_t error_message_size);
 
+/* Decompile a .qvm image into QSC script text (the Task_New(2001,
+ * "HumanSoldier", ...) form).  `output_qsc_path` may be NULL, in which case
+ * the input's extension is replaced with ".qsc".  The conversion walks the
+ * bytecode on the host and needs no recovered runtime state. */
+igi1vm_status igi1vm_decompile_qsc(const char *input_qvm_path,
+                                   const char *output_qsc_path,
+                                   char *error_message, size_t error_message_size);
+
+/* Compile a .qsc script into a .qvm image: the source is parsed on the host
+ * and emitted as QVM assembly text, which the recovered QvmAsm_Assemble pass
+ * assembles.  This is the inverse of igi1vm_decompile_qsc used to verify
+ * QVM -> QSC round trips. */
+igi1vm_status igi1vm_compile_qsc(const char *input_qsc_path,
+                                 const char *output_qvm_path,
+                                 char *error_message, size_t error_message_size);
+
 /* Load a .qvm with Qvm_Load and run its top-level statements with Qvm_Run. */
 igi1vm_status igi1vm_run(const char *input_qvm_path,
                            char *error_message, size_t error_message_size);
