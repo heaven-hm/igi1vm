@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 editor window: a GtkSourceView source editor over the public
+ * Project IGI - VM: the GTK4 virtual machine window over the public
  * igi1vm C API.  The window owns the document, the QSC/QVM toolchain actions,
  * the find/replace bar, the status bar and the OUTPUT log; an optional panel
  * column is exposed for the explorer / inspector / opcode panels.
@@ -13,6 +13,9 @@ typedef struct IgiGtkWindow IgiGtkWindow;
 
 /* Create the window and its actions on the given application. */
 IgiGtkWindow *igi_gtk_window_new(GtkApplication *application);
+
+/* The GUI executable path; its sibling igi1vm binary is the Game Runtime. */
+void igi_gtk_window_set_program_path(IgiGtkWindow *window, const char *path);
 
 /* Release the window; the widget is destroyed by its own close. */
 void igi_gtk_window_destroy(IgiGtkWindow *window);

@@ -246,6 +246,7 @@ int igi_gtk_document_open(IgiGtkDocument *document, const char *path,
             return 0;
         }
         copy_string(document->image_path, sizeof(document->image_path), path);
+        copy_string(document->origin_path, sizeof(document->origin_path), path);
         replace_extension(path, ".qsc", document->source_path,
                           sizeof(document->source_path));
         document->has_image = 1;
@@ -260,6 +261,7 @@ int igi_gtk_document_open(IgiGtkDocument *document, const char *path,
             return 0;
         }
         copy_string(document->source_path, sizeof(document->source_path), path);
+        copy_string(document->origin_path, sizeof(document->origin_path), path);
         document->image_path[0] = '\0';
         document->has_image = 0;
         document->is_qsc = !has_extension(path, ".qas");
@@ -737,14 +739,6 @@ int igi_gtk_settings_write_value(const char *path, const char *section,
                 free(existing);
                 free(output.text);
                 return 0;
-            }
-            if (in_target) {
-                if (!settings_append_string(&output, entry)) {
-                    free(existing);
-                    free(output.text);
-                    return 0;
-                }
-                wrote_value = 1;
             }
             continue;
         }

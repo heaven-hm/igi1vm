@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 editor entry point.
+ * Project IGI - VM: the GTK4 virtual machine entry point.
  *
  *   igi1vm-gui [--qsc FILE | --qvm FILE | FILE] [--theme dark|light]
  *              [--actions NAME[,NAME...]] [--shot FILE.png] [--frames N]
@@ -19,6 +19,7 @@ typedef struct LaunchOptions {
     const char *shot_path;
     const char *output_path;
     const char *actions;
+    char program_path[1024];
     int frames;
     int run_after_open;
 } LaunchOptions;
@@ -31,7 +32,7 @@ typedef struct LaunchState {
 
 static void print_usage(void)
 {
-    printf("IGI QVM - Q-Virtual Machine (GTK4 + GtkSourceView)\n"
+    printf("Project IGI - VM (GTK4 + GtkSourceView)\n"
            "usage: igi1vm-gui [FILE ...] [--run] [--theme dark|light]\n"
            "                  [--actions NAME,...] [--shot FILE.png] [--frames N]\n"
            "                  [--output FILE] [--version] [--help]\n");
@@ -111,6 +112,7 @@ static void on_activate(GtkApplication *application, gpointer user_data)
     LaunchState *state = (LaunchState *)user_data;
     state->application = application;
     state->window = igi_gtk_window_new(application);
+    igi_gtk_window_set_program_path(state->window, state->options.program_path);
     igi_gtk_window_install_accelerators(application);
     if (state->options.theme != NULL)
         igi_gtk_window_set_theme(state->window, state->options.theme);
@@ -148,7 +150,8 @@ int main(int argc, char **argv)
     if (!parse_arguments(argc, argv, &state.options))
         return 2;
     igi1vm_init();
-    GtkApplication *application = gtk_application_new("org.igi1vm.editor",
+    snprintf(state.options.program_path, sizeof(state.options.program_path), "%s", argv[0]);
+    GtkApplication *application = gtk_application_new("org.igi.vm",
                                                       G_APPLICATION_DEFAULT_FLAGS);
     g_signal_connect(application, "activate", G_CALLBACK(on_activate), &state);
     char *gtk_argv[] = { argv[0], NULL };

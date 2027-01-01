@@ -16,7 +16,7 @@ static void print_usage(FILE *stream)
     fprintf(stream,
         "Usage:\n"
         "  igi1vm [options] <input.qas>          assemble to .qvm (q3asm style)\n"
-        "  igi1vm [options] <input.qsc>          compile QSC script to .qvm\n"
+        "  igi1vm compile <input.qsc> [out.qvm]  compile QSC script source to .qvm\n"
         "  igi1vm -d <input.qvm> [-o out.qas]    disassemble to QVM assembly text\n"
         "  igi1vm --qsc <input.qvm> [-o out.qsc]  decompile to QSC script text\n"
         "  igi1vm -r <input.qvm>                 execute with the recovered VM\n"
@@ -41,7 +41,7 @@ static void print_usage(FILE *stream)
         "  -h, --help              print this message\n"
         "\n"
         "Subcommands (equivalent to the modes above):\n"
-        "  compile <in.qas|qsc> [out.qvm]  decompile <in.qvm> [out.qas]\n"
+        "  compile <in.qas> [out.qvm]     decompile <in.qvm> [out.qas]\n"
         "  qsc <in.qvm> [out.qsc]         run <in.qvm>        inspect <in.qvm>\n"
         "  version                        help\n"
         "\n"
@@ -260,13 +260,15 @@ int main(int argc, char **argv)
     char error[1024] = "";
     igi1vm_status status = IGI1VM_ERROR_ARGUMENT;
     if (mode == MODE_ASSEMBLE) {
-        const char *source_extension = strrchr(input_path, '.');
-        if (source_extension != NULL && strcmp(source_extension, ".qsc") == 0)
-            status = igi1vm_compile_qsc(input_path, output_path, error, sizeof error);
-        else
-            status = igi1vm_compile(input_path, output_path, error, sizeof error);
+        size_t input_length = strlen(input_path);
+        int is_qsc_source = input_length > 4 &&
+                            strcmp(input_path + input_length - 4, ".qsc") == 0;
+        status = is_qsc_source
+                     ? igi1vm_compile_qsc(input_path, output_path, error, sizeof error)
+                     : igi1vm_compile(input_path, output_path, error, sizeof error);
         if (status == IGI1VM_OK)
-            printf("assemble %s -> %s\n", input_path, output_path ? output_path : "(.qvm)");
+            printf("%s %s -> %s\n", is_qsc_source ? "compile-qsc" : "assemble",
+                   input_path, output_path ? output_path : "(.qvm)");
     } else if (mode == MODE_DISASSEMBLE) {
         status = igi1vm_decompile(input_path, output_path, listing, error, sizeof error);
         if (status == IGI1VM_OK)
