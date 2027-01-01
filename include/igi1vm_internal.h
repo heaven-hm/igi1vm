@@ -1,0 +1,76 @@
+/*
+ * Internal interface shared by the host shim, the generated dispatch table and
+ * the command layer.  Not part of the public API in igi1vm.h.
+ */
+#ifndef IGI1VM_INTERNAL_H
+#define IGI1VM_INTERNAL_H
+
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+
+/* One recovered C function reachable through the guest opcode/handler tables. */
+typedef uint32_t (*qvm_symbol_call)(const uintptr_t *arguments);
+
+typedef struct qvm_recovered_symbol {
+    const char *name;
+    uint32_t address;
+    qvm_symbol_call call;
+} qvm_recovered_symbol;
+
+extern const qvm_recovered_symbol QVM_RECOVERED_SYMBOLS[];
+extern const size_t QVM_RECOVERED_SYMBOL_COUNT;
+
+uint32_t igi1vm_lookup_symbol(const char *name);
+const qvm_recovered_symbol *igi1vm_find_symbol_by_address(uint32_t address);
+
+/* Call a recovered function by its retail address.  Arguments are full host
+ * pointer-width values: a guest address below 4 GiB is translated through
+ * igi_ptr by the generated wrapper, and a host pointer into the guest image
+ * (from a stack frame that lives in g_mem) passes through unchanged. */
+uint32_t igi1vm_call_recovered(uint32_t address, size_t argument_count,
+                                const uintptr_t *arguments);
+
+/* Guest allocator used by the command layer. */
+uint32_t guest_alloc(uint32_t size, uint32_t align);
+uint32_t guest_strdup(const char *text);
+void guest_heap_reset(void);
+void guest_heap_save(uint32_t *mark);
+void guest_heap_restore(uint32_t mark);
+void igi1vm_heap_arena_mark(uint32_t *mark);
+void igi1vm_heap_arena_restore(uint32_t mark);
+void igi1vm_enable_logging(int enabled);
+
+/* Copy a printf-style message into the caller's error buffer. */
+void set_error(char *buffer, size_t size, const char *format, ...);
+
+/* Load a whole file into a host malloc'd buffer.  A trailing NUL is added for
+ * text files; the caller frees the returned block. */
+void *read_entire_file(const char *path, size_t *length, char *error,
+                       size_t error_size);
+
+/* Map the 4 GiB-aligned guest image; call before anything touches g_mem. */
+void igi1vm_guest_mapping_init(void);
+uintptr_t igi1vm_guest_stack_top(void);
+uint32_t igi1vm_guest_stack_base(void);
+void *igi1vm_host_pointer(const void *pointer);
+
+/* Switch the C stack into the image's stack region and call entry(argc, argv). */
+void igi1vm_switch_stack(uintptr_t stack_top, int (*entry)(int, char **),
+                          int argc, char **argv);
+
+/* Guest image side of the static recovered data. */
+void igi1vm_guest_data_init(void);
+
+/* Recovered initialisers, called once by igi1vm_init(). */
+void igi1vm_start_recovered_runtime(void);
+
+/* The last error text produced by a recovered log/error routine. */
+const char *igi1vm_last_recovered_error(void);
+void igi1vm_clear_recovered_error(void);
+
+/* Host-side file helpers used by the command layer and the host shims. */
+const char *igi1vm_path_translate(const char *game_path, char *buffer,
+                                   size_t buffer_size);
+
+#endif

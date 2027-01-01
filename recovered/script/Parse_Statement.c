@@ -1,0 +1,47 @@
+/*
+ * Project I.G.I. (2000) - decompiled function 004BF580
+ *
+ * Name      : Parse_Statement
+ * Module    : script
+ * Signature : int Parse_Statement(Lexer * lexer, Block ** blockPtr)
+ * Evidence  : CFG gate PASS, structural score 1.0, confidence 5/6
+ * Naming    : reference-verified-callgraph (callgraph)
+ * Target    : IGI.EXE, US retail v1.0
+ * Binary    : SHA-256 dea34892d417715873ea61d7b2ba5556655f1ad65385104348146f9679915a01
+ *
+ * Recovered with Ghidra 12.2 and BinaryNinja from the retail executable. The C below is a
+ * reading aid for the original machine code, not the original source.
+ * See docs/EVIDENCE.md for how each function was recovered and named.
+ */
+#include "script.h"
+
+int Parse_Statement(Lexer * lexer, Block ** blockPtr)
+{
+  lexer = (Lexer *)igi_ptr((uintptr_t)(lexer));
+  blockPtr = (Block **)igi_ptr((uintptr_t)(blockPtr));
+  uint32_t lex = (uint32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((lexer)))));
+  uint32_t out = (uint32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((blockPtr)))));
+  uint32_t uintValue1;
+
+  uintValue1 = Parse_Keyword(((Lexer *)igi_ptr((uintptr_t)((lex)))));
+  switch(uintValue1) {
+  case 1:
+    uintValue1 = Parse_Block(((Lexer *)igi_ptr((uintptr_t)((lex)))), ((Block **)igi_ptr((uintptr_t)((out)))));
+    return (int)(uintValue1);
+  default:
+    uintValue1 = Lexer_Line(((Lexer *)igi_ptr((uintptr_t)((lex)))));
+    Script_Error(string_Syntax_error_in_line_d_00547df4,uintValue1);
+    return (int)(0);
+  case 3:
+    uintValue1 = Parse_If(((Lexer *)igi_ptr((uintptr_t)((lex)))), ((Block **)igi_ptr((uintptr_t)((out)))));
+    return (int)(uintValue1);
+  case 4:
+    uintValue1 = Lexer_Line(((Lexer *)igi_ptr((uintptr_t)((lex)))));
+    Script_Error(string_else_without_matching_if_in_l_00547e0c,uintValue1);
+    return (int)(0);
+  case 6:
+    uintValue1 = Parse_While(((Lexer *)igi_ptr((uintptr_t)((lex)))), ((Block **)igi_ptr((uintptr_t)((out)))));
+    return (int)(uintValue1);
+  }
+
+}
