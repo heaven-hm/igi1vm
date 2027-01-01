@@ -33,7 +33,6 @@ typedef struct GtkAppState {
     char source_path[GTK_PATH_CHARS];
     char qvm_path[GTK_PATH_CHARS];
     char explorer_root[GTK_PATH_CHARS];
-    igi1vm_vm *session;
     char theme[16];
 } GtkAppState;
 
@@ -167,15 +166,6 @@ static void on_explorer_row(GtkListBox *box, GtkListBoxRow *row)
         open_path(path);
 }
 
-static void on_open_clicked(GtkButton *button, gpointer user_data)
-{
-    (void)button;
-    (void)user_data;
-    GtkFileDialog *dialog = gtk_file_dialog_new();
-    gtk_file_dialog_set_title(dialog, "Open a QSC source or QVM image");
-    gtk_file_dialog_open(dialog, GTK_WINDOW(app_state.window), NULL, NULL, NULL);
-}
-
 static void open_dialog_done(GObject *source, GAsyncResult *result, gpointer user_data);
 
 static void open_path(const char *path)
@@ -219,185 +209,43 @@ static void open_dialog_done(GObject *source, GAsyncResult *result, gpointer use
     g_object_unref(file);
 }
 
-static void on_open(GtkButton *button, gpointer user_data)
+static void apply_source_scheme(void)
 {
-    (void)button;
-    (void)user_data;
-    GtkFileDialog *dialog = gtk_file_dialog_new();
-    gtk_file_dialog_set_title(dialog, "Open a QSC source or QVM image");
-    gtk_file_dialog_open(dialog, GTK_WINDOW(app_state.window), NULL, open_dialog_done, NULL);
+    gboolean dark = FALSE;
+    g_object_get(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", &dark, NULL);
+    GtkSourceStyleSchemeManager *schemes = gtk_source_style_scheme_manager_get_default();
+    GtkSourceStyleScheme *scheme = gtk_source_style_scheme_manager_get_scheme(
+        schemes, dark ? "oblivion" : "classic");
+    if (scheme != NULL && app_state.source_buffer != NULL)
+        gtk_source_buffer_set_style_scheme(app_state.source_buffer, scheme);
 }
 
-static void write_source(const char *path)
+static void on_dark_theme_changed(GObject *settings, GParamSpec *spec, gpointer data)
 {
-    GtkTextIter start;
-    GtkTextIter end;
-    gtk_text_buffer_get_bounds(GTK_TEXT_BUFFER(app_state.source_buffer), &start, &end);
-    char *text = gtk_text_buffer_get_text(GTK_TEXT_BUFFER(app_state.source_buffer), &start,
-                                          &end, FALSE);
-    FILE *stream = fopen(path, "wb");
-    if (stream != NULL) {
-        fputs(text, stream);
-        fclose(stream);
-        gtk_text_buffer_set_modified(GTK_TEXT_BUFFER(app_state.source_buffer), FALSE);
-        app_log("Saved the source file");
-    } else {
-        app_log("Cannot write the file");
-    }
-    g_free(text);
+    (void)settings;
+    (void)spec;
+    (void)data;
+    apply_source_scheme();
 }
 
-static void on_save(GtkButton *button, gpointer user_data)
+static void set_paned_position(GtkWidget *widget, gpointer data)
 {
-    (void)button;
-    (void)user_data;
-    if (app_state.source_path[0] == '\0')
-        return;
-    char path[GTK_PATH_CHARS];
-    snprintf(path, sizeof(path), "%s", app_state.source_path);
-    write_source(path);
+    gtk_paned_set_position(GTK_PANED(widget), GPOINTER_TO_INT(data));
 }
 
-static void on_assemble(GtkButton *button, gpointer user_data)
+static void on_toolbar_button(GtkButton *button, gpointer user_data)
 {
-    (void)button;
-    (void)user_data;
-    char text_path[GTK_PATH_CHARS];
-    char qvm_path[GTK_PATH_CHARS];
-    snprintf(text_path, sizeof(text_path), "/tmp/igi1vm-gtk-assemble.qas");
-    write_source(text_path);
-    if (app_state.qvm_path[0] != '\0')
-        snprintf(qvm_path, sizeof(qvm_path), "%s", app_state.qvm_path);
-    else
-        snprintf(qvm_path, sizeof(qvm_path), "/tmp/igi1vm-gtk-output.qvm");
-    char message[512] = { 0 };
-    if (igi1vm_compile(text_path, qvm_path, message, sizeof(message)) != IGI1VM_OK) {
-        app_log(message[0] != '\0' ? message : "Assembly failed");
-        return;
-    }
-    snprintf(app_state.qvm_path, sizeof(app_state.qvm_path), "%s", qvm_path);
-    app_log("Assembled the buffer into a QVM image");
-    igi1vm_image_info info;
-    if (igi1vm_read_image_info(qvm_path, &info, message, sizeof(message)) == IGI1VM_OK) {
-        char line[256];
-        snprintf(line, sizeof(line),
-                 "Image: version %u.%u, %u instructions, %u identifiers, %u strings, %u bytes",
-                 (unsigned)info.version_major, (unsigned)info.version_minor,
-                 (unsigned)info.instruction_count, (unsigned)info.identifier_count,
-                 (unsigned)info.string_count, (unsigned)info.file_size);
-        app_log(line);
-    }
+    const char *action = (const char *)user_data;
+    GActionGroup *group = G_ACTION_GROUP(app_state.window);
+    if (group != NULL && g_action_group_has_action(group, action))
+        g_action_group_activate_action(group, action, NULL);
 }
 
-static void on_run(GtkButton *button, gpointer user_data)
-{
-    (void)button;
-    (void)user_data;
-    if (app_state.qvm_path[0] == '\0') {
-        app_log("Assemble or open a .qvm image before running");
-        return;
-    }
-    char message[512] = { 0 };
-    if (app_state.session == NULL) {
-        if (igi1vm_vm_open(app_state.qvm_path, &app_state.session, message,
-                           sizeof(message)) != IGI1VM_OK) {
-            app_log(message[0] != '\0' ? message : "Could not open the VM session");
-            return;
-        }
-    }
-    igi1vm_vm_snapshot snapshot;
-    memset(&snapshot, 0, sizeof(snapshot));
-    if (igi1vm_vm_run(app_state.session, &snapshot, 20000, message, sizeof(message)) != IGI1VM_OK) {
-        app_log(message[0] != '\0' ? message : "VM run failed");
-        return;
-    }
-    char line[256];
-    snprintf(line, sizeof(line), "Run: pc %d, sp %d, tsp %d, depth %d, error %d",
-             (int)snapshot.pc, (int)snapshot.sp, (int)snapshot.tsp,
-             (int)snapshot.stack_depth, (int)snapshot.error);
-    app_log(line);
-}
-
-static void on_step(GtkButton *button, gpointer user_data)
-{
-    (void)button;
-    (void)user_data;
-    if (app_state.qvm_path[0] == '\0') {
-        app_log("Open a .qvm image before stepping");
-        return;
-    }
-    char message[512] = { 0 };
-    if (app_state.session == NULL &&
-        igi1vm_vm_open(app_state.qvm_path, &app_state.session, message,
-                       sizeof(message)) != IGI1VM_OK) {
-        app_log(message[0] != '\0' ? message : "Could not open the VM session");
-        return;
-    }
-    igi1vm_vm_snapshot snapshot;
-    memset(&snapshot, 0, sizeof(snapshot));
-    if (igi1vm_vm_step(app_state.session, &snapshot, message, sizeof(message)) != IGI1VM_OK) {
-        app_log(message[0] != '\0' ? message : "VM step failed");
-        return;
-    }
-    char line[256];
-    snprintf(line, sizeof(line), "Step: pc %d, depth %d", (int)snapshot.pc,
-             (int)snapshot.stack_depth);
-    app_log(line);
-}
-
-static void on_reset(GtkButton *button, gpointer user_data)
-{
-    (void)button;
-    (void)user_data;
-    if (app_state.session != NULL) {
-        igi1vm_vm_close(app_state.session);
-        app_state.session = NULL;
-    }
-    app_log("VM session closed");
-}
-
-static void fill_inspector(const char *path)
-{
-    char message[512] = { 0 };
-    igi1vm_image_info info;
-    if (igi1vm_read_image_info(path, &info, message, sizeof(message)) != IGI1VM_OK) {
-        app_log(message[0] != '\0' ? message : "Cannot read the image header");
-        return;
-    }
-    char line[256];
-    snprintf(line, sizeof(line),
-             "Detected game: IGI %u\nQVM version: %u.%u\nInstructions: %u\n"
-             "Identifiers: %u\nStrings: %u\nFile size: %u bytes",
-             (unsigned)info.version_major, (unsigned)info.version_major,
-             (unsigned)info.version_minor, (unsigned)info.instruction_count,
-             (unsigned)info.identifier_count, (unsigned)info.string_count,
-             (unsigned)info.file_size);
-    gtk_label_set_text(GTK_LABEL(app_state.inspector), line);
-}
-
-static void on_assemble_inspect(GtkButton *button, gpointer user_data)
-{
-    (void)button;
-    (void)user_data;
-    if (app_state.qvm_path[0] != '\0')
-        fill_inspector(app_state.qvm_path);
-}
-
-static void on_theme(GtkButton *button, gpointer user_data)
-{
-    (void)button;
-    (void)user_data;
-    GtkSettings *settings = gtk_settings_get_default();
-    int dark = g_strcmp0(app_state.theme, "dark") == 0;
-    snprintf(app_state.theme, sizeof(app_state.theme), "%s", dark ? "light" : "dark");
-    g_object_set(settings, "gtk-application-prefer-dark-theme", !dark, NULL);
-}
-
-static GtkWidget *toolbar_button(GtkWidget *bar, const char *label, GCallback callback)
+static GtkWidget *toolbar_button(GtkWidget *bar, const char *label, const char *action)
 {
     GtkWidget *button = gtk_button_new_with_label(label);
     gtk_widget_set_tooltip_text(button, label);
-    g_signal_connect(button, "clicked", callback, NULL);
+    g_signal_connect(button, "clicked", G_CALLBACK(on_toolbar_button), (gpointer)action);
     gtk_box_append(GTK_BOX(bar), button);
     return button;
 }
@@ -419,14 +267,14 @@ static void on_activate(GtkApplication *application, gpointer user_data)
 
     GtkWidget *toolbar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_box_append(GTK_BOX(root), toolbar);
-    toolbar_button(toolbar, "Open", G_CALLBACK(on_open));
-    toolbar_button(toolbar, "Save", G_CALLBACK(on_save));
-    toolbar_button(toolbar, "Assemble", G_CALLBACK(on_assemble));
-    toolbar_button(toolbar, "Inspect", G_CALLBACK(on_assemble_inspect));
-    toolbar_button(toolbar, "Run", G_CALLBACK(on_run));
-    toolbar_button(toolbar, "Step", G_CALLBACK(on_step));
-    toolbar_button(toolbar, "Reset", G_CALLBACK(on_reset));
-    toolbar_button(toolbar, "Theme", G_CALLBACK(on_theme));
+    toolbar_button(toolbar, "Open", "win.open");
+    toolbar_button(toolbar, "Save", "win.save");
+    toolbar_button(toolbar, "Assemble", "win.assemble");
+    toolbar_button(toolbar, "Decompile", "win.decompile");
+    toolbar_button(toolbar, "Inspect", "win.inspect");
+    toolbar_button(toolbar, "Run", "win.run");
+    toolbar_button(toolbar, "Step", "win.step");
+    toolbar_button(toolbar, "Reset", "win.reset");
 
     GtkWidget *paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
     gtk_widget_set_vexpand(paned, TRUE);
@@ -435,10 +283,15 @@ static void on_activate(GtkApplication *application, gpointer user_data)
     app_state.explorer = gtk_list_box_new();
     gtk_widget_set_size_request(app_state.explorer, 240, -1);
     g_signal_connect(app_state.explorer, "row-activated", G_CALLBACK(on_explorer_row), NULL);
-    gtk_paned_set_start_child(GTK_PANED(paned), app_state.explorer);
+    GtkWidget *explorer_scroller = gtk_scrolled_window_new();
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(explorer_scroller), app_state.explorer);
+    gtk_paned_set_start_child(GTK_PANED(paned), explorer_scroller);
+
+    GtkWidget *workspace = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_paned_set_end_child(GTK_PANED(paned), workspace);
 
     GtkWidget *center = gtk_paned_new(GTK_ORIENTATION_VERTICAL);
-    gtk_paned_set_end_child(GTK_PANED(paned), center);
+    gtk_paned_set_start_child(GTK_PANED(workspace), center);
 
     app_state.source_buffer = gtk_source_buffer_new(NULL);
     GtkSourceLanguageManager *languages = gtk_source_language_manager_get_default();
@@ -447,6 +300,9 @@ static void on_activate(GtkApplication *application, gpointer user_data)
         gtk_source_buffer_set_language(app_state.source_buffer, language);
     gtk_source_buffer_set_highlight_syntax(app_state.source_buffer, TRUE);
     gtk_source_buffer_set_highlight_matching_brackets(app_state.source_buffer, TRUE);
+    apply_source_scheme();
+    g_signal_connect(gtk_settings_get_default(), "notify::gtk-application-prefer-dark-theme",
+                     G_CALLBACK(on_dark_theme_changed), NULL);
     app_state.source_view = gtk_source_view_new_with_buffer(app_state.source_buffer);
     gtk_source_view_set_show_line_numbers(GTK_SOURCE_VIEW(app_state.source_view), TRUE);
     gtk_source_view_set_tab_width(GTK_SOURCE_VIEW(app_state.source_view), 4);
@@ -464,7 +320,7 @@ static void on_activate(GtkApplication *application, gpointer user_data)
     gtk_paned_set_end_child(GTK_PANED(center), output_scroller);
 
     GtkWidget *notebook = gtk_notebook_new();
-    gtk_widget_set_size_request(notebook, 300, -1);
+    gtk_widget_set_size_request(notebook, 320, -1);
     app_state.inspector = gtk_label_new("Open a .qvm image to inspect its header.");
     gtk_label_set_xalign(GTK_LABEL(app_state.inspector), 0.0f);
     gtk_label_set_yalign(GTK_LABEL(app_state.inspector), 0.0f);
@@ -472,11 +328,15 @@ static void on_activate(GtkApplication *application, gpointer user_data)
                              gtk_label_new("Inspector"));
     GtkWidget *opcodes = gtk_label_new("Opcode reference: see docs/vm-spec.md");
     gtk_notebook_append_page(GTK_NOTEBOOK(notebook), opcodes, gtk_label_new("Opcodes"));
-    gtk_paned_set_end_child(GTK_PANED(paned), notebook);
+    gtk_paned_set_end_child(GTK_PANED(workspace), notebook);
 
     app_state.status_label = gtk_label_new("no file open");
     gtk_label_set_xalign(GTK_LABEL(app_state.status_label), 0.0f);
     gtk_box_append(GTK_BOX(root), app_state.status_label);
+
+    g_signal_connect(paned, "map", G_CALLBACK(set_paned_position), GINT_TO_POINTER(260));
+    g_signal_connect(workspace, "map", G_CALLBACK(set_paned_position), GINT_TO_POINTER(760));
+    g_signal_connect(center, "map", G_CALLBACK(set_paned_position), GINT_TO_POINTER(520));
 
     snprintf(app_state.theme, sizeof(app_state.theme), "dark");
     g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", TRUE, NULL);
