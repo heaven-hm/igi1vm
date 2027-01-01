@@ -258,6 +258,19 @@ int main(void)
           "an appended section keeps the existing file contents");
     free(settings_text);
 
+    write_text(ini_path, "[weapon]\nmode = stub\nscript = guns.qvm\n"
+                         "description = Guns.\n\n[ui]\nmode = stub\n");
+    CHECK(igi_gtk_settings_write_value(ini_path, "weapon", "script", "rifles.qvm") == 1,
+          "writing the middle key of a section updates it");
+    settings_text = read_text(ini_path);
+    const char *mode_line = settings_text != NULL ? strstr(settings_text, "mode = stub") : NULL;
+    const char *script_line = settings_text != NULL ? strstr(settings_text, "script = rifles.qvm") : NULL;
+    const char *description_line = settings_text != NULL ? strstr(settings_text, "description = Guns.") : NULL;
+    CHECK(mode_line != NULL && script_line != NULL && description_line != NULL &&
+              mode_line < script_line && script_line < description_line,
+          "writing a key keeps its position inside its section");
+    free(settings_text);
+
     const char *bad_qas_path = "/tmp/igi1vm_gtk_editor_bad.qas";
     const char *bad_qas_qvm = "/tmp/igi1vm_gtk_editor_bad_qas.qvm";
     const char *bad_qsc_path = "/tmp/igi1vm_gtk_editor_bad.qsc";

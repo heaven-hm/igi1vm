@@ -722,14 +722,6 @@ int igi_gtk_settings_write_value(const char *path, const char *section,
                 free(output.text);
                 return 0;
             }
-            if (in_target) {
-                if (!settings_append_string(&output, entry)) {
-                    free(existing);
-                    free(output.text);
-                    return 0;
-                }
-                wrote_value = 1;
-            }
             continue;
         }
 
