@@ -4,6 +4,7 @@
  * semantics: assembling, disassembling, running and inspecting all go through
  * igi1vm_* entry points from include/igi1vm.h.
  */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +16,7 @@
 #endif
 
 #include "model.hp"
+#include "opcode_table.hp"
 
 #define GUI_FILE_LIMIT (4 * 1024 * 1024)
 
@@ -112,10 +114,228 @@ static void gui_model_split_rows(GuiModel *model)
     }
 }
 
+static void gui_trim(char *text)
+{
+    int start = 0;
+    while (text[start] != '\0' && isspace((unsigned char)text[start]))
+        start++;
+    int length = (int)strlen(text);
+    while (length > start && isspace((unsigned char)text[length - 1]))
+        length--;
+    int out = 0;
+    for (int index = start; index < length; index++)
+        text[out++] = text[index];
+    text[out] = '\0';
+}
+
+static void gui_settings_path(char *path, int size)
+{
+    const char *configured = getenv("IGI1VM_INI");
+    if (configured != NULL && configured[0] != '\0')
+        snprintf(path, (size_t)size, "%s", configured);
+    else
+        snprintf(path, (size_t)size, "igi1vm.ini");
+}
+
+void gui_model_settings_path(char *buffer, int size)
+{
+    if (buffer == NULL || size <= 0)
+        return;
+    gui_settings_path(buffer, size);
+}
+
+void gui_model_load_settings(GuiModel *model)
+{
+    model->theme = GUI_THEME_DARK;
+    char path[GUI_PATH_CHARS];
+    gui_settings_path(path, sizeof(path));
+    FILE *stream = fopen(path, "rb");
+    if (stream == NULL)
+        return;
+    char line[1024];
+    char section[64] = "";
+    while (fgets(line, sizeof(line), stream) != NULL) {
+        gui_trim(line);
+        if (line[0] == '\0' || line[0] == ';' || line[0] == '#')
+            continue;
+        if (line[0] == '[') {
+            char *close = strchr(line, ']');
+            if (close != NULL) {
+                close[0] = '\0';
+                gui_trim(line + 1);
+                snprintf(section, sizeof(section), "%s", line + 1);
+            }
+            continue;
+        }
+        if (strcmp(section, "gui") != 0)
+            continue;
+        char *equals = strchr(line, '=');
+        if (equals == NULL)
+            continue;
+        equals[0] = '\0';
+        gui_trim(line);
+        gui_trim(equals + 1);
+        if (strcmp(line, "theme") != 0)
+            continue;
+        if (strcmp(equals + 1, "light") == 0)
+            model->theme = GUI_THEME_LIGHT;
+        else if (strcmp(equals + 1, "dark") == 0)
+            model->theme = GUI_THEME_DARK;
+    }
+    fclose(stream);
+}
+
+typedef struct GuiTextBuffer {
+    CPLUS_NULLABLE char *text;
+    int length;
+    int capacity;
+} GuiTextBuffer;
+
+static void gui_buffer_append(GuiTextBuffer *buffer, const char *text)
+{
+    int add = (int)strlen(text);
+    if (buffer->text == NULL || buffer->length + add >= buffer->capacity)
+        return;
+    for (int index = 0; index < add; index++)
+        buffer->text[buffer->length + index] = text[index];
+    buffer->length += add;
+    buffer->text[buffer->length] = '\0';
+}
+
+static void gui_buffer_append_range(GuiTextBuffer *buffer, const char *text,
+                                    int start, int length)
+{
+    if (buffer->text == NULL || buffer->length + length >= buffer->capacity)
+        return;
+    for (int index = 0; index < length; index++)
+        buffer->text[buffer->length + index] = text[start + index];
+    buffer->length += length;
+    buffer->text[buffer->length] = '\0';
+}
+
+static void gui_buffer_append_theme(GuiTextBuffer *buffer, const char *value)
+{
+    char *text = buffer->text;
+    if (text != NULL && buffer->length > 0 && text[buffer->length - 1] != '\n')
+        gui_buffer_append(buffer, "\n");
+    gui_buffer_append(buffer, "theme = ");
+    gui_buffer_append(buffer, value);
+    gui_buffer_append(buffer, "\n");
+}
+
+int gui_model_set_theme(GuiModel *model, int theme)
+{
+    if (model == NULL)
+        return GUI_FAILED;
+    model->theme = theme == GUI_THEME_LIGHT ? GUI_THEME_LIGHT : GUI_THEME_DARK;
+    const char *value = model->theme == GUI_THEME_LIGHT ? "light" : "dark";
+
+    char path[GUI_PATH_CHARS];
+    gui_settings_path(path, sizeof(path));
+    CPLUS_NULLABLE char *existing = NULL;
+    int existing_length = 0;
+    if (gui_read_file(path, &existing, &existing_length) != GUI_OK)
+        existing_length = 0;
+
+    int capacity = GUI_FILE_LIMIT + 4096;
+    GuiTextBuffer output;
+    output.text = (char *)malloc((size_t)capacity);
+    output.length = 0;
+    output.capacity = capacity;
+    if (output.text == NULL) {
+        if (existing != NULL)
+            free(existing);
+        return GUI_FAILED;
+    }
+    output.text[0] = '\0';
+
+    const char *source = existing != NULL ? existing : "";
+    int source_length = existing != NULL ? existing_length : 0;
+    char section[64] = "";
+    int in_gui = 0;
+    int saw_gui = 0;
+    int wrote_theme = 0;
+    int position = 0;
+    while (position < source_length) {
+        int line_start = position;
+        while (position < source_length && source[position] != '\n')
+            position++;
+        int line_end = position;
+        if (position < source_length && source[position] == '\n')
+            position++;
+        int raw_length = position - line_start;
+        int text_length = line_end - line_start;
+        if (text_length > 0 && source[line_start + text_length - 1] == '\r')
+            text_length--;
+        char line[1024];
+        int copy = text_length < (int)sizeof(line) - 1 ? text_length : (int)sizeof(line) - 1;
+        for (int index = 0; index < copy; index++)
+            line[index] = source[line_start + index];
+        line[copy] = '\0';
+        gui_trim(line);
+
+        if (line[0] == '[') {
+            char *close = strchr(line, ']');
+            if (close != NULL) {
+                close[0] = '\0';
+                gui_trim(line + 1);
+                snprintf(section, sizeof(section), "%s", line + 1);
+                in_gui = strcmp(section, "gui") == 0;
+                if (in_gui)
+                    saw_gui = 1;
+            }
+            gui_buffer_append_range(&output, source, line_start, raw_length);
+            if (in_gui && !wrote_theme) {
+                gui_buffer_append_theme(&output, value);
+                wrote_theme = 1;
+            }
+        } else if (in_gui) {
+            int theme_key = 0;
+            char key_line[1024];
+            snprintf(key_line, sizeof(key_line), "%s", line);
+            char *equals = strchr(key_line, '=');
+            if (line[0] != '\0' && line[0] != ';' && line[0] != '#' && equals != NULL) {
+                equals[0] = '\0';
+                gui_trim(key_line);
+                if (strcmp(key_line, "theme") == 0)
+                    theme_key = 1;
+            }
+            if (!theme_key) {
+                gui_buffer_append_range(&output, source, line_start, raw_length);
+            } else if (!wrote_theme) {
+                gui_buffer_append_theme(&output, value);
+                wrote_theme = 1;
+            }
+        } else {
+            gui_buffer_append_range(&output, source, line_start, raw_length);
+        }
+    }
+    if (!saw_gui) {
+        char *text = output.text;
+        if (text != NULL && output.length > 0 && text[output.length - 1] != '\n')
+            gui_buffer_append(&output, "\n");
+        gui_buffer_append(&output, "[gui]\n");
+        gui_buffer_append_theme(&output, value);
+    }
+
+    FILE *stream = fopen(path, "wb");
+    int saved = GUI_FAILED;
+    if (stream != NULL) {
+        size_t written = fwrite(output.text, 1, (size_t)output.length, stream);
+        saved = written == (size_t)output.length ? GUI_OK : GUI_FAILED;
+        fclose(stream);
+    }
+    free(output.text);
+    if (existing != NULL)
+        free(existing);
+    return saved;
+}
+
 void gui_model_init(GuiModel *model)
 {
     memset(model, 0, sizeof(*model));
     igi1vm_init();
+    gui_model_load_settings(model);
     snprintf(model->status, sizeof(model->status),
              "Open a .qvm image or assemble a .qas script to begin.");
 }
@@ -334,56 +554,38 @@ const char *gui_stack_type_name(int32_t type_tag)
 
 const GuiOpcodeRow *gui_opcode_table(void)
 {
-    static const GuiOpcodeRow table[GUI_OPCODE_ROWS] = {
-        { 0x00, "BRK", "1", "-", "- (sets stop)", "Qvm_OpBrk 0x004BEC80", "BREAK" },
-        { 0x01, "NOP", "1", "-", "no-op", "Qvm_OpNop 0x004BEC70", "IGNORE" },
-        { 0x02, "PUSH", "1 + 4", "signed imm32", "... -> ... i", "Qvm_OpPush 0x004BE8F0", "CONST" },
-        { 0x03, "PUSHB", "1 + 1", "imm8", "... -> ... i", "Qvm_OpPushB 0x004BE870", "CONST compact" },
-        { 0x04, "PUSHW", "1 + 2", "imm16", "... -> ... i", "Qvm_OpPushW 0x004BE8B0", "CONST compact" },
-        { 0x05, "PUSHF", "1 + 4", "float32", "... -> ... r", "Qvm_OpPushF 0x004BE9A0", "CONST float" },
-        { 0x06, "PUSHA", "1 + 4", "address32", "... -> ... a", "Qvm_OpPush 0x004BE8F0", "ADDR" },
-        { 0x07, "PUSHS", "1 + NUL text", "inline string", "... -> ... s", "Qvm_OpPushS 0x004BE9D0", "-" },
-        { 0x08, "PUSHSI", "1 + 4", "string index", "... -> ... s", "Qvm_OpPushIndexed 0x004BEA30", "-" },
-        { 0x09, "PUSHSIB", "1 + 1", "imm8 index", "... -> ... s", "Qvm_OpPushIndexed 0x004BEA30", "-" },
-        { 0x0a, "PUSHSIW", "1 + 2", "imm16 index", "... -> ... s", "Qvm_OpPushIndexed 0x004BEA30", "-" },
-        { 0x0b, "PUSHI", "1 + 4", "identifier index", "... -> ... id", "Qvm_OpPushS 0x004BE9D0", "-" },
-        { 0x0c, "PUSHII", "1 + 4", "imm32 index", "... -> ... id", "Qvm_OpPushIndexed 0x004BEA30", "-" },
-        { 0x0d, "PUSHIIB", "1 + 1", "imm8 index", "... -> ... id", "Qvm_OpPushIndexed 0x004BEA30", "-" },
-        { 0x0e, "PUSHIIW", "1 + 2", "imm16 index", "... -> ... id", "Qvm_OpPushIndexed 0x004BEA30", "-" },
-        { 0x0f, "PUSH0", "1", "-", "... -> ... 0", "Qvm_OpPush0 0x004BE830", "CONST 0" },
-        { 0x10, "PUSH1", "1", "-", "... -> ... 1", "Qvm_OpPush1 0x004BE810", "CONST 1" },
-        { 0x11, "PUSHM", "1", "-", "... -> ... -1", "Qvm_OpPushM 0x004BE850", "CONST -1" },
-        { 0x12, "POP", "1", "-", "... v -> ...", "Qvm_OpPop 0x004BD860", "POP" },
-        { 0x13, "RET", "1", "-", "trap", "Qvm_OpIllegal 0x004BEC90", "LEAVE" },
-        { 0x14, "BRA", "1 + 4", "signed rel32", "... -> ...", "Qvm_OpBranch 0x004BD730", "JUMP" },
-        { 0x15, "BF", "1 + 4", "signed rel32", "cond -> ...", "Qvm_OpBranch 0x004BD730", "conditional JUMP" },
-        { 0x16, "BT", "1 + 4", "signed rel32", "cond -> ...", "Qvm_OpBranch 0x004BD730", "conditional JUMP" },
-        { 0x17, "JSR", "1", "-", "trap", "Qvm_OpIllegal 0x004BEC90", "CALL near" },
-        { 0x18, "CALL", "1 + 4 + 4n", "arg count + targets", "... id -> ... result", "Qvm_OpCall 0x004BD880", "CALL / NATIVE" },
-        { 0x19, "ADD", "1", "-", "a b -> a+b", "Qvm_OpBinary 0x004BDC40", "ADD" },
-        { 0x1a, "SUB", "1", "-", "a b -> a-b", "Qvm_OpBinary 0x004BDC40", "SUB" },
-        { 0x1b, "MUL", "1", "-", "a b -> a*b", "Qvm_OpBinary 0x004BDC40", "MULF / MULI" },
-        { 0x1c, "DIV", "1", "-", "a b -> a/b", "Qvm_OpBinary 0x004BDC40", "DIVF / DIVI" },
-        { 0x1d, "SHL", "1", "-", "a b -> a<<b", "Qvm_OpBinary 0x004BDC40", "-" },
-        { 0x1e, "SHR", "1", "-", "a b -> a>>b", "Qvm_OpBinary 0x004BDC40", "-" },
-        { 0x1f, "AND", "1", "-", "a b -> a&b", "Qvm_OpBinary 0x004BDC40", "BAND" },
-        { 0x20, "OR", "1", "-", "a b -> a|b", "Qvm_OpBinary 0x004BDC40", "BOR" },
-        { 0x21, "XOR", "1", "-", "a b -> a^b", "Qvm_OpBinary 0x004BDC40", "BXOR" },
-        { 0x22, "LAND", "1", "-", "a b -> a&&b", "Qvm_OpBinary 0x004BDC40", "short-circuit" },
-        { 0x23, "LOR", "1", "-", "a b -> a||b", "Qvm_OpBinary 0x004BDC40", "short-circuit" },
-        { 0x24, "EQ", "1", "-", "a b -> a==b", "Qvm_OpBinary 0x004BDC40", "EQ / EQF" },
-        { 0x25, "NE", "1", "-", "a b -> a!=b", "Qvm_OpBinary 0x004BDC40", "NE / NEF" },
-        { 0x26, "LT", "1", "-", "a b -> a<b", "Qvm_OpBinary 0x004BDC40", "LTI / LTF" },
-        { 0x27, "LE", "1", "-", "a b -> a<=b", "Qvm_OpBinary 0x004BDC40", "LEI / LEF" },
-        { 0x28, "GT", "1", "-", "a b -> a>b", "Qvm_OpBinary 0x004BDC40", "GTI / GTF" },
-        { 0x29, "GE", "1", "-", "a b -> a>=b", "Qvm_OpBinary 0x004BDC40", "GEI / GEF" },
-        { 0x2a, "ASSIGN", "1", "-", "value lvalue -> value", "Qvm_OpAssign 0x004BDA60", "STORE" },
-        { 0x2b, "PLUS", "1", "-", "a -> +a", "Qvm_OpUnary 0x004BE6A0", "-" },
-        { 0x2c, "MINUS", "1", "-", "a -> -a", "Qvm_OpUnary 0x004BE6A0", "NEG" },
-        { 0x2d, "INV", "1", "-", "a -> ~a", "Qvm_OpUnary 0x004BE6A0", "BCOM" },
-        { 0x2e, "NOT", "1", "-", "a -> !a", "Qvm_OpUnary 0x004BE6A0", "compare-to-zero" },
-        { 0x2f, "BLK", "1 + 4", "signed rel32", "... -> ...", "Qvm_OpBlk 0x004BE980", "block skip" },
-        { 0x30, "ILLEGAL", "1", "-", "trap", "Qvm_OpNotImplemented 0x004BC950", "UNDEF" },
-    };
-    return table;
+    return gui_opcode_rows;
 }
+
+static int gui_text_contains_ignore_case(const char *text, const char *needle)
+{
+    if (needle == NULL || needle[0] == '\0')
+        return 1;
+    size_t needle_length = strlen(needle);
+    for (size_t index = 0; text[index] != '\0'; index++) {
+        size_t matched = 0;
+        while (matched < needle_length && text[index + matched] != '\0' &&
+               tolower((unsigned char)text[index + matched]) ==
+                   tolower((unsigned char)needle[matched]))
+            matched++;
+        if (matched == needle_length)
+            return 1;
+    }
+    return 0;
+}
+
+int gui_opcode_row_matches(const GuiOpcodeRow *row, const char *filter)
+{
+    if (row == NULL)
+        return 0;
+    if (filter == NULL || filter[0] == '\0')
+        return 1;
+    char code[8];
+    char haystack[512];
+    snprintf(code, sizeof(code), "0x%02X", (unsigned)row->code);
+    snprintf(haystack, sizeof(haystack), "%s %s %s %s %s %s %s %s",
+             code, row->mnemonic, row->encoding, row->operand, row->stack,
+             row->handler, row->quake, row->notes);
+    return gui_text_contains_ignore_case(haystack, filter);
+}
+
