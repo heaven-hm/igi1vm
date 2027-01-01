@@ -43,7 +43,7 @@ runtime through libunicorn.
 | --- | --- |
 | **Assembler** | `QvmAsm_Assemble` (`0x004BB270`) parses QVM assembly, resolves labels, strings and identifiers, and writes a complete `LOOP` image with its identifier and string tables. |
 | **Disassembler** | The recovered `QvmDis_*` handlers (`0x004C10E0`) walk a `.qvm` image and emit the same text dialect, so disassemble then assemble reproduces the input byte for byte. |
-| **QSC decompiler** | `igi1vm --qsc` lifts a `.qvm` image back into readable QSC script source (calls, arithmetic, `if`/`else`, `while`, strings, floats), matching the web QVM editor's decompiler on every retail image; `igi1vm_compile_qsc` compiles QSC back through the recovered `QvmAsm_Assemble`, so QVM to QSC to QVM round-trips byte for byte. |
+| **QSC decompiler** | `igi1vm --qsc` lifts a `.qvm` image back into readable QSC script source (calls, arithmetic, `if`/`else`, `while`, strings, floats); `igi1vm_compile_qsc` compiles QSC back with the recovered `QscGen_Compile` (`0x004BBCB0`) and `QvmAsm_Assemble` (`0x004BB270`), so QVM to QSC to QVM round-trips byte for byte on the retail corpus. |
 | **Virtual machine** | `Qvm_Load`, `Qvm_Run` and `Qvm_Execute` (`0x004BD220`, `0x004BD080`, `0x004BCFD0`) execute bytecode on the original 32-bit stack machine with the original opcode handlers, symbol resolution and error paths. |
 | **Inspector** | Prints the `LOOP` header, identifier and string tables, and a decoded instruction count. |
 | **q3asm-style CLI** | Familiar `-o`, `-d`, `-r`, `-i` and `-L` flags, plus subcommands for scripts and automation. |
@@ -233,10 +233,11 @@ The assembler produces the `LOOP` header, identifier and string tables, and the
 bytecode region. The disassembler reads the same structures back and prints each
 instruction through the recovered `QvmDis_*` handlers. The QSC decompiler walks
 the same bytecode with an expression stack and rebuilds the script statements
-(calls, assignments, `if`/`else`, `while`); `igi1vm_compile_qsc` parses that
-source on the host, emits QVM assembly and hands it to the recovered
-`QvmAsm_Assemble`. The VM loads an image, resolves symbols and dispatches
-opcodes through the recovered handler table.
+(calls, assignments, `if`/`else`, `while`); `igi1vm_compile_qsc` feeds that
+source to the recovered `QscGen_Compile` — the game's own lexer, parser and
+assembly writer — and hands its output to the recovered `QvmAsm_Assemble`. The
+VM loads an image, resolves symbols and dispatches opcodes through the recovered
+handler table.
 
 <a id="gui"></a>
 
@@ -338,11 +339,11 @@ byte-identical image, decompile to QSC and run.
 
 `build/igi1vm_qsc_tests` covers the QSC decompiler and compiler: golden text
 equal to the web QSC/QVM editor's `qvm_native decompile` output, a byte-identical
-QVM to QSC to QVM round trip through the recovered assembler, and rejection of
-truncated images, bad signatures, CALL blocks without their skip branch,
-unsupported opcodes and malformed QSC source. Across the retail corpus every
-valid `.qvm` image matches the web decompiler byte for byte and round-trips
-byte-identically.
+QVM to QSC to QVM round trip through the recovered `QscGen_Compile` and
+`QvmAsm_Assemble`, and rejection of truncated images, bad signatures, CALL blocks
+without their skip branch, unsupported opcodes and malformed QSC source. Across
+the retail corpus (995 of 997 images; two carry a non-IGI1 signature) every
+valid `.qvm` image decompiles and recompiles byte-identically.
 
 `tests/fuzz_qvm.py` is the seeded differential harness. Its `arith`,
 `branch` and `float` suites generate integer, control-flow and float programs

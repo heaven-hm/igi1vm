@@ -2,8 +2,9 @@
  * QVM -> QSC decompiler tests.
  *
  * Golden output is the text the web QSC/QVM editor (qvm_native decompile)
- * produces for the same images; the round-trip cases compile QSC through
- * the QSC->QVM assembly emitter and the recovered QvmAsm_Assemble.
+ * produces for the same images; the round-trip cases compile QSC with the
+ * recovered QscGen_Compile (the game's own lexer, parser and assembly writer)
+ * and the recovered QvmAsm_Assemble.
  */
 #define _DARWIN_C_SOURCE
 #include <stdint.h>

@@ -122,16 +122,10 @@ char *qvm_decompile_qsc(const qvm_image *image, char *error, size_t error_size);
 int qvm_images_equivalent(const qvm_image *original, const qvm_image *rebuilt,
                           char *error, size_t error_size);
 
-/* Run the ported QSC lexer and parser over a source buffer.  This is the
- * syntax gate the decompiler tests use to prove the emitted text is valid
- * QSC; returns 1 when the source parses. */
+/* Run the recovered QSC compiler over a source buffer.  This is the syntax
+ * gate the decompiler tests use to prove the emitted text is valid QSC;
+ * returns 1 when the source compiles without an error report. */
 int qsc_source_parses(const char *source, size_t length,
                       char *error, size_t error_size);
-
-/* Compile QSC source into QVM assembly text for the recovered QVM
- * assembler (QvmAsm_Assemble).  Returns a malloc'd string or NULL with
- * `error` set. */
-char *qsc_compile_to_assembly(const char *source, size_t length,
-                              char *error, size_t error_size);
 
 #endif

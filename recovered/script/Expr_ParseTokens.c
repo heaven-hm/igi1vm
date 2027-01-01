@@ -57,7 +57,7 @@ label_004b9cfa:
   }
   uintValue8 = 0;
 switchTable_004b9d2a_switchD:
-  switch(uintValue1) {
+  switch(uintValue8) {
   default:
 switchTable_004b9d2a_caseD_0:
     localVar_8 = 1;
