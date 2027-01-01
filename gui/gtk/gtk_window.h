@@ -35,6 +35,9 @@ GtkWidget *igi_gtk_window_panel_area(IgiGtkWindow *window);
 /* Render the window's current frame to a PNG (used by --shot). */
 int igi_gtk_window_save_screenshot(IgiGtkWindow *window, const char *path);
 
+/* Write the OUTPUT panel lines to `path` (used by --output / --shot). */
+int igi_gtk_window_write_output(IgiGtkWindow *window, const char *path);
+
 /* Install the keyboard accelerators on the application. */
 void igi_gtk_window_install_accelerators(GtkApplication *application);
 

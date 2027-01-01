@@ -122,6 +122,9 @@ igi1vm -d config.qvm -o config.qas
 # Decompile a .qvm image into readable QSC script source
 igi1vm --qsc config.qvm -o config.qsc
 
+# Compile QSC script source back into a .qvm image
+igi1vm -o config.qvm config.qsc
+
 # Execute a .qvm image with the recovered VM
 igi1vm -r script.qvm
 

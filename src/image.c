@@ -189,3 +189,58 @@ igi1vm_status igi1vm_inspect(const char *input_qvm_path,
     free(bytes);
     return IGI1VM_OK;
 }
+
+/* ---- image layout validation -------------------------------------------- */
+
+static int section_within_image(const uint8_t *bytes, size_t length,
+                                uint32_t offset_field, uint32_t size_field,
+                                const char *label, char *error,
+                                size_t error_size)
+{
+    uint32_t offset = read_u32(bytes, offset_field);
+    uint32_t size = read_u32(bytes, size_field);
+    if (size == 0)
+        return 1;
+    if ((uint64_t)offset + size > (uint64_t)length) {
+        set_error(error, error_size,
+                  "%s section outside the image (%u+%u of %zu bytes)",
+                  label, offset, size, length);
+        return 0;
+    }
+    return 1;
+}
+
+int igi1vm_check_image_layout(const uint8_t *bytes, size_t length,
+                              char *error, size_t error_size)
+{
+    if (length < 60 || memcmp(bytes, "LOOP", 4) != 0) {
+        set_error(error, error_size, "not a QVM image (expected LOOP header)");
+        return 0;
+    }
+    uint32_t version_major = read_u32(bytes, 0x04);
+    uint32_t version_minor = read_u32(bytes, 0x08);
+    if (version_major != 8 || (version_minor != 5 && version_minor != 7)) {
+        set_error(error, error_size, "unsupported QVM version %u.%u (expected 8.5 or 8.7)",
+                  version_major, version_minor);
+        return 0;
+    }
+    if (version_minor == 7 && length < 64) {
+        set_error(error, error_size, "truncated 8.7 QVM header (need 64 bytes)");
+        return 0;
+    }
+    if (!section_within_image(bytes, length, 0x0C, 0x14, "identifier offset", error, error_size))
+        return 0;
+    if (!section_within_image(bytes, length, 0x10, 0x18, "identifier text", error, error_size))
+        return 0;
+    if (!section_within_image(bytes, length, 0x1C, 0x24, "string offset", error, error_size))
+        return 0;
+    if (!section_within_image(bytes, length, 0x20, 0x28, "string text", error, error_size))
+        return 0;
+    if (!section_within_image(bytes, length, 0x2C, 0x30, "code", error, error_size))
+        return 0;
+    if (read_u32(bytes, 0x30) == 0) {
+        set_error(error, error_size, "empty code section");
+        return 0;
+    }
+    return 1;
+}

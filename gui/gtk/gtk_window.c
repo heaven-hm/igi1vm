@@ -1783,6 +1783,25 @@ int igi_gtk_window_save_screenshot(IgiGtkWindow *window, const char *path)
     return saved;
 }
 
+int igi_gtk_window_write_output(IgiGtkWindow *window, const char *path)
+{
+    if (window == NULL || path == NULL || window->output_panel == NULL)
+        return 0;
+    const IgiOutputLog *log = igi_output_panel_log(window->output_panel);
+    if (log == NULL)
+        return 0;
+    FILE *stream = fopen(path, "w");
+    if (stream == NULL)
+        return 0;
+    for (size_t index = 0; index < log->count; index++) {
+        const IgiOutputEntry *entry = &log->entries[index];
+        fprintf(stream, "#%04llu  %s\n", (unsigned long long)entry->sequence,
+                entry->text);
+    }
+    fclose(stream);
+    return 1;
+}
+
 void igi_gtk_window_install_accelerators(GtkApplication *application)
 {
     gtk_application_set_accels_for_action(application, "win.open",

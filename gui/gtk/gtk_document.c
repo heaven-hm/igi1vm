@@ -206,6 +206,22 @@ int igi_gtk_document_open(IgiGtkDocument *document, const char *path,
     size_t text_length = 0;
     char open_message[IGI_GTK_MESSAGE_CHARS] = "";
 
+    /* A .qvm that does not carry the LOOP header is a broken image, not a
+     * source file: report it instead of opening the binary as text. */
+    if (has_extension(path, ".qvm") && !igi_gtk_file_is_qvm_image(path)) {
+        char detail[IGI_GTK_MESSAGE_CHARS];
+        FILE *probe = fopen(path, "rb");
+        if (probe == NULL) {
+            snprintf(detail, sizeof(detail), "cannot open '%s'", path);
+        } else {
+            fclose(probe);
+            snprintf(detail, sizeof(detail),
+                     "%s is not a QVM image (expected a LOOP header)", path);
+        }
+        set_message(message, message_size, detail);
+        return 0;
+    }
+
     if (igi_gtk_file_is_qvm_image(path)) {
         char scratch[IGI_GTK_PATH_CHARS];
         if (!make_scratch_path(scratch, sizeof(scratch))) {
