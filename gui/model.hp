@@ -21,6 +21,18 @@
 #define GUI_OK 1
 #define GUI_FAILED 0
 
+/* Instructions a Run press may execute before it pauses and hands control
+ * back to the window loop, so an endless loop cannot freeze the GUI. */
+#define GUI_STEP_BUDGET 200000
+
+/* Where the run pane stands after the last load, step or run. */
+#define GUI_OUTCOME_NONE 0
+#define GUI_OUTCOME_LOADED 1
+#define GUI_OUTCOME_STEPPED 2
+#define GUI_OUTCOME_STOPPED 3
+#define GUI_OUTCOME_ERROR 4
+#define GUI_OUTCOME_BUDGET 5
+
 /* One disassembly line, addressed as a slice of the loaded .qas text. */
 typedef struct GuiDisassemblyRow {
     int number;
@@ -52,8 +64,12 @@ typedef struct GuiModel {
 
     igi1vm_image_info image_info;
     igi1vm_vm_snapshot snapshot;
+    CPLUS_NULLABLE igi1vm_vm *vm_session;
     int has_image;
     int has_snapshot;
+    int has_vm;
+    int outcome;
+    int32_t instructions_executed;
     int roundtrip_ok;
 } GuiModel;
 
@@ -68,13 +84,24 @@ int gui_model_open_qvm(GuiModel *model, const char *qvm_path);
 int gui_model_disassemble(GuiModel *model);
 /* Assemble model->qas_path into model->qvm_path through the recovered assembler. */
 int gui_model_assemble(GuiModel *model);
-/* Run the image and capture pc, sp, tsp, error and the operand stack. */
+/* Load the image into a fresh live VM session at pc 0 and show that state. */
+int gui_model_load_vm(GuiModel *model);
+/* Execute one instruction in the live session and refresh the snapshot. */
+int gui_model_step(GuiModel *model);
+/* Run the image to BRK (or the step budget) and capture pc, sp, tsp, error
+ * and the operand stack.  Starts a fresh session when none is runnable. */
 int gui_model_run(GuiModel *model);
+/* Close the session and reload the image at pc 0. */
+int gui_model_reset_vm(GuiModel *model);
+/* Release the session, if any. */
+void gui_model_close_vm(GuiModel *model);
 /* Disassemble, reassemble and compare the two images byte for byte. */
 int gui_model_verify_roundtrip(GuiModel *model);
 
 const char *gui_model_row_text(const GuiModel *model, int row_index);
 const GuiOpcodeRow *gui_opcode_table(void);
 const char *gui_stack_type_name(int32_t type_tag);
+const char *gui_vm_error_name(int32_t error);
+const char *gui_outcome_name(int outcome);
 
 #endif
