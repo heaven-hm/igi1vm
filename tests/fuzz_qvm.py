@@ -341,38 +341,42 @@ def run_igi1vm(path: Path) -> dict:
 
 
 class RetailOracle:
-    """The retail Qvm_Run in Unicorn, with the loaded image cached."""
+    """The retail Qvm_Run in Unicorn.
+
+    The PE image is parsed once; every case runs in a fresh Unicorn instance
+    because the retail image raises a CPU exception on some programs (divide by
+    zero) and a reused emulator keeps that CPU state.
+    """
 
     def __init__(self, exe: Path) -> None:
         import pefile
-        from unicorn import Uc, UC_ARCH_X86, UC_MODE_32
 
         self.pe = pefile.PE(str(exe))
         self.base = self.pe.OPTIONAL_HEADER.ImageBase
         self.image = self.pe.get_memory_mapped_image()
-        self.uc = Uc(UC_ARCH_X86, UC_MODE_32)
-        size = (self.pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF
-        self.uc.mem_map(self.base, size)
-        self.uc.mem_write(self.base, self.image)
-        self.uc.mem_map(0x70000000, 0x100000)
-        self.uc.mem_map(0x7D000000, 0x1000)
-        self.qvm, self.code_addr, self.stack, self.types = 0x1000000, 0x1100000, 0x1200000, 0x1300000
-        self.thunk = 0x1400000
-        for page in (self.qvm, self.code_addr, self.stack, self.types, self.thunk):
-            self.uc.mem_map(page, 0x1000)
-        self.uc.mem_write(0x7D000000, b"\xF4")
+        self.size = (self.pe.OPTIONAL_HEADER.SizeOfImage + 0xFFF) & ~0xFFF
+        self.qvm, self.code_addr, self.stack = 0x1000000, 0x1100000, 0x1200000
+        self.types, self.thunk = 0x1300000, 0x1400000
         thunk_code = bytearray()
         thunk_code += b"\xe8" + struct.pack("<i", 0x004BD430 - (self.thunk + 5))
         thunk_code += b"\x8b\x44\x24\x04\x50"
         thunk_code += b"\xe8" + struct.pack("<i", 0x004BD080 - (self.thunk + len(thunk_code) + 5))
         thunk_code += b"\x83\xc4\x04\xc3"
-        self.uc.mem_write(self.thunk, bytes(thunk_code))
+        self.thunk_code = bytes(thunk_code)
 
     def run(self, code: bytes) -> dict:
-        from unicorn import UcError, UC_MODE_32
+        from unicorn import Uc, UcError, UC_ARCH_X86, UC_MODE_32
         from unicorn.x86_const import UC_X86_REG_EIP, UC_X86_REG_ESP
 
-        uc = self.uc
+        uc = Uc(UC_ARCH_X86, UC_MODE_32)
+        uc.mem_map(self.base, self.size)
+        uc.mem_write(self.base, self.image)
+        uc.mem_map(0x70000000, 0x100000)
+        uc.mem_map(0x7D000000, 0x1000)
+        for page in (self.qvm, self.code_addr, self.stack, self.types, self.thunk):
+            uc.mem_map(page, 0x1000)
+        uc.mem_write(0x7D000000, b"\xF4")
+        uc.mem_write(self.thunk, self.thunk_code)
         struct_bytes = bytearray(0x500)
         struct.pack_into("<I", struct_bytes, 0x00, self.code_addr)
         struct.pack_into("<I", struct_bytes, 0x04, len(code))
@@ -384,8 +388,6 @@ class RetailOracle:
         struct.pack_into("<I", struct_bytes, 0x28, self.types)
         uc.mem_write(self.qvm, bytes(struct_bytes))
         uc.mem_write(self.code_addr, code)
-        uc.mem_write(self.stack, b"\0" * 0x900)
-        uc.mem_write(self.types, b"\0" * 0x900)
         esp = 0x700FF000
         for value in (self.qvm, 0x7D000000):
             esp -= 4
