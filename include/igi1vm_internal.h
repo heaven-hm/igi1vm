@@ -73,4 +73,7 @@ void igi1vm_clear_recovered_error(void);
 const char *igi1vm_path_translate(const char *game_path, char *buffer,
                                    size_t buffer_size);
 
+/* Flush and close any host file handles left open by a recovered command. */
+void igi1vm_close_host_files(void);
+
 #endif

@@ -27,6 +27,7 @@ static void print_usage(FILE *stream)
         "  -r, --run               load and run a .qvm image\n"
         "  -i, --inspect           inspect a .qvm header and tables\n"
         "  -L, --listing           include byte offsets in disassembly output\n"
+        "  --state                 after -r, print VM snapshot JSON\n"
         "  -v, --version           print version and recovered-native provenance\n"
         "  -h, --help              print this message\n"
         "\n"
@@ -79,6 +80,7 @@ int main(int argc, char **argv)
     command_mode mode = MODE_ASSEMBLE;
     int mode_set = 0;
     int listing = 0;
+    int state_requested = 0;
     const char *output_path = NULL;
     const char *input_path = NULL;
 
@@ -116,6 +118,8 @@ int main(int argc, char **argv)
             mode_set = 1;
         } else if (strcmp(argument, "-L") == 0 || strcmp(argument, "--listing") == 0) {
             listing = 1;
+        } else if (strcmp(argument, "--state") == 0) {
+            state_requested = 1;
         } else if (strcmp(argument, "-h") == 0 || strcmp(argument, "--help") == 0) {
             printf("%s\n\n", igi1vm_banner());
             print_usage(stdout);
@@ -152,7 +156,27 @@ int main(int argc, char **argv)
         if (status == IGI1VM_OK)
             printf("disassemble %s -> %s\n", input_path, output_path ? output_path : "(.qas)");
     } else if (mode == MODE_RUN) {
-        status = igi1vm_run(input_path, error, sizeof error);
+        if (state_requested) {
+            igi1vm_vm_snapshot snapshot;
+            status = igi1vm_run_snapshot(input_path, &snapshot, error, sizeof error);
+            printf("{\"status\":\"%s\",\"error\":\"%s\",\"pc\":%d,\"sp\":%d,"
+                   "\"tsp\":%d,\"error_code\":%d,\"stop\":%d,\"code_size\":%d,"
+                   "\"stack_size\":%d,\"stack_depth\":%d,\"stack_values\":[",
+                   status == IGI1VM_OK ? "ok" : "error", error, snapshot.pc,
+                   snapshot.sp, snapshot.tsp, snapshot.error, snapshot.stop,
+                   snapshot.code_size, snapshot.stack_size, snapshot.stack_depth);
+            int count = snapshot.stack_depth < IGI1VM_SNAPSHOT_STACK_CELLS
+                            ? snapshot.stack_depth
+                            : IGI1VM_SNAPSHOT_STACK_CELLS;
+            for (int index = 0; index < count; index++)
+                printf("%s%d", index ? "," : "", snapshot.stack_values[index]);
+            printf("],\"stack_types\":[");
+            for (int index = 0; index < count; index++)
+                printf("%s%d", index ? "," : "", snapshot.stack_types[index]);
+            printf("]}\n");
+        } else {
+            status = igi1vm_run(input_path, error, sizeof error);
+        }
     } else {
         status = igi1vm_inspect(input_path, error, sizeof error);
     }
