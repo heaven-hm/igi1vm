@@ -396,15 +396,17 @@ label_004be4bc:
   case 0x20:
   case 0x21:
     goto switchTable_004bdf96_caseD_1d;
+  /* Retail tests C3 for each operand against 0.0, so an unordered operand
+     reads as equal to zero: LAND and LOR both yield 0 for a NaN. */
   case 0x22:
-    if ((floatA != 0.0) && (floatB != 0.0)) {
+    if (!unordered && floatA != 0.0 && floatB != 0.0) {
       Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(1));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
     }
     goto label_004be07c;
   case 0x23:
-    if ((floatA == 0.0) && (floatB == 0.0)) {
+    if (unordered || (floatA == 0.0 && floatB == 0.0)) {
       Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((inStack00001028)))), (int)(0));
       inStack00001028[5] = inStack00001028[5] + 1;
       return 0;
