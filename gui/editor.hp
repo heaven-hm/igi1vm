@@ -3,9 +3,13 @@
  * toolchain actions that act on it (open a .qsc/.qas source, decompile a .qvm
  * into QSC text, save the text, compile it to a .qvm).
  *
- * The document is a flat line table so the GUI can draw one editable row per
- * line with a line number and an opcode column.  Everything that touches the
- * QVM format goes through the public C API in include/igi1vm.h.
+ * The buffer holds either QSC script source or QVM assembly text: a .qvm image
+ * opens as QSC through igi1vm_decompile_qsc, and the compiler is chosen from
+ * the buffer's content (QSC through igi1vm_compile_qsc, assembly through the
+ * recovered igi1vm_compile).  The document is a flat line table so the GUI can
+ * draw one editable row per line with a line number and an opcode column.
+ * Everything that touches the QVM format goes through the public C API in
+ * include/igi1vm.h.
  */
 #ifndef IGI1VM_GUI_EDITOR_HP
 #define IGI1VM_GUI_EDITOR_HP
@@ -61,6 +65,7 @@ class GuiEditor {
     int redo_caret[GUI_UNDO_LEVELS];
     int show_line_numbers;
     int show_opcodes;
+    int source_is_assembly;
     int log_count;
     char log_entries[GUI_EDITOR_LOG_LINES * GUI_EDITOR_MESSAGE_CHARS];
     char message[GUI_EDITOR_MESSAGE_CHARS];
@@ -70,7 +75,10 @@ public:
     void init(void);
     void reset(void);
     int open_source(const char *file_path);
+    /* Open a .qvm image as QSC source through igi1vm_decompile_qsc. */
     int open_image(const char *qvm_path);
+    int open_image_qsc(const char *qvm_path);
+    /* Open a .qvm image as QVM assembly text through igi1vm_decompile. */
     int open_image_listing(const char *qvm_path, int include_offsets);
     int save_source(void);
     int save_source_as(const char *file_path);

@@ -217,7 +217,7 @@ int GuiApp::decompile_editor(void)
         editor->record("Open a .qvm image before decompiling to QSC.");
         return GUI_EDITOR_FAILED;
     }
-    return editor->open_image_listing(qvm_path, this->listing);
+    return editor->open_image_qsc(qvm_path);
 }
 
 int GuiApp::compile_editor_to(const char *qvm_path)
@@ -1066,7 +1066,7 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
                              GUI_COLOR(text_muted));
             nk_layout_row_dynamic(ctx, 20.0f, 1);
             nk_label_colored(ctx, "Open loads a .qsc/.qas source or a .qvm image; a .qvm is "
-                                   "disassembled into this buffer. Compile assembles it back.",
+                                   "decompiled to QSC in this buffer. Compile builds it back.",
                              NK_TEXT_LEFT, GUI_COLOR(text_dim));
         } else {
             float row_width = width - 230.0f;

@@ -14,7 +14,33 @@
 #endif
 
 #include "editor.hp"
+#include "model.hp"
+#include "opcode_table.hp"
 #include "syntax.hp"
+
+/* A decompiled image reads as QVM assembly when its first word is an opcode
+ * mnemonic from the generated table; anything else is QSC script source. */
+static int editor_text_is_assembly(const char *text)
+{
+    const char *cursor = text;
+    while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n')
+        cursor++;
+    int length = 0;
+    while (cursor[length] != '\0' && cursor[length] != ' ' && cursor[length] != '\t' &&
+           cursor[length] != '\r' && cursor[length] != '\n' && length < 31)
+        length++;
+    if (length == 0)
+        return 0;
+    char word[32];
+    for (int index = 0; index < length; index++)
+        word[index] = cursor[index];
+    word[length] = '\0';
+    for (int index = 0; index < GUI_OPCODE_ROWS; index++) {
+        if (strcmp(gui_opcode_rows[index].mnemonic, word) == 0)
+            return 1;
+    }
+    return 0;
+}
 
 static void editor_free_snapshot(char *CPLUS_NULLABLE *slot)
 {
@@ -108,6 +134,7 @@ void GuiEditor::init(void)
     this->reset();
     this->show_line_numbers = 1;
     this->show_opcodes = 1;
+    this->source_is_assembly = 0;
     this->log_count = 0;
     snprintf(this->message, sizeof(this->message), "Ready.");
 }
@@ -127,6 +154,7 @@ void GuiEditor::reset(void)
     this->lines[0] = '\0';
     this->line_count = 0;
     this->dirty = 0;
+    this->source_is_assembly = 0;
     this->message[0] = '\0';
 }
 
@@ -366,6 +394,7 @@ int GuiEditor::open_source(const char *file_path)
         return GUI_EDITOR_FAILED;
     }
     snprintf(this->source_path, sizeof(this->source_path), "%s", file_path);
+    this->source_is_assembly = editor_text_is_assembly(this->text);
     this->dirty = 0;
     snprintf(this->message, sizeof(this->message), "Opened %s (%d lines).",
              file_path, this->line_count);
@@ -375,7 +404,39 @@ int GuiEditor::open_source(const char *file_path)
 
 int GuiEditor::open_image(const char *qvm_path)
 {
-    return this->open_image_listing(qvm_path, 0);
+    return this->open_image_qsc(qvm_path);
+}
+
+int GuiEditor::open_image_qsc(const char *qvm_path)
+{
+    char scratch[GUI_EDITOR_PATH_CHARS];
+    editor_temporary_path(scratch, sizeof(scratch), ".qsc");
+    char api_message[512] = { 0 };
+    igi1vm_status result = igi1vm_decompile_qsc(qvm_path, scratch, api_message,
+                                                sizeof(api_message));
+    if (result != IGI1VM_OK) {
+        remove(scratch);
+        snprintf(this->message, sizeof(this->message), "%s",
+                 api_message[0] != '\0' ? api_message : "QSC decompilation failed.");
+        this->record(this->message);
+        return GUI_EDITOR_FAILED;
+    }
+    int read_ok = this->read_document(scratch);
+    remove(scratch);
+    if (read_ok != GUI_EDITOR_OK) {
+        this->record("The decompiled QSC source could not be read back.");
+        return GUI_EDITOR_FAILED;
+    }
+    snprintf(this->source_path, sizeof(this->source_path), "%s", qvm_path);
+    int length = (int)strlen(this->source_path);
+    if (length > 5 && strcmp(this->source_path + length - 4, ".qvm") == 0)
+        snprintf(this->source_path + length - 4, 5, ".qsc");
+    this->source_is_assembly = 0;
+    this->dirty = 0;
+    snprintf(this->message, sizeof(this->message),
+             "Decompiled %s (%d lines of QSC).", qvm_path, this->line_count);
+    this->record(this->message);
+    return GUI_EDITOR_OK;
 }
 
 int GuiEditor::open_image_listing(const char *qvm_path, int include_offsets)
@@ -401,10 +462,11 @@ int GuiEditor::open_image_listing(const char *qvm_path, int include_offsets)
     snprintf(this->source_path, sizeof(this->source_path), "%s", qvm_path);
     int length = (int)strlen(this->source_path);
     if (length > 5 && strcmp(this->source_path + length - 4, ".qvm") == 0)
-        snprintf(this->source_path + length - 4, 5, ".qsc");
+        snprintf(this->source_path + length - 4, 5, ".qas");
+    this->source_is_assembly = 1;
     this->dirty = 0;
     snprintf(this->message, sizeof(this->message),
-             "Decompiled %s (%d lines of QSC).", qvm_path, this->line_count);
+             "Disassembled %s (%d lines of QVM assembly).", qvm_path, this->line_count);
     this->record(this->message);
     return GUI_EDITOR_OK;
 }
@@ -448,13 +510,17 @@ int GuiEditor::save_source(void)
 
 int GuiEditor::compile_to(const char *qvm_path)
 {
+    int assembly = this->source_is_assembly || editor_text_is_assembly(this->text);
     char scratch[GUI_EDITOR_PATH_CHARS];
-    editor_temporary_path(scratch, sizeof(scratch), ".qas");
+    editor_temporary_path(scratch, sizeof(scratch), assembly ? ".qas" : ".qsc");
     int write_ok = this->write_document(scratch) == GUI_EDITOR_OK;
     if (write_ok) {
         char api_message[512] = { 0 };
-        igi1vm_status result = igi1vm_compile(scratch, qvm_path, api_message,
-                                              sizeof(api_message));
+        igi1vm_status result;
+        if (assembly)
+            result = igi1vm_compile(scratch, qvm_path, api_message, sizeof(api_message));
+        else
+            result = igi1vm_compile_qsc(scratch, qvm_path, api_message, sizeof(api_message));
         if (result != IGI1VM_OK) {
             snprintf(this->message, sizeof(this->message), "%s",
                      api_message[0] != '\0' ? api_message : "Compilation failed.");
@@ -481,7 +547,7 @@ int GuiEditor::validate(void)
     remove(scratch);
     if (ok) {
         snprintf(this->message, sizeof(this->message),
-                 "Validation passed: the QSC source assembles cleanly.");
+                 "Validation passed: the source compiles cleanly.");
         this->record(this->message);
     }
     return ok;
