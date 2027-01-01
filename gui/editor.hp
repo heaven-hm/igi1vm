@@ -44,6 +44,7 @@ public:
     int save_source(void);
     int save_source_as(const char *file_path);
     int compile_to(const char *qvm_path);
+    int validate(void);
     int append_line(const char *text);
     void record(const char *entry);
     int read_document(const char *file_path);

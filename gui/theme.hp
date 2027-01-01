@@ -43,27 +43,27 @@ typedef struct GuiPalette {
 } GuiPalette;
 
 static const GuiPalette gui_dark_palette = {
-    { 8, 15, 28 },      /* backdrop */
-    { 13, 18, 32 },     /* window */
-    { 38, 51, 74 },     /* panel_border */
-    { 20, 28, 44 },     /* input */
-    { 26, 36, 56 },     /* input_hover */
-    { 26, 38, 60 },     /* row_hover */
-    { 30, 58, 95 },     /* row_selected */
-    { 51, 65, 85 },     /* scroll_thumb */
-    { 125, 211, 252 },  /* accent */
-    { 56, 189, 248 },   /* accent_strong */
-    { 226, 232, 240 },  /* text */
-    { 248, 250, 252 },  /* text_bright */
-    { 148, 163, 184 },  /* text_muted */
-    { 100, 116, 139 },  /* text_dim */
-    { 74, 222, 128 },   /* success */
-    { 251, 191, 36 },   /* warning */
-    { 248, 113, 113 },  /* error */
-    { 29, 78, 216 },    /* button */
-    { 37, 99, 235 },    /* button_hover */
-    { 30, 64, 175 },    /* button_active */
-    { 241, 245, 249 },  /* button_text */
+    { 16, 21, 18 },     /* backdrop    #101512 */
+    { 23, 30, 25 },     /* window      #171e19 */
+    { 48, 59, 51 },     /* panel_border #303b33 */
+    { 30, 30, 30 },     /* input       #1e1e1e */
+    { 32, 41, 35 },     /* input_hover #202923 */
+    { 32, 41, 35 },     /* row_hover   #202923 */
+    { 40, 54, 44 },     /* row_selected */
+    { 48, 59, 51 },     /* scroll_thumb #303b33 */
+    { 179, 232, 120 },  /* accent      #b3e878 */
+    { 154, 208, 100 },  /* accent_strong */
+    { 231, 238, 233 },  /* text        #e7eee9 */
+    { 244, 248, 245 },  /* text_bright */
+    { 156, 173, 159 },  /* text_muted  #9cad9f */
+    { 117, 134, 121 },  /* text_dim    #758679 */
+    { 179, 232, 120 },  /* success     #b3e878 */
+    { 233, 193, 90 },   /* warning */
+    { 255, 177, 163 },  /* error       #ffb1a3 */
+    { 23, 30, 25 },     /* button      #171e19 */
+    { 32, 41, 35 },     /* button_hover */
+    { 40, 54, 44 },     /* button_active */
+    { 231, 238, 233 },  /* button_text */
 };
 
 static const GuiPalette gui_light_palette = {
@@ -146,7 +146,8 @@ static void gui_apply_theme(struct nk_context *ctx)
     style->button.text_normal = GUI_COLOR(button_text);
     style->button.text_hover = GUI_COLOR(button_text);
     style->button.text_active = GUI_COLOR(button_text);
-    style->button.border = 0.0f;
+    style->button.border_color = GUI_COLOR(panel_border);
+    style->button.border = 1.0f;
     style->button.rounding = 5.0f;
     style->button.padding = nk_vec2(10.0f, 5.0f);
 
@@ -167,11 +168,11 @@ static void gui_apply_theme(struct nk_context *ctx)
     style->selectable.padding = nk_vec2(2.0f, 2.0f);
 
     style->edit.normal = nk_style_item_color(GUI_COLOR(input));
-    style->edit.hover = nk_style_item_color(GUI_COLOR(input_hover));
-    style->edit.active = nk_style_item_color(GUI_COLOR(input_hover));
-    style->edit.border_color = GUI_COLOR(panel_border);
-    style->edit.border = 1.0f;
-    style->edit.rounding = 4.0f;
+    style->edit.hover = nk_style_item_color(GUI_COLOR(input));
+    style->edit.active = nk_style_item_color(GUI_COLOR(input));
+    style->edit.border_color = GUI_COLOR(input);
+    style->edit.border = 0.0f;
+    style->edit.rounding = 0.0f;
     style->edit.text_normal = GUI_COLOR(text);
     style->edit.text_hover = GUI_COLOR(text_bright);
     style->edit.text_active = GUI_COLOR(text_bright);
@@ -183,7 +184,7 @@ static void gui_apply_theme(struct nk_context *ctx)
     style->edit.cursor_hover = GUI_COLOR(accent);
     style->edit.cursor_text_normal = GUI_COLOR(window);
     style->edit.cursor_text_hover = GUI_COLOR(window);
-    style->edit.padding = nk_vec2(6.0f, 4.0f);
+    style->edit.padding = nk_vec2(4.0f, 2.0f);
 
     style->scrollv.normal = nk_style_item_color(GUI_COLOR(window));
     style->scrollv.hover = nk_style_item_color(GUI_COLOR(window));

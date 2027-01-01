@@ -49,9 +49,17 @@ static int editor_read_file(const char *file_path, char *CPLUS_NULLABLE *out_tex
 
 static void editor_temporary_path(char *buffer, int size, const char *suffix)
 {
+#ifdef _WIN32
+    const char *directory = getenv("TEMP");
+    if (directory == NULL || directory[0] == '\0')
+        directory = getenv("TMP");
+    if (directory == NULL || directory[0] == '\0')
+        directory = ".";
+#else
     const char *directory = getenv("TMPDIR");
     if (directory == NULL || directory[0] == '\0')
         directory = "/tmp";
+#endif
     snprintf(buffer, (size_t)size, "%s/igi1vm-editor-%ld%s", directory,
              (long)getpid(), suffix);
 }
@@ -241,6 +249,22 @@ int GuiEditor::compile_to(const char *qvm_path)
     }
     remove(scratch);
     return write_ok;
+}
+
+/* Assemble the current text to a scratch image and throw it away: the
+ * Validate button's check that the source encodes as written. */
+int GuiEditor::validate(void)
+{
+    char scratch[GUI_EDITOR_PATH_CHARS];
+    editor_temporary_path(scratch, sizeof(scratch), ".qvm");
+    int ok = this->compile_to(scratch) == GUI_EDITOR_OK;
+    remove(scratch);
+    if (ok) {
+        snprintf(this->message, sizeof(this->message),
+                 "Validation passed: the QSC source assembles cleanly.");
+        this->record(this->message);
+    }
+    return ok;
 }
 
 char *GuiEditor::line(int index)
