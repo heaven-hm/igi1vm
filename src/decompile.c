@@ -77,10 +77,6 @@ static int decompile_on_guest_stack(void *argument)
     }
 
     QvmDis_RegisterOps();
-    /* The retail disassembler formats floats with "%f" (six decimals), which
-       loses the low bits of a float on the assemble round trip.  Use the
-       shortest representation that still round-trips: nine significant digits. */
-    memcpy(g_mem + 0x00547EB0u, "%#.9g\n", 7);
 
     /* Qvm structs keep 32-bit guest pointers; work on the guest words
        directly and copy the leading code/table words into an image record

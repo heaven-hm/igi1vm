@@ -15,13 +15,10 @@
  */
 #include "qtask.h"
 
-void Qvm_PushFloat(Qvm * qvm, uint32_t value_bits)
+void Qvm_PushFloat(Qvm * qvm, float floatValue)
 {
   qvm = (Qvm *)igi_ptr((uintptr_t)(qvm));
-  rt_native_method_enter(0x004BDA30u, "Qvm_PushFloat", 2u, (uint64_t)(uint32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((qvm))))), (uint64_t)(uint32_t)(value_bits));
-  rt_native_method_enter(0x004BDA30u, "Qvm_PushFloat", 2u,
-                         (uint64_t)(uint32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((qvm))))),
-                         (uint64_t)(uint32_t)(value_bits));
+  rt_native_method_enter(0x004BDA30u, "Qvm_PushFloat", 2u, (uint64_t)(uint32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((qvm))))), (uint64_t)igi_float_bits(floatValue));
   int32_t virtualMachine = (int32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((qvm)))));
   int32_t valueIndex;
 
@@ -29,9 +26,9 @@ void Qvm_PushFloat(Qvm * qvm, uint32_t value_bits)
   *((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x18)))) = *((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x18)))) + -1;
   *((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x1c)))) = valueIndex;
   *((uint32_t *)igi_ptr((uintptr_t)((*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x28)))) + valueIndex * 4)))) = 2;
-  /* Retail keeps the float argument on the x87 stack (`fld dword ptr [esp+8]`) until the value
-     slot address is known and then stores it with `fstp dword ptr [edx + ecx*4]`. */
+  /* Retail keeps the float argument on the x87 stack (fld dword ptr [esp+8]) until the value
+     slot address is known and then stores it with fstp dword ptr [edx + ecx*4]. */
   *((uint32_t *)igi_ptr((uintptr_t)((*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + *((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x18)))) * 4)))) =
-      igi_float_bits(igi_bits_float(value_bits));
+      igi_float_bits(floatValue);
   return;
 }

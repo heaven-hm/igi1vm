@@ -184,6 +184,9 @@ int QvmAsm_Assemble(const char * text, const char * text2)
     *(uint32_t *)(list_bytes + 8) = (uint32_t)igi_guest_addr(list_bytes);
   }
   create = SymbolTable_Create((unsigned int)(0x12ccb));
+  /* The symbol table is the assembler's label table: Asm_FindLabel and
+     Asm_DefineLabel read it from the QvmAsm struct at +0x1c. */
+  localVar_620[7] = create;
   bytePtr12 = localVar_188;
   do {
     Qvm_CallHandler((int)(intValue11), (int)(1), ((void *)igi_ptr((uintptr_t)((localVar_628)))), ((void *)igi_ptr((uintptr_t)((0)))));
@@ -428,45 +431,59 @@ label_004bb6c4:
   intValue11 = localVar_644;
 label_004bbaa2:
   QvmAsm_Log(string_Cleaning_up_005477b0);
-  uintPtr17 = ((uint32_t *)igi_ptr((uintptr_t)(*localVar_5f4)));
-  uintPtr3 = localVar_5f4;
-  while (uintPtr14 = uintPtr17, uintPtr14 != (uint32_t *)0x0) {
-    List_Remove(((Node *)igi_ptr((uintptr_t)((uintPtr3)))));
-    Mem_Free(((void *)igi_ptr((uintptr_t)((uintPtr3)))));
-    uintPtr3 = uintPtr14;
-    uintPtr17 = ((uint32_t *)igi_ptr((uintptr_t)(*uintPtr14)));
-  }
-  uintPtr17 = (uint32_t *)igi_ptr((uintptr_t)((uintptr_t)(int64_t)(*localVar_5e8)));
-  uintPtr3 = localVar_5e8;
-  while (uintPtr14 = uintPtr17, uintPtr14 != (uint32_t *)0x0) {
-    List_Remove(((Node *)igi_ptr((uintptr_t)((uintPtr3)))));
-    Mem_Free(((void *)igi_ptr((uintptr_t)((uintPtr3)))));
-    uintPtr3 = uintPtr14;
-    uintPtr17 = ((uint32_t *)igi_ptr((uintptr_t)(*uintPtr14)));
-  }
-  uintPtr17 = ((uint32_t *)igi_ptr((uintptr_t)(*localVar_5dc)));
-  uintPtr3 = localVar_5dc;
-  while (uintPtr14 = uintPtr17, uintPtr14 != (uint32_t *)0x0) {
-    List_Remove(((Node *)igi_ptr((uintptr_t)((uintPtr3)))));
-    Mem_Free(((void *)igi_ptr((uintptr_t)((uintPtr3)))));
-    uintPtr3 = uintPtr14;
-    uintPtr17 = ((uint32_t *)igi_ptr((uintptr_t)(*uintPtr14)));
-  }
-  ptrVal15 = ((int32_t *)igi_ptr((uintptr_t)(*localVar_600)));
-  ptrVal16 = localVar_600;
-  while (localVar_640 = ptrVal15, localVar_640 != (int32_t *)0x0) {
-    uintPtr3 = ((uint32_t *)igi_ptr((uintptr_t)(ptrVal16[2])));
-    for (uintPtr17 = ((uint32_t *)igi_ptr(*((uint32_t *)igi_ptr((uintptr_t)(ptrVal16[2]))))); uintPtr17 != (uint32_t *)0x0;
-        uintPtr17 = ((uint32_t *)igi_ptr((uintptr_t)(*uintPtr17)))) {
-      List_Remove(((Node *)igi_ptr((uintptr_t)((uintPtr3)))));
-      Mem_Free(((void *)igi_ptr((uintptr_t)((uintPtr3)))));
-      uintPtr3 = uintPtr17;
+  /* Each list is an intrusive ring: the head field holds the first node and the
+     tail node links to an embedded sentinel whose own link is 0.  Retail walks
+     node by node and tests the *next* link before removing the current node, so
+     the sentinel is never removed (it lives inside the assembler frame). */
+  {
+    uint32_t node_address = *(uint32_t *)localVar_5f4;
+    uint32_t next_address = node_address != 0 ? *(uint32_t *)igi_ptr(node_address) : 0;
+    while (next_address != 0) {
+      List_Remove((Node *)igi_ptr(node_address));
+      Mem_Free((void *)igi_ptr(node_address));
+      node_address = next_address;
+      next_address = *(uint32_t *)igi_ptr(node_address);
     }
-    SymbolTable_Remove(((SymbolTable *)igi_ptr((uintptr_t)((create)))), ((const char *)igi_ptr((uintptr_t)((ptrVal16 + 7)))));
-    List_Remove(((Node *)igi_ptr((uintptr_t)((ptrVal16)))));
-    Mem_Free(((void *)igi_ptr((uintptr_t)((ptrVal16)))));
-    ptrVal16 = localVar_640;
-    ptrVal15 = ((int32_t *)igi_ptr((uintptr_t)(*localVar_640)));
+  }
+  {
+    uint32_t node_address = *(uint32_t *)localVar_5e8;
+    uint32_t next_address = node_address != 0 ? *(uint32_t *)igi_ptr(node_address) : 0;
+    while (next_address != 0) {
+      List_Remove((Node *)igi_ptr(node_address));
+      Mem_Free((void *)igi_ptr(node_address));
+      node_address = next_address;
+      next_address = *(uint32_t *)igi_ptr(node_address);
+    }
+  }
+  {
+    uint32_t node_address = *(uint32_t *)localVar_5dc;
+    uint32_t next_address = node_address != 0 ? *(uint32_t *)igi_ptr(node_address) : 0;
+    while (next_address != 0) {
+      List_Remove((Node *)igi_ptr(node_address));
+      Mem_Free((void *)igi_ptr(node_address));
+      node_address = next_address;
+      next_address = *(uint32_t *)igi_ptr(node_address);
+    }
+  }
+  {
+    uint32_t label_address = *(uint32_t *)localVar_600;
+    uint32_t next_label = label_address != 0 ? *(uint32_t *)igi_ptr(label_address) : 0;
+    while (next_label != 0) {
+      uint32_t ref_address = *(uint32_t *)igi_ptr(label_address + 8u);
+      uint32_t next_ref = ref_address != 0 ? *(uint32_t *)igi_ptr(ref_address) : 0;
+      while (next_ref != 0) {
+        List_Remove((Node *)igi_ptr(ref_address));
+        Mem_Free((void *)igi_ptr(ref_address));
+        ref_address = next_ref;
+        next_ref = *(uint32_t *)igi_ptr(ref_address);
+      }
+      SymbolTable_Remove((SymbolTable *)igi_ptr(create),
+                         (const char *)igi_ptr(label_address + 0x1cu));
+      List_Remove((Node *)igi_ptr(label_address));
+      Mem_Free((void *)igi_ptr(label_address));
+      label_address = next_label;
+      next_label = *(uint32_t *)igi_ptr(label_address);
+    }
   }
   SymbolTable_Destroy(((SymbolTable *)igi_ptr((uintptr_t)((create)))));
   File_Delete(((const char *)igi_ptr((uintptr_t)((localVar_554)))));

@@ -14,6 +14,7 @@
  * See docs/EVIDENCE.md for how each function was recovered and named.
  */
 #include "qtask.h"
+#include <string.h>
 
 void Qvm_OpPushF(Qvm * qvm)
 {
@@ -24,7 +25,8 @@ void Qvm_OpPushF(Qvm * qvm)
   uint32_t code_offset = *(uint32_t *)igi_ptr((uintptr_t)(machine + 0x14u));
   uint32_t value_bits = *(uint32_t *)igi_ptr((uintptr_t)(code_base + code_offset + 1u));
 
-  Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)(machine))), value_bits);
+  { float floatValue; memcpy(&floatValue, &value_bits, sizeof floatValue);
+    Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)(machine))), floatValue); }
   *(uint32_t *)igi_ptr((uintptr_t)(machine + 0x14u)) = code_offset + 5u;
   return;
 

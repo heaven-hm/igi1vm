@@ -85,6 +85,12 @@ static int validate_qas_text(const char *path, char *error, size_t error_size)
         char mnemonic[64];
         snprintf(mnemonic, sizeof mnemonic, "%s", mnemonic_start);
         *line = saved;
+        size_t mnemonic_length = strlen(mnemonic);
+        if (mnemonic_length >= 2 && mnemonic[mnemonic_length - 1] == ':') {
+            /* A label definition (`name:`): the lexer's label token, which the
+               assembler records before it reads any mnemonic. */
+            continue;
+        }
         int known = 0;
         for (size_t index = 0; index < sizeof qvm_mnemonics / sizeof qvm_mnemonics[0]; index++)
             if (strcasecmp(mnemonic, qvm_mnemonics[index]) == 0) {

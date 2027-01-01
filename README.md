@@ -359,6 +359,17 @@ inspection and error cases. A minimal VM program (`PUSH 1234 / PUSH1 / ADD / POP
 / BRK`) assembles, disassembles, reassembles and executes with exit status 0
 through the recovered `Qvm_Run` / `Qvm_Execute` path.
 
+`build/igi1vm_game_tests` walks every `.qvm`, `.qsc` and `.qas` file under
+`IGI_GAME_PATH` and requires each image to disassemble, reassemble to a
+byte-identical image and run: 997 of 997 game files pass.
+
+`tests/fuzz_qvm.py` is the seeded differential harness. Its `arith`,
+`branch` and `float` suites generate integer, control-flow and float programs
+(35 of the 35 QVM opcodes are exercised) and compare the standalone VM with a
+model where one exists; with `--oracle-cases N` it also runs the same code
+through the retail `Qvm_Run` in Unicorn and compares pc, sp, error code, stack
+values and stack types. `--seed` makes every sweep reproducible.
+
 <a id="license"></a>
 
 ## ⚖️ License

@@ -25,7 +25,7 @@ int Qvm_PopNumbers(Qvm * qvm, int * intPtr, int * intPtr2, float * floatPtr, flo
   uint32_t virtualMachine = (uint32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((qvm)))));
   uint32_t * indexB = (uint32_t *)igi_ptr((uintptr_t)(intPtr));
   uint32_t indexA = (uint32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((intPtr2)))));
-  uint32_t * factorB = (uint32_t *)igi_ptr((uintptr_t)(floatPtr));
+  float * factorB = (float *)igi_ptr((uintptr_t)(floatPtr));
   uint32_t factorA = (uint32_t)igi_guest_addr(((const void *)igi_ptr((uintptr_t)((floatPtr2)))));
   int32_t intValue1;
   int32_t intValue2;
@@ -37,7 +37,7 @@ int Qvm_PopNumbers(Qvm * qvm, int * intPtr, int * intPtr2, float * floatPtr, flo
   intValue2 = Qvm_PopNumber(((Qvm *)igi_ptr((uintptr_t)((virtualMachine)))), ((int *)igi_ptr((uintptr_t)((indexA)))), ((float *)igi_ptr((uintptr_t)((factorA)))));
   if (intValue2 == 0) {
     if (intValue1 == 2) {
-      Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((virtualMachine)))), (float)(*factorB));
+      Qvm_PushFloat(((Qvm *)igi_ptr((uintptr_t)((virtualMachine)))), *factorB);
       return (int)(0);
     }
     Qvm_PushInt(((Qvm *)igi_ptr((uintptr_t)((virtualMachine)))), (int)(*indexB));
