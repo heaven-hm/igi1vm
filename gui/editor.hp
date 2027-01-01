@@ -17,6 +17,7 @@
 
 #define GUI_EDITOR_LINES 2048
 #define GUI_EDITOR_TEXT_CHARS (192 * 1024)
+#define GUI_UNDO_LEVELS 32
 #define GUI_EDITOR_LINE_CHARS 128
 #define GUI_EDITOR_PATH_CHARS 512
 #define GUI_EDITOR_MESSAGE_CHARS 256
@@ -49,6 +50,15 @@ class GuiEditor {
     char lines[GUI_EDITOR_LINES * GUI_EDITOR_LINE_CHARS];
     int line_count;
     int dirty;
+    int caret;
+    char *undo_text[GUI_UNDO_LEVELS];
+    int undo_length[GUI_UNDO_LEVELS];
+    int undo_caret[GUI_UNDO_LEVELS];
+    int undo_count;
+    int redo_count;
+    char *redo_text[GUI_UNDO_LEVELS];
+    int redo_length[GUI_UNDO_LEVELS];
+    int redo_caret[GUI_UNDO_LEVELS];
     int show_line_numbers;
     int show_opcodes;
     int log_count;
@@ -61,6 +71,7 @@ public:
     void reset(void);
     int open_source(const char *file_path);
     int open_image(const char *qvm_path);
+    int open_image_listing(const char *qvm_path, int include_offsets);
     int save_source(void);
     int save_source_as(const char *file_path);
     int compile_to(const char *qvm_path);
@@ -85,6 +96,27 @@ public:
     const char *line_text(int index) ;
     void line_opcode(int index, char *out, int size) ;
     int tokenize(int index, GuiToken *tokens, int max_tokens) ;
+    void push_undo(void);
+    void restore_snapshot(const char *value, int length, int caret);
+    int undo(void);
+    int redo(void);
+    int can_undo(void);
+    int can_redo(void);
+    void insert_text(const char *text_value);
+    void delete_backward(void);
+    void delete_forward(void);
+    void caret_left(void);
+    void caret_right(void);
+    void caret_home(void);
+    void caret_end(void);
+    void caret_up(void);
+    void caret_down(void);
+    void caret_set(int position);
+    int caret_position(void);
+    int caret_line_index(void);
+    int caret_column(void);
+    void caret_at(int line_index, int column);
+    int line_start_offset(int index);
     int is_dirty(void) ;
     int is_empty(void) ;
     int line_total(void) ;
