@@ -405,6 +405,11 @@ static int compile_on_guest_stack(void *argument)
         return 0;
     }
 
+    /* The assembler reader allocates its line buffer from the global line
+     * size; large game scripts contain CALL records longer than the default. */
+    int32_t *reader_line_size = (int32_t *)(g_mem + 0x00A969C4u);
+    if (*reader_line_size < (1 << 20))
+        *reader_line_size = 1 << 20;
     int errors = QvmAsm_Assemble(output_guest, input_guest);
     igi1vm_close_host_files();
     igi1vm_fatal_jump_armed = 0;
