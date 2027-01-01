@@ -100,6 +100,15 @@ static void check_qvm(const char *path, const char *scratch_dir)
         return;
     }
 
+    /* The QSC script form is the second text view of the image; every game
+     * image must decompose into it without failing. */
+    char qsc_path[1024];
+    snprintf(qsc_path, sizeof qsc_path, "%s/roundtrip.qsc", scratch_dir);
+    if (igi1vm_decompile_qsc(path, qsc_path, error, sizeof error) != IGI1VM_OK) {
+        report_failure("%s: QSC decompile: %s", path, error);
+        return;
+    }
+
     igi1vm_vm_snapshot snapshot;
     igi1vm_status run_status =
         igi1vm_run_snapshot(path, &snapshot, error, sizeof error);
