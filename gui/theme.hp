@@ -43,51 +43,51 @@ typedef struct GuiPalette {
 } GuiPalette;
 
 static const GuiPalette gui_dark_palette = {
-    { 16, 21, 18 },     /* backdrop    #101512 */
-    { 23, 30, 25 },     /* window      #171e19 */
-    { 48, 59, 51 },     /* panel_border #303b33 */
-    { 30, 30, 30 },     /* input       #1e1e1e */
-    { 32, 41, 35 },     /* input_hover #202923 */
-    { 32, 41, 35 },     /* row_hover   #202923 */
-    { 40, 54, 44 },     /* row_selected */
-    { 48, 59, 51 },     /* scroll_thumb #303b33 */
-    { 179, 232, 120 },  /* accent      #b3e878 */
-    { 154, 208, 100 },  /* accent_strong */
-    { 231, 238, 233 },  /* text        #e7eee9 */
-    { 244, 248, 245 },  /* text_bright */
-    { 156, 173, 159 },  /* text_muted  #9cad9f */
-    { 117, 134, 121 },  /* text_dim    #758679 */
-    { 179, 232, 120 },  /* success     #b3e878 */
-    { 233, 193, 90 },   /* warning */
-    { 255, 177, 163 },  /* error       #ffb1a3 */
-    { 23, 30, 25 },     /* button      #171e19 */
-    { 32, 41, 35 },     /* button_hover */
-    { 40, 54, 44 },     /* button_active */
-    { 231, 238, 233 },  /* button_text */
+    { 8, 14, 26 },      /* backdrop */
+    { 15, 23, 40 },     /* window */
+    { 38, 53, 79 },     /* panel_border */
+    { 20, 30, 50 },     /* input */
+    { 27, 40, 66 },     /* input_hover */
+    { 27, 40, 66 },     /* row_hover */
+    { 32, 62, 104 },    /* row_selected */
+    { 51, 68, 94 },     /* scroll_thumb */
+    { 96, 165, 250 },   /* accent */
+    { 59, 130, 246 },   /* accent_strong */
+    { 226, 232, 240 },  /* text */
+    { 248, 250, 252 },  /* text_bright */
+    { 148, 163, 184 },  /* text_muted */
+    { 100, 116, 139 },  /* text_dim */
+    { 74, 222, 128 },   /* success */
+    { 251, 191, 36 },   /* warning */
+    { 248, 113, 113 },  /* error */
+    { 30, 58, 138 },    /* button */
+    { 37, 99, 235 },    /* button_hover */
+    { 29, 78, 216 },    /* button_active */
+    { 241, 245, 249 },  /* button_text */
 };
 
 static const GuiPalette gui_light_palette = {
-    { 241, 244, 239 },  /* backdrop    #f1f4ef */
-    { 255, 255, 255 },  /* window      #ffffff */
-    { 208, 217, 202 },  /* panel_border #d0d9ca */
-    { 255, 255, 255 },  /* input       #ffffff */
-    { 237, 242, 232 },  /* input_hover #edf2e8 */
-    { 237, 242, 232 },  /* row_hover   #edf2e8 */
-    { 222, 232, 214 },  /* row_selected */
-    { 208, 217, 202 },  /* scroll_thumb #d0d9ca */
-    { 66, 109, 34 },    /* accent      #426d22 */
-    { 52, 88, 26 },     /* accent_strong */
-    { 32, 41, 29 },     /* text        #20291d */
-    { 16, 22, 14 },     /* text_bright */
-    { 82, 99, 76 },     /* text_muted  #52634c */
-    { 100, 116, 94 },   /* text_dim    #64745e */
-    { 66, 109, 34 },    /* success     #426d22 */
-    { 138, 92, 12 },    /* warning */
-    { 165, 45, 28 },    /* error       #a52d1c */
-    { 255, 255, 255 },  /* button      #ffffff */
-    { 237, 242, 232 },  /* button_hover */
-    { 222, 232, 214 },  /* button_active */
-    { 32, 41, 29 },     /* button_text */
+    { 248, 250, 252 },  /* backdrop */
+    { 255, 255, 255 },  /* window */
+    { 203, 213, 225 },  /* panel_border */
+    { 255, 255, 255 },  /* input */
+    { 241, 245, 249 },  /* input_hover */
+    { 241, 245, 249 },  /* row_hover */
+    { 219, 234, 254 },  /* row_selected */
+    { 148, 163, 184 },  /* scroll_thumb */
+    { 37, 99, 235 },    /* accent */
+    { 29, 78, 216 },    /* accent_strong */
+    { 15, 23, 42 },     /* text */
+    { 2, 6, 23 },       /* text_bright */
+    { 71, 85, 105 },    /* text_muted */
+    { 100, 116, 139 },  /* text_dim */
+    { 22, 163, 74 },    /* success */
+    { 180, 83, 9 },     /* warning */
+    { 185, 28, 28 },    /* error */
+    { 37, 99, 235 },    /* button */
+    { 59, 130, 246 },   /* button_hover */
+    { 29, 78, 216 },    /* button_active */
+    { 255, 255, 255 },  /* button_text */
 };
 
 static GuiPalette gui_active_palette = {

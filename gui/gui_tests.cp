@@ -270,6 +270,25 @@ int main(void)
     check("decompile resets the modified flag", editor.is_dirty() == 0);
     check("editor validates the buffer", editor.validate() == GUI_EDITOR_OK);
 
+    editor.open_source(editor_source);
+    editor.caret_at(0, 4);
+    editor.insert_text("_X");
+    check("typing inserts at the caret", strcmp(editor.line_text(0), "PUSH_X 1234") == 0);
+    check("caret follows the insert", editor.caret_column() == 6);
+    editor.delete_backward();
+    check("backspace removes the typed text", strcmp(editor.line_text(0), "PUSH_ 1234") == 0);
+    editor.delete_forward();
+    check("delete removes forward", strcmp(editor.line_text(0), "PUSH_1234") == 0);
+    editor.caret_up();
+    check("up stays on the first line", editor.caret_line_index() == 0);
+    editor.caret_down();
+    check("down moves to the second line", editor.caret_line_index() == 1);
+    editor.caret_home();
+    check("home goes to column one", editor.caret_column() == 0);
+    editor.caret_end();
+    check("end goes past the last character", editor.caret_column() == 5);
+    check("caret edit marks the buffer modified", editor.is_dirty() == 1);
+
     remove(editor_source);
     remove(editor_image);
     printf("GUI model tests: %d failure(s)\n", failures);

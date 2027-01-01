@@ -81,6 +81,7 @@ void GuiEditor::init(void)
 
 void GuiEditor::reset(void)
 {
+    this->caret = 0;
     this->source_path[0] = '\0';
     this->text[0] = '\0';
     this->text_length = 0;
@@ -539,6 +540,152 @@ int GuiEditor::tokenize(int index, GuiToken *tokens, int max_tokens)
         count++;
     }
     return count;
+}
+
+/* ---- caret and editing ------------------------------------------------ */
+
+int GuiEditor::caret_position(void)
+{
+    if (this->caret < 0)
+        this->caret = 0;
+    if (this->caret > this->text_length)
+        this->caret = this->text_length;
+    return this->caret;
+}
+
+void GuiEditor::caret_set(int position)
+{
+    if (position < 0)
+        position = 0;
+    if (position > this->text_length)
+        position = this->text_length;
+    this->caret = position;
+}
+
+int GuiEditor::line_start_offset(int index)
+{
+    int offset = 0;
+    for (int line_index = 0; line_index < index && offset < this->text_length; line_index++) {
+        while (offset < this->text_length && this->text[offset] != '\n')
+            offset++;
+        if (offset < this->text_length)
+            offset++;
+    }
+    return offset;
+}
+
+int GuiEditor::caret_line_index(void)
+{
+    int position = this->caret_position();
+    int line_index = 0;
+    for (int offset = 0; offset < position; offset++) {
+        if (this->text[offset] == '\n')
+            line_index++;
+    }
+    return line_index;
+}
+
+int GuiEditor::caret_column(void)
+{
+    int position = this->caret_position();
+    int column = 0;
+    for (int offset = position - 1; offset >= 0 && this->text[offset] != '\n'; offset--)
+        column++;
+    return column;
+}
+
+void GuiEditor::caret_at(int line_index, int column)
+{
+    if (line_index < 0)
+        line_index = 0;
+    if (line_index >= this->line_count)
+        line_index = this->line_count - 1;
+    int offset = this->line_start_offset(line_index);
+    int length = (int)strlen(this->line_text(line_index));
+    if (column < 0)
+        column = 0;
+    if (column > length)
+        column = length;
+    this->caret = offset + column;
+    this->caret_set(this->caret);
+}
+
+void GuiEditor::insert_text(const char *value)
+{
+    if (value == NULL || value[0] == '\0')
+        return;
+    int position = this->caret_position();
+    int add = (int)strlen(value);
+    if (this->text_length + add >= (int)sizeof(this->text))
+        return;
+    for (int offset = this->text_length; offset >= position; offset--)
+        this->text[offset + add] = this->text[offset];
+    memcpy(this->text + position, value, (size_t)add);
+    this->text_length += add;
+    this->caret = position + add;
+    this->sync_lines();
+    this->dirty = 1;
+}
+
+void GuiEditor::delete_backward(void)
+{
+    int position = this->caret_position();
+    if (position == 0)
+        return;
+    for (int offset = position - 1; offset < this->text_length; offset++)
+        this->text[offset] = this->text[offset + 1];
+    this->text_length--;
+    this->caret = position - 1;
+    this->sync_lines();
+    this->dirty = 1;
+}
+
+void GuiEditor::delete_forward(void)
+{
+    int position = this->caret_position();
+    if (position >= this->text_length)
+        return;
+    for (int offset = position; offset < this->text_length; offset++)
+        this->text[offset] = this->text[offset + 1];
+    this->text_length--;
+    this->sync_lines();
+    this->dirty = 1;
+}
+
+void GuiEditor::caret_left(void)
+{
+    this->caret_set(this->caret_position() - 1);
+}
+
+void GuiEditor::caret_right(void)
+{
+    this->caret_set(this->caret_position() + 1);
+}
+
+void GuiEditor::caret_home(void)
+{
+    this->caret_at(this->caret_line_index(), 0);
+}
+
+void GuiEditor::caret_end(void)
+{
+    this->caret_at(this->caret_line_index(), 100000);
+}
+
+void GuiEditor::caret_up(void)
+{
+    int line_index = this->caret_line_index();
+    int column = this->caret_column();
+    if (line_index > 0)
+        this->caret_at(line_index - 1, column);
+}
+
+void GuiEditor::caret_down(void)
+{
+    int line_index = this->caret_line_index();
+    int column = this->caret_column();
+    if (line_index + 1 < this->line_count)
+        this->caret_at(line_index + 1, column);
 }
 
 int GuiEditor::is_dirty(void) 

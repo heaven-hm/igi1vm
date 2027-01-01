@@ -62,7 +62,7 @@ class GuiApp {
     int quit;
     int cursor_line;
     int editing_line;
-    int text_mode;
+    int editor_focus;
     int find_open;
     int find_line;
     int find_column;
@@ -313,7 +313,6 @@ void GuiApp::close_tab(void)
         this->tab_count--;
         this->active_tab = this->tab_count - 1;
     }
-    this->text_mode = 0;
     this->editing_line = -1;
 }
 
@@ -331,7 +330,7 @@ void GuiApp::handle_shortcut(unsigned key, unsigned modifiers)
     else if (key == SDLK_Q)
         this->quit = 1;
     else if (key == SDLK_E)
-        this->text_mode = !this->text_mode;
+        this->editor_focus = !this->editor_focus;
 }
 
 void GuiApp::draw_screen_tab(struct nk_context *ctx, int screen_index,
@@ -745,31 +744,40 @@ void GuiApp::draw_main(struct nk_context *ctx, float width, float height)
 
 void GuiApp::draw_toolbar(struct nk_context *ctx)
 {
-    nk_layout_row_begin(ctx, NK_DYNAMIC, 34.0f, 7);
-    nk_layout_row_push(ctx, 0.14f);
+    nk_layout_row_begin(ctx, NK_DYNAMIC, 34.0f, 11);
+    nk_layout_row_push(ctx, 0.12f);
     nk_label_colored(ctx, "IGI 1 \u00b7 QVM 8.5", NK_TEXT_LEFT, GUI_COLOR(accent));
+    nk_layout_row_push(ctx, 0.09f);
+    if (nk_button_label(ctx, "Assemble"))
+        this->compile_editor();
+    nk_layout_row_push(ctx, 0.09f);
+    if (nk_button_label(ctx, "Compile"))
+        this->validate_editor();
     nk_layout_row_push(ctx, 0.10f);
+    if (nk_button_label(ctx, "Decompile"))
+        this->decompile_editor();
+    nk_layout_row_push(ctx, 0.09f);
     if (nk_button_label(ctx, "Run")) {
         this->screen = GUI_SCREEN_RUN;
         this->log_event(GUI_LOG_INFO, "Run: executing the loaded image");
         this->model.run();
     }
-    nk_layout_row_push(ctx, 0.10f);
+    nk_layout_row_push(ctx, 0.09f);
     if (nk_button_label(ctx, "Step")) {
         this->screen = GUI_SCREEN_RUN;
         this->model.step();
     }
-    nk_layout_row_push(ctx, 0.10f);
+    nk_layout_row_push(ctx, 0.09f);
     if (nk_button_label(ctx, "Reset"))
         this->model.reset_vm();
-    nk_layout_row_push(ctx, 0.20f);
+    nk_layout_row_push(ctx, 0.05f);
     nk_label(ctx, "", NK_TEXT_LEFT);
     nk_layout_row_push(ctx, 0.09f);
     if (nk_button_label(ctx, "Find"))
         this->find_open = !this->find_open;
     nk_layout_row_push(ctx, 0.15f);
-    if (nk_button_label(ctx, this->text_mode ? "Done editing" : "Edit text"))
-        this->text_mode = !this->text_mode;
+    if (nk_button_label(ctx, this->editor_focus ? "Stop editing" : "Edit text"))
+        this->editor_focus = !this->editor_focus;
     nk_layout_row_end(ctx);
 }
 
@@ -1005,7 +1013,7 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
     nk_label_colored(ctx, editor->is_dirty() ? "modified" : "saved", NK_TEXT_LEFT,
                      GUI_COLOR(text_dim));
     nk_layout_row_push(ctx, 0.30f);
-    nk_label_colored(ctx, this->text_mode ? "editing text" : "syntax view", NK_TEXT_RIGHT,
+    nk_label_colored(ctx, this->editor_focus ? "editing" : "read-only", NK_TEXT_RIGHT,
                      GUI_COLOR(text_dim));
     nk_layout_row_end(ctx);
 
@@ -1020,17 +1028,14 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
     nk_layout_row_begin(ctx, NK_DYNAMIC, rows_height, 1);
     nk_layout_row_push(ctx, 1.0f);
     if (nk_group_begin(ctx, "qsc-rows", NK_WINDOW_BORDER)) {
-        if (this->text_mode) {
-            nk_layout_row_dynamic(ctx, rows_height - 36.0f, 1);
-            int length = editor->text_chars() - 1;
-            unsigned int before_hash = editor->text_hash();
-            nk_edit_string(ctx, NK_EDIT_EDITOR | NK_EDIT_MULTILINE,
-                           editor->text_buffer(), editor->text_length_ptr(), length,
-                           nk_filter_default);
-            editor->sync_after_edit();
-            if (editor->text_hash() != before_hash)
-                editor->mark_dirty();
-        } else if (editor->is_empty()) {
+        struct nk_rect code_area = nk_window_get_content_region(ctx);
+        if (nk_input_is_mouse_click_in_rect(&ctx->input, NK_BUTTON_LEFT, code_area)) {
+            int picked_line = (int)((ctx->input.mouse.pos.y - code_area.y) / 20.0f);
+            int picked_column = (int)((ctx->input.mouse.pos.x - code_area.x - 46.0f) / 6.6f);
+            editor->caret_at(picked_line, picked_column);
+            this->editor_focus = 1;
+        }
+        if (editor->is_empty()) {
             nk_layout_row_dynamic(ctx, 24.0f, 1);
             nk_label_colored(ctx, "Open a .qvm image or a .qsc source to begin.", NK_TEXT_LEFT,
                              GUI_COLOR(text_muted));
@@ -1049,8 +1054,8 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
                 int length = (int)strlen(buffer);
                 GuiToken tokens[GUI_TOKEN_MAX];
                 int token_count = editor->tokenize(index, tokens, GUI_TOKEN_MAX);
-                int columns = 2 + (this->editing_line == index ? 1
-                                 : (token_count > 0 ? token_count : 1));
+                int caret_here = this->editor_focus && editor->caret_line_index() == index;
+                int columns = 2 + (caret_here ? 1 : 0) + (token_count > 0 ? token_count : 1);
                 nk_layout_row_begin(ctx, NK_STATIC, 20.0f, columns);
                 if (editor->line_numbers_visible()) {
                     nk_layout_row_push(ctx, 40.0f);
@@ -1058,8 +1063,8 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
                     snprintf(number_text, sizeof(number_text), "%d", index + 1);
                     nk_bool picked = this->editing_line == index ? 1 : 0;
                     if (nk_selectable_label(ctx, number_text, NK_TEXT_RIGHT, &picked)) {
-                        this->editing_line = index;
-                        this->text_mode = 1;
+                        this->editor_focus = 1;
+                        editor->caret_at(index, 0);
                     }
                 } else {
                     nk_layout_row_push(ctx, 4.0f);
@@ -1073,24 +1078,29 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
                     nk_layout_row_push(ctx, 4.0f);
                     nk_label(ctx, "", NK_TEXT_LEFT);
                 }
-                if (this->editing_line == index) {
+                int caret_column = editor->caret_column();
+                int caret_drawn = 0;
+                if (token_count == 0) {
                     nk_layout_row_push(ctx, row_width);
-                    unsigned flags = nk_edit_string(ctx, NK_EDIT_FIELD, buffer, &length,
-                                                    GUI_EDITOR_LINE_CHARS - 1,
-                                                    nk_filter_default);
-                    if (flags & NK_EDIT_ACTIVE)
-                        this->cursor_line = index;
-                    if (flags & NK_EDIT_DEACTIVATED)
-                        this->editing_line = -1;
-                } else if (token_count == 0) {
-                    nk_layout_row_push(ctx, row_width);
-                    nk_label(ctx, "", NK_TEXT_LEFT);
+                    if (caret_here) {
+                        nk_label_colored(ctx, "|", NK_TEXT_LEFT, GUI_COLOR(accent));
+                        nk_layout_row_push(ctx, 4.0f);
+                        nk_label(ctx, "", NK_TEXT_LEFT);
+                        caret_drawn = 1;
+                    } else {
+                        nk_label(ctx, "", NK_TEXT_LEFT);
+                    }
                 } else {
                     float token_total = 0.0f;
                     for (int token_index = 0; token_index < token_count; token_index++)
                         token_total += (float)tokens[token_index].length * 6.6f + 2.0f;
                     for (int token_index = 0; token_index < token_count; token_index++) {
                         GuiToken *token = &tokens[token_index];
+                        if (caret_here && caret_drawn == 0 && caret_column <= token->start) {
+                            nk_layout_row_push(ctx, 8.0f);
+                            nk_label_colored(ctx, "|", NK_TEXT_LEFT, GUI_COLOR(accent));
+                            caret_drawn = 1;
+                        }
                         float token_width = (float)token->length * 6.6f + 2.0f;
                         if (token_index == token_count - 1 && token_total < row_width)
                             token_width += row_width - token_total;
@@ -1116,6 +1126,10 @@ void GuiApp::draw_editor_pane(struct nk_context *ctx, float width, float height)
                             colour = GUI_COLOR(accent_strong);
                         nk_text_colored(ctx, piece, (int)strlen(piece), NK_TEXT_LEFT, colour);
                     }
+                    if (caret_here && caret_drawn == 0) {
+                        nk_layout_row_push(ctx, 8.0f);
+                        nk_label_colored(ctx, "|", NK_TEXT_LEFT, GUI_COLOR(accent));
+                    }
                 }
                 nk_layout_row_end(ctx);
                 if (strcmp(before, buffer) != 0)
@@ -1133,8 +1147,8 @@ void GuiApp::draw_status_bar(struct nk_context *ctx)
 {
     GuiEditor *editor = this->editor();
     char text[GUI_TEXT_CHARS];
-    snprintf(text, sizeof(text), "Ln %d, Col 1   UTF-8 \u00b7 QSC \u00b7 %d line%s%s",
-             this->cursor_line + 1, editor->line_total(),
+    snprintf(text, sizeof(text), "Ln %d, Col %d   UTF-8 \u00b7 QSC \u00b7 %d line%s%s",
+             editor->caret_line_index() + 1, editor->caret_column() + 1, editor->line_total(),
              editor->line_total() == 1 ? "" : "s",
              editor->is_dirty() ? "   (modified)" : "");
     nk_layout_row_dynamic(ctx, 20.0f, 1);
@@ -1386,7 +1400,7 @@ int GuiApp::run(int argc, char **argv)
     this->tab_count = 1;
     this->active_tab = 0;
     this->log_level = GUI_LOG_INFO;
-    this->text_mode = 1;
+    this->editor_focus = 1;
     this->model.init();
     for (int index = 0; index < GUI_TAB_MAX; index++)
         this->documents[index].init();
@@ -1408,7 +1422,7 @@ int GuiApp::run(int argc, char **argv)
         else if (strcmp(argv[index], "--run") == 0)
             run_on_start = 1;
         else if (strcmp(argv[index], "--edit") == 0)
-            this->text_mode = 1;
+            this->editor_focus = 1;
         else if (strcmp(argv[index], "--find") == 0)
             this->find_open = 1;
         else if (strcmp(argv[index], "--theme") == 0 && index + 1 < argc)
@@ -1472,6 +1486,24 @@ int GuiApp::run(int argc, char **argv)
                 running = 0;
             if (event.type == SDL_EVENT_DROP_FILE && event.drop.data != NULL)
                 this->open_path(event.drop.data);
+            if (event.type == SDL_EVENT_TEXT_INPUT && this->editor_focus)
+                this->documents[this->active_tab].insert_text(event.text.text);
+            if (event.type == SDL_EVENT_KEY_DOWN && this->editor_focus) {
+                GuiEditor *focused = &this->documents[this->active_tab];
+                switch (event.key.key) {
+                case SDLK_BACKSPACE: focused->delete_backward(); break;
+                case SDLK_DELETE: focused->delete_forward(); break;
+                case SDLK_RETURN: focused->insert_text("\n"); break;
+                case SDLK_TAB: focused->insert_text("    "); break;
+                case SDLK_LEFT: focused->caret_left(); break;
+                case SDLK_RIGHT: focused->caret_right(); break;
+                case SDLK_UP: focused->caret_up(); break;
+                case SDLK_DOWN: focused->caret_down(); break;
+                case SDLK_HOME: focused->caret_home(); break;
+                case SDLK_END: focused->caret_end(); break;
+                default: break;
+                }
+            }
             if (event.type == SDL_EVENT_KEY_DOWN && (event.key.mod & SDL_KMOD_CTRL) != 0)
                 this->handle_shortcut(event.key.key, event.key.mod);
             ui.handle_event(&event);
