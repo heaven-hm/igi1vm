@@ -252,6 +252,7 @@ int main(void)
     check("opcode column reads PUSH", strcmp(first_opcode, "PUSH") == 0);
 
     snprintf(editor.line(1), GUI_EDITOR_LINE_CHARS, "PUSH 99");
+    editor.sync_text();
     editor.mark_dirty();
     check("editor marks the document modified", editor.is_dirty() == 1);
     check("editor compiles the edited text", editor.compile_to(editor_image) == GUI_EDITOR_OK);

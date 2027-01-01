@@ -2,6 +2,7 @@
  * igi1vm QSC source editor implementation: a flat line table with the
  * open/save/decompile/compile actions of the toolchain.
  */
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -81,10 +82,175 @@ void GuiEditor::init(void)
 void GuiEditor::reset(void)
 {
     this->source_path[0] = '\0';
+    this->text[0] = '\0';
+    this->text_length = 0;
     this->lines[0] = '\0';
     this->line_count = 0;
     this->dirty = 0;
     this->message[0] = '\0';
+}
+
+/* The whole document as one string, for the multiline edit widget. */
+char *GuiEditor::text_buffer(void)
+{
+    return this->text;
+}
+
+int GuiEditor::text_chars(void)
+{
+    return (int)sizeof(this->text);
+}
+
+int *GuiEditor::text_length_ptr(void)
+{
+    return &this->text_length;
+}
+
+/* After the multiline widget has edited the text buffer: clamp the length,
+ * rebuild the line table and flag the document modified. */
+void GuiEditor::sync_after_edit(void)
+{
+    int length = this->text_length;
+    if (length < 0)
+        length = 0;
+    if (length > (int)sizeof(this->text) - 1)
+        length = (int)sizeof(this->text) - 1;
+    this->text[length] = '\0';
+    this->text_length = length;
+    this->sync_lines();
+}
+
+unsigned int GuiEditor::text_hash(void)
+{
+    unsigned int hash = 2166136261u;
+    for (int index = 0; index < this->text_length; index++) {
+        hash ^= (unsigned char)this->text[index];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+void GuiEditor::set_text_length(int length)
+{
+    if (length < 0)
+        length = 0;
+    if (length > (int)sizeof(this->text) - 1)
+        length = (int)sizeof(this->text) - 1;
+    this->text[length] = '\0';
+    this->text_length = length;
+}
+
+/* Rebuild the line table from the text after an edit in the multiline widget. */
+void GuiEditor::sync_lines(void)
+{
+    this->line_count = 0;
+    this->lines[0] = '\0';
+    int length = (int)strlen(this->text);
+    int row_start = 0;
+    char previous = '\0';
+    for (int index = 0; index <= length && this->line_count < GUI_EDITOR_LINES; index++) {
+        char current = index < length ? this->text[index] : '\n';
+        if (index < length && current != '\n') {
+            previous = current;
+            continue;
+        }
+        int row_end = index;
+        if (row_end > row_start && previous == '\r')
+            row_end--;
+        previous = current;
+        int row_length = row_end - row_start;
+        if (row_length > GUI_EDITOR_LINE_CHARS - 1)
+            row_length = GUI_EDITOR_LINE_CHARS - 1;
+        char *slot = this->line(this->line_count);
+        memcpy(slot, this->text + row_start, (size_t)row_length);
+        slot[row_length] = '\0';
+        this->line_count++;
+        row_start = index + 1;
+    }
+    if (this->line_count == 0)
+        this->line_count = 1;
+    this->text_length = length;
+}
+
+/* Rebuild the text from the line table after a line-level edit. */
+void GuiEditor::sync_text(void)
+{
+    int used = 0;
+    for (int index = 0; index < this->line_count; index++) {
+        const char *line_text_value = this->line_text(index);
+        int length = (int)strlen(line_text_value);
+        if (used + length + 2 >= (int)sizeof(this->text))
+            break;
+        memcpy(this->text + used, line_text_value, (size_t)length);
+        used += length;
+        this->text[used] = '\n';
+        used++;
+    }
+    this->text[used] = '\0';
+    this->text_length = used;
+}
+
+/* Search from a line onwards, case-insensitive, returning the line and the
+ * column of the first match. */
+int GuiEditor::find_next(const char *needle, int from_line, int *out_line, int *out_column)
+{
+    if (needle == NULL || needle[0] == '\0' || this->line_count == 0)
+        return 0;
+    if (from_line < 0)
+        from_line = 0;
+    for (int index = from_line; index < this->line_count; index++) {
+        const char *haystack = this->line_text(index);
+        size_t haystack_length = strlen(haystack);
+        size_t needle_length = strlen(needle);
+        for (size_t start = 0; start + needle_length <= haystack_length; start++) {
+            size_t matched = 0;
+            while (matched < needle_length &&
+                   tolower((unsigned char)haystack[start + matched]) ==
+                       tolower((unsigned char)needle[matched]))
+                matched++;
+            if (matched == needle_length) {
+                if (out_line != NULL)
+                    *out_line = index;
+                if (out_column != NULL)
+                    *out_column = (int)start;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+/* Replace the first match on or after a line; returns the line it was on and
+ * leaves the document sync'd, or -1 when there is nothing to replace. */
+int GuiEditor::replace_next(const char *needle, const char *replacement, int from_line)
+{
+    int found_line = -1;
+    int found_column = 0;
+    if (!this->find_next(needle, from_line, &found_line, &found_column))
+        return -1;
+    char updated[GUI_EDITOR_LINE_CHARS];
+    const char *line_value = this->line_text(found_line);
+    int needle_length = (int)strlen(needle);
+    snprintf(updated, sizeof(updated), "%.*s%s%s", found_column, line_value,
+             replacement, line_value + found_column + needle_length);
+    snprintf(this->line(found_line), GUI_EDITOR_LINE_CHARS, "%s", updated);
+    this->sync_text();
+    this->dirty = 1;
+    return found_line;
+}
+
+int GuiEditor::replace_all(const char *needle, const char *replacement)
+{
+    int replaced = 0;
+    int from_line = 0;
+    while (from_line < this->line_count) {
+        int line_index = this->replace_next(needle, replacement, from_line);
+        if (line_index < 0)
+            break;
+        replaced++;
+        from_line = line_index;
+    }
+    return replaced;
 }
 
 int GuiEditor::append_line(const char *text)
@@ -122,6 +288,12 @@ int GuiEditor::read_document(const char *file_path)
     if (text == NULL)
         return GUI_EDITOR_FAILED;
     char *content = text;
+    int copy = length;
+    if (copy > (int)sizeof(this->text) - 1)
+        copy = (int)sizeof(this->text) - 1;
+    memcpy(this->text, content, (size_t)copy);
+    this->text[copy] = '\0';
+    this->text_length = copy;
     this->line_count = 0;
     this->lines[0] = '\0';
     int row_start = 0;
@@ -197,8 +369,11 @@ int GuiEditor::write_document(const char *file_path)
     FILE *stream = fopen(file_path, "wb");
     if (stream == NULL)
         return GUI_EDITOR_FAILED;
-    for (int index = 0; index < this->line_count; index++)
-        fprintf(stream, "%s\n", this->line_text(index));
+    if (this->text_length > 0)
+        fwrite(this->text, 1, (size_t)this->text_length, stream);
+    else
+        for (int index = 0; index < this->line_count; index++)
+            fprintf(stream, "%s\n", this->line_text(index));
     fclose(stream);
     return GUI_EDITOR_OK;
 }

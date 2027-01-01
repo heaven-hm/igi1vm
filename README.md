@@ -239,18 +239,25 @@ a single palette (`gui/theme.hp`) with matching dark and light themes. The GUI
 code is written as C-Plus classes (`GuiApp`, `GuiModel`, `GuiEditor`) over the
 SDK's Nuklear UI layer.
 
-* **QSC source editor** (`gui/editor.cp`) is a real editable buffer. Every line
-  is drawn with a line-number column, a separate opcode column and **Line
-  numbers** / **Opcodes** toggles, and the QSC text is syntax-highlighted:
-  instructions, identifiers, numbers, strings, comments and addresses each get
-  their own colour in both themes. Clicking a line number turns that line into
-  an editable field. `Open` loads a `.qsc`/`.qas` source or a `.qvm` image (a
-  compiled image is disassembled into the buffer); `Save` writes the buffer
-  back; `Validate` assembles it to a scratch image; `Compile` assembles the
-  edited text into a `.qvm` beside the source. The **OUTPUT** panel under the
-  editor shows the assembler, decompiler and VM messages and the status bar
-  reads `Ln 1, Col 1   UTF-8 · QSC · N lines`. With nothing open the editor
-  shows `Open a .qvm image or a .qsc source to begin.`
+* **Menu strip** — File (Open, Save, Save As, Close tab, Compile to QVM, Quit),
+  Edit (Find, Find next, Replace all), Run (Run, Step, Reset), View (Run pane,
+  Inspector, Opcodes, Settings, line-number and opcode-column toggles),
+  Settings (dark / light theme) and Help. Shortcuts: `Ctrl+O` open, `Ctrl+S`
+  save, `Ctrl+F` find, `Ctrl+W` close tab, `Ctrl+Q` quit, `Ctrl+E` edit text.
+* **Toolbar** — a **Runtime** selector (`IGI 1 · QVM 8.5`, `IGI 2 · QVM 8.7`)
+  and the VM controls **Run**, **Step** and **Reset**.
+* **Document tabs** — up to two files open at once, each with its own buffer
+  and modified marker; drop files on the window to open them.
+* **QSC source editor** (`gui/editor.cp`): the syntax view colours
+  instructions, identifiers, numbers, strings, comments and addresses from the
+  active palette in both themes, with a line-number and opcode column; **Edit
+  text** (or clicking a line number) switches the same buffer to the plain
+  text editor with a cursor and selection. **Find** opens the find / replace
+  bar (find next, replace, replace all). `Open` loads a `.qsc`/`.qas` source
+  or a `.qvm` image (a compiled image is disassembled into the buffer);
+  `Save` writes the buffer back; the **OUTPUT** panel shows the assembler,
+  decompiler and VM messages and the status bar reads
+  `Ln 1, Col 1   UTF-8 · QSC · N lines`.
 * **Opening a file** is decided by content, not by extension: the retail tree
   ships QSC source under a `.QVM` name (for example
   `MISSIONS/location0/LEVEL12/AI/1888.QVM`), so a file that does not start with
@@ -287,6 +294,7 @@ Windows; scratch paths come from `TMPDIR` (POSIX) or `TEMP` (Windows).
 
 Options: `--qvm FILE`, `--qsc FILE` (alias `--qas FILE`), `--run`,
 `--screen run|inspector|opcodes|settings`, `--theme dark|light`,
+`--edit` (start in text editing), `--find` (open the find bar),
 `--shot FILE.png`, `--frames N`.
 
 The GUI model test drives the same code the window calls (assemble, open,
@@ -301,13 +309,13 @@ without opening a window:
 The screenshots below are the running GUI's own frames, read back from the SDL
 renderer with `--shot`:
 
-| Editor (AI script) | Empty state |
+| Editor (AI script, syntax view) | Empty state |
 | --- | --- |
 | ![GUI editor](assets/screenshots/gui-editor.png) | ![GUI empty state](assets/screenshots/gui-empty.png) |
 
-| Light theme | Run pane after execution |
+| Text editing with find / replace | Run pane after execution |
 | --- | --- |
-| ![GUI editor light](assets/screenshots/gui-editor-light.png) | ![GUI run](assets/screenshots/gui-run.png) |
+| ![GUI editor editing](assets/screenshots/gui-editor-edit.png) | ![GUI run](assets/screenshots/gui-run.png) |
 
 | Inspector after a run | Opcode reference |
 | --- | --- |

@@ -16,6 +16,7 @@
 #include "igi1vm.h"
 
 #define GUI_EDITOR_LINES 2048
+#define GUI_EDITOR_TEXT_CHARS (192 * 1024)
 #define GUI_EDITOR_LINE_CHARS 128
 #define GUI_EDITOR_PATH_CHARS 512
 #define GUI_EDITOR_MESSAGE_CHARS 256
@@ -43,6 +44,8 @@ typedef struct GuiToken {
 
 class GuiEditor {
     char source_path[GUI_EDITOR_PATH_CHARS];
+    char text[GUI_EDITOR_TEXT_CHARS];
+    int text_length;
     char lines[GUI_EDITOR_LINES * GUI_EDITOR_LINE_CHARS];
     int line_count;
     int dirty;
@@ -63,6 +66,17 @@ public:
     int compile_to(const char *qvm_path);
     int validate(void);
     int append_line(const char *text);
+    void sync_lines(void);
+    void sync_text(void);
+    char *text_buffer(void);
+    int text_chars(void);
+    int *text_length_ptr(void);
+    unsigned int text_hash(void);
+    void sync_after_edit(void);
+    void set_text_length(int length);
+    int find_next(const char *needle, int from_line, int *out_line, int *out_column);
+    int replace_next(const char *needle, const char *replacement, int from_line);
+    int replace_all(const char *needle, const char *replacement);
     void record(const char *entry);
     int read_document(const char *file_path);
     int write_document(const char *file_path) ;
