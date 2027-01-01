@@ -219,30 +219,33 @@ API as the CLI. The shell is SDL3 with the C-Plus stdlib UI layer
 `igi1vm_decompile`, `igi1vm_compile` and `igi1vm_run_snapshot`, so no VM logic
 lives in the GUI.
 
-The window is laid out like the Project IGI QVM web editor: a top bar with
-the **IGI QVM EDITOR** brand, the `Engine ready` indicator and the dark / light
-theme switch; a toolbar with **Open file**, **Save**, the compile target
-(`IGI 1 · QVM 8.5`), **Validate** and **Compile QVM**; and a workspace split
-into the QSC editor on the left and the inspector column on the right. Colours
-come from a single palette (`gui/theme.hp`), so the whole window stays
-consistent. The GUI code is written as C-Plus classes (`GuiApp`, `GuiModel`,
-`GuiEditor`) with methods over the SDK's Nuklear UI layer.
+The window is titled **IGI QVM - Q-Virtual Machine**. Its split layout and
+theme follow the Project IGI QVM web editor (top bar, toolbar, editor pane
+with the output panel and status bar, and an inspector column on the right);
+the controls and their labels are this tool's own commands. Colours come from
+a single palette (`gui/theme.hp`) with matching dark and light themes. The GUI
+code is written as C-Plus classes (`GuiApp`, `GuiModel`, `GuiEditor`) over the
+SDK's Nuklear UI layer.
 
-* **QSC source editor** (`gui/editor.cp`) is a real editable buffer: one
-  text field per line, a 1-based line-number column, a separate opcode column
-  and **Line numbers** / **Opcodes** toggles. `Open file` loads a `.qsc`/`.qas`
-  source or a `.qvm` image (whose QSC text is decompiled into the buffer);
-  `Save` writes the buffer back; `Validate` assembles it to a scratch image;
-  `Compile QVM` assembles the edited text into a `.qvm` beside the source and
-  opens it. The **OUTPUT** panel under the editor shows the toolchain
-  messages and the status bar reads `Ln 1, Col 1   UTF-8 · QSC · N lines`.
-  With nothing open the editor shows `Open a QSC or QVM file to begin.`
-* **Inspector** column: the **WORKSPACE** panel with the QVM toolchain steps
-  (01 Open your file, 02 Edit & validate, 03 Compile & download), the
-  **BINARY INSPECTOR** with the detected game, QVM version, instructions,
-  identifiers, strings and file size of the open image plus **Decompile to
-  QSC** and **Download compiled QVM**, and the **SUPPORTED FORMATS** list
-  (`IGI 1 · QVM 8.5`, `IGI 2 · QVM 8.7`, `QSC source scripts`).
+* **QSC source editor** (`gui/editor.cp`) is a real editable buffer. Every line
+  is drawn with a line-number column, a separate opcode column and **Line
+  numbers** / **Opcodes** toggles, and the QSC text is syntax-highlighted:
+  instructions, identifiers, numbers, strings, comments and addresses each get
+  their own colour in both themes. Clicking a line number turns that line into
+  an editable field. `Open` loads a `.qsc`/`.qas` source or a `.qvm` image (a
+  compiled image is disassembled into the buffer); `Save` writes the buffer
+  back; `Validate` assembles it to a scratch image; `Compile` assembles the
+  edited text into a `.qvm` beside the source. The **OUTPUT** panel under the
+  editor shows the assembler, decompiler and VM messages and the status bar
+  reads `Ln 1, Col 1   UTF-8 · QSC · N lines`. With nothing open the editor
+  shows `Open a .qvm image or a .qsc source to begin.`
+* **Opening a file** is decided by content, not by extension: the retail tree
+  ships QSC source under a `.QVM` name (for example
+  `MISSIONS/location0/LEVEL12/AI/1888.QVM`), so a file that does not start with
+  the `LOOP` magic of a compiled image is opened as text.
+* **QVM IMAGE** column: the detected game, QVM version, instructions,
+  identifiers, strings and file size of the open image, with **Decompile**
+  (image → QSC text in the editor) and **Save compiled QVM**.
 * **Run** loads a live VM session, steps or runs it, and reports the outcome,
   instruction count and machine state. The **Inspector** tab continues with
   the live `pc`, `sp`, `tsp`, `error`, `stop`, snapshot summary and operand
@@ -286,7 +289,7 @@ without opening a window:
 The screenshots below are the running GUI's own frames, read back from the SDL
 renderer with `--shot`:
 
-| Editor with a decompiled QSC source | Empty state |
+| Editor (AI script) | Empty state |
 | --- | --- |
 | ![GUI editor](assets/screenshots/gui-editor.png) | ![GUI empty state](assets/screenshots/gui-empty.png) |
 

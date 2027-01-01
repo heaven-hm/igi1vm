@@ -21,6 +21,23 @@
 #define GUI_EDITOR_MESSAGE_CHARS 256
 #define GUI_EDITOR_LOG_LINES 64
 
+/* One coloured span of a QSC line: the editor colours opcodes, identifiers,
+ * numbers, strings, comments and addresses distinctly in both themes. */
+#define GUI_TOKEN_MAX 24
+#define GUI_TOKEN_PLAIN 0
+#define GUI_TOKEN_OPCODE 1
+#define GUI_TOKEN_IDENTIFIER 2
+#define GUI_TOKEN_NUMBER 3
+#define GUI_TOKEN_STRING 4
+#define GUI_TOKEN_COMMENT 5
+#define GUI_TOKEN_ADDRESS 6
+
+typedef struct GuiToken {
+    int start;
+    int length;
+    int kind;
+} GuiToken;
+
 #define GUI_EDITOR_OK 1
 #define GUI_EDITOR_FAILED 0
 
@@ -53,6 +70,7 @@ public:
     char *line(int index);
     const char *line_text(int index) ;
     void line_opcode(int index, char *out, int size) ;
+    int tokenize(int index, GuiToken *tokens, int max_tokens) ;
     int is_dirty(void) ;
     int is_empty(void) ;
     int line_total(void) ;
