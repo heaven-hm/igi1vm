@@ -401,8 +401,10 @@ class RetailOracle:
         depth = 512 - sp
         values = (list(struct.unpack_from(f"<{max(depth, 0)}i", uc.mem_read(self.stack + sp * 4, max(depth, 0) * 4)))
                   if depth > 0 else [])
+        types = (list(struct.unpack_from(f"<{max(depth, 0)}i", uc.mem_read(self.types + tsp * 4, max(depth, 0) * 4)))
+                 if depth > 0 else [])
         return {"pc": pc, "sp": sp, "tsp": tsp, "error_code": error,
-                "stack_depth": depth, "stack_values": values[:32]}
+                "stack_depth": depth, "stack_values": values[:32], "stack_types": types[:32]}
 
 
 def main() -> int:
@@ -483,7 +485,8 @@ def main() -> int:
                         and retail["sp"] == state.get("sp")
                         and retail["error_code"] == state.get("error_code")
                         and retail["stack_depth"] == state.get("stack_depth")
-                        and retail["stack_values"] == got)
+                        and retail["stack_values"] == got
+                        and retail["stack_types"] == got_types)
                 if same:
                     oracle_compared += 1
                 else:

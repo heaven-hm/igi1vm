@@ -54,7 +54,9 @@ void Qvm_DumpStack(Qvm * qvm)
         intValue4 = intValue4 + 1 + *((int32_t *)igi_ptr((uintptr_t)((*((int32_t *)igi_ptr((uintptr_t)((virtualMachine + 0x24)))) + intValue4 * 4))));
         break;
       default:
-        Game_DataSymbolLoad();
+        /* The decompiled call carried no arguments (the host shim would read
+           garbage registers and write through them); an unknown type simply
+           ends the dump. */
         byteValue2 = true;
         break;
       case 7:
