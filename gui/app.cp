@@ -332,6 +332,10 @@ void GuiApp::handle_shortcut(unsigned key, unsigned modifiers)
         this->quit = 1;
     else if (key == SDLK_E)
         this->editor_focus = !this->editor_focus;
+    else if (key == SDLK_Z)
+        this->documents[this->active_tab].undo();
+    else if (key == SDLK_Y)
+        this->documents[this->active_tab].redo();
 }
 
 void GuiApp::draw_screen_tab(struct nk_context *ctx, int screen_index,
@@ -866,6 +870,17 @@ void GuiApp::draw_menu_bar(struct nk_context *ctx)
     nk_layout_row_push(ctx, 60.0f);
     if (nk_menu_begin_label(ctx, "Edit", NK_TEXT_LEFT, nk_vec2(240.0f, 140.0f))) {
         nk_layout_row_dynamic(ctx, 22.0f, 1);
+        if (nk_menu_item_label(ctx, "Undo               Ctrl+Z", NK_TEXT_LEFT))
+            this->documents[this->active_tab].undo();
+        if (nk_menu_item_label(ctx, "Redo               Ctrl+Y", NK_TEXT_LEFT))
+            this->documents[this->active_tab].redo();
+        if (nk_menu_item_label(ctx, "Go to Line         Ctrl+G", NK_TEXT_LEFT)) {
+            int target_line = atoi(this->find_text);
+            if (target_line > 0) {
+                this->documents[this->active_tab].caret_at(target_line - 1, 0);
+                this->editor_focus = 1;
+            }
+        }
         if (nk_menu_item_label(ctx, "Find...            Ctrl+F", NK_TEXT_LEFT))
             this->find_open = 1;
         if (nk_menu_item_label(ctx, "Find next          F3", NK_TEXT_LEFT)) {

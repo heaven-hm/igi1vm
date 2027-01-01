@@ -14,6 +14,39 @@
 #endif
 
 #include "editor.hp"
+#include "syntax.hp"
+
+static void editor_free_snapshot(char *CPLUS_NULLABLE *slot)
+{
+    char *held = *slot;
+    if (held == NULL)
+        return;
+    *slot = NULL;
+    free(held);
+}
+
+static void editor_push_snapshot(char *CPLUS_NULLABLE *slots, int *lengths, int *carets,
+                                 int *count, const char *text, int length, int caret)
+{
+    if (*count >= GUI_UNDO_LEVELS) {
+        editor_free_snapshot(&slots[0]);
+        for (int index = 1; index < GUI_UNDO_LEVELS; index++) {
+            slots[index - 1] = slots[index];
+            lengths[index - 1] = lengths[index];
+            carets[index - 1] = carets[index];
+        }
+        *count = GUI_UNDO_LEVELS - 1;
+    }
+    char *copy = (char *)malloc((size_t)length + 1);
+    if (copy == NULL)
+        return;
+    memcpy(copy, text, (size_t)length + 1);
+    slots[*count] = copy;
+    lengths[*count] = length;
+    carets[*count] = caret;
+    *count = *count + 1;
+}
+
 
 #define GUI_EDITOR_FILE_LIMIT (4 * 1024 * 1024)
 
@@ -81,6 +114,12 @@ void GuiEditor::init(void)
 
 void GuiEditor::reset(void)
 {
+    for (int index = 0; index < GUI_UNDO_LEVELS; index++) {
+        editor_free_snapshot(&this->undo_text[index]);
+        editor_free_snapshot(&this->redo_text[index]);
+    }
+    this->undo_count = 0;
+    this->redo_count = 0;
     this->caret = 0;
     this->source_path[0] = '\0';
     this->text[0] = '\0';
@@ -475,76 +514,15 @@ void GuiEditor::line_opcode(int index, char *out, int size)
     out[length] = '\0';
 }
 
-static int editor_is_word_char(char value)
-{
-    return (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') ||
-           (value >= '0' && value <= '9') || value == '_';
-}
-
-static int editor_is_number_start(const char *text, int index)
-{
-    char value = text[index];
-    if (value >= '0' && value <= '9')
-        return 1;
-    if (value == '-' && text[index + 1] >= '0' && text[index + 1] <= '9')
-        return 1;
-    return 0;
-}
-
-/* Split one line into the coloured spans the editor draws.  The first word is
- * the instruction mnemonic; a '//' or ';' starts a comment, '"' a string,
- * '@'/'$' an address, a digit a number and any other word an identifier. */
+/* Split one line into the coloured spans the editor draws: the QSC tokenizer
+ * in gui/syntax.cp colours the instruction mnemonic, identifiers, numbers,
+ * strings, comments and addresses. */
 int GuiEditor::tokenize(int index, GuiToken *tokens, int max_tokens)
 {
     if (index < 0 || index >= this->line_count)
         return 0;
-    char *text = this->line(index);
-    int length = (int)strlen(text);
-    int count = 0;
-    int cursor = 0;
-    while (cursor < length && count < max_tokens) {
-        char value = text[cursor];
-        if (value == ' ' || value == '\t') {
-            cursor++;
-            continue;
-        }
-        int start = cursor;
-        int kind = GUI_TOKEN_PLAIN;
-        if (value == '/' && text[cursor + 1] == '/' || value == ';') {
-            cursor = length;
-            kind = GUI_TOKEN_COMMENT;
-        } else if (value == '"') {
-            cursor++;
-            while (cursor < length && text[cursor] != '"' && text[cursor] != '\0')
-                cursor++;
-            if (cursor < length)
-                cursor++;
-            kind = GUI_TOKEN_STRING;
-        } else if (value == '@' || value == '$') {
-            cursor++;
-            while (cursor < length && (editor_is_word_char(text[cursor]) ||
-                                       text[cursor] == '-'))
-                cursor++;
-            kind = GUI_TOKEN_ADDRESS;
-        } else if (editor_is_number_start(text, cursor)) {
-            cursor++;
-            while (cursor < length && (editor_is_word_char(text[cursor]) ||
-                                       text[cursor] == '.'))
-                cursor++;
-            kind = GUI_TOKEN_NUMBER;
-        } else if (editor_is_word_char(value)) {
-            while (cursor < length && editor_is_word_char(text[cursor]))
-                cursor++;
-            kind = count == 0 ? GUI_TOKEN_OPCODE : GUI_TOKEN_IDENTIFIER;
-        } else {
-            cursor++;
-        }
-        tokens[count].start = start;
-        tokens[count].length = cursor - start;
-        tokens[count].kind = kind;
-        count++;
-    }
-    return count;
+    GuiSyntax syntax;
+    return syntax.tokenize_qsc(this->line(index), tokens, max_tokens);
 }
 
 /* ---- caret and editing ------------------------------------------------ */
@@ -615,6 +593,81 @@ void GuiEditor::caret_at(int line_index, int column)
     this->caret_set(this->caret);
 }
 
+/* Undo and redo keep whole-buffer snapshots: the undo stack holds the states
+ * before every edit, the redo stack the states undone since the last edit. */
+void GuiEditor::push_undo(void)
+{
+    editor_push_snapshot(this->undo_text, this->undo_length, this->undo_caret,
+                         &this->undo_count, this->text, this->text_length,
+                         this->caret_position());
+    for (int index = 0; index < this->redo_count; index++)
+        editor_free_snapshot(&this->redo_text[index]);
+    this->redo_count = 0;
+}
+
+int GuiEditor::can_undo(void)
+{
+    return this->undo_count > 0;
+}
+
+int GuiEditor::can_redo(void)
+{
+    return this->redo_count > 0;
+}
+
+int GuiEditor::undo(void)
+{
+    if (this->undo_count <= 0)
+        return 0;
+    editor_push_snapshot(this->redo_text, this->redo_length, this->redo_caret,
+                         &this->redo_count, this->text, this->text_length,
+                         this->caret_position());
+    this->undo_count--;
+    char *slot = this->undo_text[this->undo_count];
+    if (slot == NULL)
+        return 0;
+    int length = this->undo_length[this->undo_count];
+    int caret = this->undo_caret[this->undo_count];
+    this->undo_text[this->undo_count] = NULL;
+    this->restore_snapshot(slot, length, caret);
+    free(slot);
+    this->dirty = 1;
+    return 1;
+}
+
+int GuiEditor::redo(void)
+{
+    if (this->redo_count <= 0)
+        return 0;
+    editor_push_snapshot(this->undo_text, this->undo_length, this->undo_caret,
+                         &this->undo_count, this->text, this->text_length,
+                         this->caret_position());
+    this->redo_count--;
+    char *slot = this->redo_text[this->redo_count];
+    if (slot == NULL)
+        return 0;
+    int length = this->redo_length[this->redo_count];
+    int caret = this->redo_caret[this->redo_count];
+    this->redo_text[this->redo_count] = NULL;
+    this->restore_snapshot(slot, length, caret);
+    free(slot);
+    this->dirty = 1;
+    return 1;
+}
+
+void GuiEditor::restore_snapshot(const char *value, int length, int caret)
+{
+    if (length < 0)
+        length = 0;
+    if (length > (int)sizeof(this->text) - 1)
+        length = (int)sizeof(this->text) - 1;
+    memcpy(this->text, value, (size_t)length);
+    this->text[length] = '\0';
+    this->text_length = length;
+    this->caret = caret;
+    this->sync_lines();
+}
+
 void GuiEditor::insert_text(const char *value)
 {
     if (value == NULL || value[0] == '\0')
@@ -623,6 +676,7 @@ void GuiEditor::insert_text(const char *value)
     int add = (int)strlen(value);
     if (this->text_length + add >= (int)sizeof(this->text))
         return;
+    this->push_undo();
     for (int offset = this->text_length; offset >= position; offset--)
         this->text[offset + add] = this->text[offset];
     memcpy(this->text + position, value, (size_t)add);
@@ -637,6 +691,7 @@ void GuiEditor::delete_backward(void)
     int position = this->caret_position();
     if (position == 0)
         return;
+    this->push_undo();
     for (int offset = position - 1; offset < this->text_length; offset++)
         this->text[offset] = this->text[offset + 1];
     this->text_length--;
@@ -650,6 +705,7 @@ void GuiEditor::delete_forward(void)
     int position = this->caret_position();
     if (position >= this->text_length)
         return;
+    this->push_undo();
     for (int offset = position; offset < this->text_length; offset++)
         this->text[offset] = this->text[offset + 1];
     this->text_length--;

@@ -17,6 +17,7 @@
 
 #define GUI_EDITOR_LINES 2048
 #define GUI_EDITOR_TEXT_CHARS (192 * 1024)
+#define GUI_UNDO_LEVELS 32
 #define GUI_EDITOR_LINE_CHARS 128
 #define GUI_EDITOR_PATH_CHARS 512
 #define GUI_EDITOR_MESSAGE_CHARS 256
@@ -50,6 +51,14 @@ class GuiEditor {
     int line_count;
     int dirty;
     int caret;
+    char *undo_text[GUI_UNDO_LEVELS];
+    int undo_length[GUI_UNDO_LEVELS];
+    int undo_caret[GUI_UNDO_LEVELS];
+    int undo_count;
+    int redo_count;
+    char *redo_text[GUI_UNDO_LEVELS];
+    int redo_length[GUI_UNDO_LEVELS];
+    int redo_caret[GUI_UNDO_LEVELS];
     int show_line_numbers;
     int show_opcodes;
     int log_count;
@@ -87,6 +96,12 @@ public:
     const char *line_text(int index) ;
     void line_opcode(int index, char *out, int size) ;
     int tokenize(int index, GuiToken *tokens, int max_tokens) ;
+    void push_undo(void);
+    void restore_snapshot(const char *value, int length, int caret);
+    int undo(void);
+    int redo(void);
+    int can_undo(void);
+    int can_redo(void);
     void insert_text(const char *text_value);
     void delete_backward(void);
     void delete_forward(void);

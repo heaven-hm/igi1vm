@@ -12,6 +12,8 @@
 
 #include "model.hp"
 #include "editor.hp"
+#include "explorer.hp"
+#include "syntax.hp"
 
 static int failures = 0;
 
@@ -23,6 +25,22 @@ static void check(const char *what, int condition)
         printf("  FAIL %s\n", what);
         failures++;
     }
+}
+
+static int syntax_token_is(const GuiSyntaxToken *token, const char *line, int kind,
+                           const char *text)
+{
+    int length = (int)strlen(text);
+    return token->kind == kind && token->length == length &&
+           strncmp(line + token->start, text, (size_t)length) == 0;
+}
+
+static int qsc_token_is(const GuiToken *token, const char *line, int kind,
+                        const char *text)
+{
+    int length = (int)strlen(text);
+    return token->kind == kind && token->length == length &&
+           strncmp(line + token->start, text, (size_t)length) == 0;
 }
 
 static int write_script(const char *path, const char *text)
@@ -288,9 +306,252 @@ int main(void)
     editor.caret_end();
     check("end goes past the last character", editor.caret_column() == 5);
     check("caret edit marks the buffer modified", editor.is_dirty() == 1);
+    editor.insert_text("Z");
+    check("undo history records the edit", editor.can_undo() == 1);
+    editor.undo();
+    check("undo restores the previous text", strcmp(editor.line_text(1), "PUSH1") == 0);
+    check("redo is available after undo", editor.can_redo() == 1);
+    editor.redo();
+    check("redo reapplies the edit", strstr(editor.line_text(1), "Z") != NULL);
 
     remove(editor_source);
     remove(editor_image);
+
+    /* The file explorer over a scratch tree it creates and removes itself. */
+    static GuiExplorer explorer;
+    const char *explorer_root = "/tmp/igi1vm-explorer-test-tree";
+    const char *explorer_notes = "/tmp/igi1vm-explorer-test-tree/notes";
+    explorer.init();
+    explorer.set_root("/tmp");
+    int leftover = -1;
+    for (int index = 0; index < explorer.count(); index++) {
+        if (strcmp(explorer.name(index), "igi1vm-explorer-test-tree") == 0)
+            leftover = index;
+    }
+    if (leftover >= 0)
+        explorer.delete_entry(leftover);
+    check("explorer creates its scratch root",
+          explorer.make_directory("/tmp", "igi1vm-explorer-test-tree") == GUI_EXPLORER_OK);
+    explorer.set_root(explorer_root);
+    check("explorer starts with no entries", explorer.count() == 0);
+
+    check("explorer creates a file",
+          explorer.create_file(explorer_root, "alpha.txt") == GUI_EXPLORER_OK);
+    check("explorer creates another file",
+          explorer.create_file(explorer_root, "beta.txt") == GUI_EXPLORER_OK);
+    check("explorer creates a dot file",
+          explorer.create_file(explorer_root, ".hidden") == GUI_EXPLORER_OK);
+    check("explorer makes a subdirectory",
+          explorer.make_directory(explorer_root, "notes") == GUI_EXPLORER_OK);
+    check("hidden entries are skipped", explorer.count() == 3);
+    check("directories sort before files",
+          explorer.is_directory(0) == 1 && strcmp(explorer.name(0), "notes") == 0 &&
+              explorer.is_directory(1) == 0);
+    check("files sort by name",
+          strcmp(explorer.name(1), "alpha.txt") == 0 &&
+              strcmp(explorer.name(2), "beta.txt") == 0);
+    check("entries carry full paths at depth zero",
+          strcmp(explorer.path(1), "/tmp/igi1vm-explorer-test-tree/alpha.txt") == 0 &&
+              explorer.depth(0) == 0 && explorer.depth(2) == 0);
+
+    check("explorer creates a file inside the subdirectory",
+          explorer.create_file(explorer_notes, "inner.txt") == GUI_EXPLORER_OK);
+    check("collapsed subdirectory hides its children", explorer.count() == 3);
+    check("expand the subdirectory", explorer.toggle(0) == GUI_EXPLORER_OK);
+    check("expanded state is remembered", explorer.is_expanded(explorer_notes) == 1);
+    check("expanded children follow their parent",
+          explorer.count() == 4 && strcmp(explorer.name(1), "inner.txt") == 0 &&
+              explorer.depth(1) == 1 && explorer.is_directory(1) == 0 &&
+              strcmp(explorer.path(1), "/tmp/igi1vm-explorer-test-tree/notes/inner.txt") == 0);
+    check("collapse the subdirectory",
+          explorer.toggle(0) == GUI_EXPLORER_OK && explorer.count() == 3 &&
+              explorer.is_expanded(explorer_notes) == 0);
+    check("non-directory toggle is refused", explorer.toggle(1) == GUI_EXPLORER_FAILED);
+
+    check("invalid rename is refused",
+          explorer.rename_entry(1, "../escape") == GUI_EXPLORER_FAILED &&
+              explorer.rename_entry(99, "x") == GUI_EXPLORER_FAILED);
+    check("rename a file", explorer.rename_entry(1, "gamma.txt") == GUI_EXPLORER_OK);
+    check("renamed file sorts into place",
+          strcmp(explorer.name(1), "beta.txt") == 0 &&
+              strcmp(explorer.name(2), "gamma.txt") == 0 &&
+              strcmp(explorer.path(2), "/tmp/igi1vm-explorer-test-tree/gamma.txt") == 0);
+    check("delete a file",
+          explorer.delete_entry(2) == GUI_EXPLORER_OK && explorer.count() == 2 &&
+              strcmp(explorer.name(1), "beta.txt") == 0);
+    check("delete removes a directory with its contents",
+          explorer.toggle(0) == GUI_EXPLORER_OK && explorer.count() == 3 &&
+              explorer.delete_entry(0) == GUI_EXPLORER_OK && explorer.count() == 1 &&
+              strcmp(explorer.name(0), "beta.txt") == 0 &&
+              explorer.is_expanded(explorer_notes) == 0);
+
+    check("explorer remembers its working directory",
+          strcmp(explorer.working_directory(), explorer_root) == 0);
+    static GuiExplorer restored_explorer;
+    restored_explorer.init();
+    check("explorer restores the remembered directory",
+          restored_explorer.restore_working_directory() == GUI_EXPLORER_OK &&
+              strcmp(restored_explorer.working_directory(), explorer_root) == 0 &&
+              restored_explorer.count() == 1 &&
+              strcmp(restored_explorer.name(0), "beta.txt") == 0);
+
+    explorer.set_root("/tmp");
+    int tree_index = -1;
+    for (int index = 0; index < explorer.count(); index++) {
+        if (strcmp(explorer.name(index), "igi1vm-explorer-test-tree") == 0)
+            tree_index = index;
+    }
+    check("explorer removes its scratch tree",
+          tree_index >= 0 && explorer.delete_entry(tree_index) == GUI_EXPLORER_OK);
+    char explorer_state[GUI_EXPLORER_PATH_CHARS];
+    const char *explorer_temp = getenv("TMPDIR");
+    if (explorer_temp == NULL || explorer_temp[0] == '\0')
+        explorer_temp = "/tmp";
+    snprintf(explorer_state, sizeof(explorer_state), "%s/igi1vm-explorer-working.txt",
+             explorer_temp);
+    remove(explorer_state);
+
+    /* C-Plus syntax highlighter: one token per kind over a single line. */
+    static GuiSyntax syntax;
+    GuiSyntaxToken tokens[GUI_SYNTAX_TOKEN_MAX];
+    const char *code_line = "int main(void) { return value + 1; }";
+    int comment_state = GUI_SYNTAX_STATE_NORMAL;
+    int code_count = syntax.tokenize(code_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax tokenizes a C-Plus line", code_count == 12 &&
+                                               comment_state == GUI_SYNTAX_STATE_NORMAL);
+    check("syntax: builtin type", syntax_token_is(&tokens[0], code_line, GUI_SYNTAX_BUILTIN_TYPE, "int"));
+    check("syntax: function call", syntax_token_is(&tokens[1], code_line, GUI_SYNTAX_FUNCTION_CALL, "main"));
+    check("syntax: punctuation", syntax_token_is(&tokens[2], code_line, GUI_SYNTAX_PUNCTUATION, "("));
+    check("syntax: keyword", syntax_token_is(&tokens[6], code_line, GUI_SYNTAX_KEYWORD, "return"));
+    check("syntax: identifier", syntax_token_is(&tokens[7], code_line, GUI_SYNTAX_IDENTIFIER, "value"));
+    check("syntax: operator", syntax_token_is(&tokens[8], code_line, GUI_SYNTAX_OPERATOR, "+"));
+    check("syntax: number", syntax_token_is(&tokens[9], code_line, GUI_SYNTAX_NUMBER, "1"));
+
+    const char *type_line = "const char *name = \"text\";";
+    int type_count = syntax.tokenize(type_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: string", type_count == 7 &&
+                                syntax_token_is(&tokens[0], type_line, GUI_SYNTAX_KEYWORD, "const") &&
+                                syntax_token_is(&tokens[3], type_line, GUI_SYNTAX_IDENTIFIER, "name") &&
+                                syntax_token_is(&tokens[5], type_line, GUI_SYNTAX_STRING, "\"text\""));
+    const char *escaped_line = "const char *s = \"a\\\"b\";";
+    syntax.tokenize(escaped_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: escaped string", syntax_token_is(&tokens[5], escaped_line, GUI_SYNTAX_STRING,
+                                                    "\"a\\\"b\""));
+
+    const char *class_line = "class GuiSyntax {";
+    syntax.tokenize(class_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: class keyword and type",
+          syntax_token_is(&tokens[0], class_line, GUI_SYNTAX_KEYWORD, "class") &&
+              syntax_token_is(&tokens[1], class_line, GUI_SYNTAX_TYPE, "GuiSyntax"));
+    const char *stdlib_line = "uint32_t count = 0x1F;";
+    syntax.tokenize(stdlib_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: stdlib type and hex number",
+          syntax_token_is(&tokens[0], stdlib_line, GUI_SYNTAX_TYPE, "uint32_t") &&
+              syntax_token_is(&tokens[3], stdlib_line, GUI_SYNTAX_NUMBER, "0x1F"));
+    const char *constant_line = "int limit = GUI_TOKEN_MAX; if (p == NULL) return;";
+    syntax.tokenize(constant_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: constants",
+          syntax_token_is(&tokens[3], constant_line, GUI_SYNTAX_CONSTANT, "GUI_TOKEN_MAX") &&
+              syntax_token_is(&tokens[9], constant_line, GUI_SYNTAX_CONSTANT, "NULL"));
+
+    const char *char_line = "char quote = '\\n';";
+    syntax.tokenize(char_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: char literal", syntax_token_is(&tokens[3], char_line, GUI_SYNTAX_CHAR_LITERAL, "'\\n'"));
+
+    const char *comment_line = "int value = 1; // count";
+    int comment_count = syntax.tokenize(comment_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: line comment", comment_count == 6 &&
+                                      syntax_token_is(&tokens[5], comment_line, GUI_SYNTAX_LINE_COMMENT,
+                                                      "// count"));
+
+    const char *block_first = "int before = 1; /* start of comment";
+    comment_state = GUI_SYNTAX_STATE_NORMAL;
+    int first_count = syntax.tokenize(block_first, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: block comment opens",
+          first_count == 6 && comment_state == GUI_SYNTAX_STATE_BLOCK_COMMENT &&
+              syntax_token_is(&tokens[5], block_first, GUI_SYNTAX_BLOCK_COMMENT,
+                              "/* start of comment"));
+    const char *block_last = "still comment */ int after = 2;";
+    int last_count = syntax.tokenize(block_last, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: block comment closes and the line resumes",
+          last_count == 6 && comment_state == GUI_SYNTAX_STATE_NORMAL &&
+              syntax_token_is(&tokens[0], block_last, GUI_SYNTAX_BLOCK_COMMENT, "still comment */") &&
+              syntax_token_is(&tokens[1], block_last, GUI_SYNTAX_BUILTIN_TYPE, "int") &&
+              syntax_token_is(&tokens[2], block_last, GUI_SYNTAX_IDENTIFIER, "after") &&
+              syntax_token_is(&tokens[4], block_last, GUI_SYNTAX_NUMBER, "2"));
+    const char *block_middle = " * middle line";
+    comment_state = GUI_SYNTAX_STATE_BLOCK_COMMENT;
+    int middle_count = syntax.tokenize(block_middle, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: block comment spans a whole line",
+          middle_count == 1 && comment_state == GUI_SYNTAX_STATE_BLOCK_COMMENT &&
+              syntax_token_is(&tokens[0], block_middle, GUI_SYNTAX_BLOCK_COMMENT, "* middle line"));
+
+    const char *preprocessor_line = "#define VALUE 1";
+    comment_state = GUI_SYNTAX_STATE_NORMAL;
+    int preprocessor_count = syntax.tokenize(preprocessor_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: preprocessor line", preprocessor_count == 1 &&
+                                            syntax_token_is(&tokens[0], preprocessor_line,
+                                                            GUI_SYNTAX_PREPROCESSOR, "#define VALUE 1"));
+    const char *include_line = "  #include <stdio.h>";
+    syntax.tokenize(include_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: indented include", syntax_token_is(&tokens[0], include_line,
+                                                      GUI_SYNTAX_PREPROCESSOR, "#include <stdio.h>"));
+
+    const char *operator_line = "total += count -> next;";
+    int operator_count = syntax.tokenize(operator_line, &comment_state, tokens, GUI_SYNTAX_TOKEN_MAX);
+    check("syntax: multi-character operators",
+          operator_count == 6 &&
+              syntax_token_is(&tokens[1], operator_line, GUI_SYNTAX_OPERATOR, "+=") &&
+              syntax_token_is(&tokens[3], operator_line, GUI_SYNTAX_OPERATOR, "->"));
+
+    check("syntax: kind names",
+          strcmp(syntax.kind_name(GUI_SYNTAX_KEYWORD), "keyword") == 0 &&
+              strcmp(syntax.kind_name(GUI_SYNTAX_FUNCTION_CALL), "function call") == 0 &&
+              strcmp(syntax.kind_name(GUI_SYNTAX_BLOCK_COMMENT), "block comment") == 0);
+
+    /* QSC/QAS tokenizer: opcode mnemonics, identifiers, numbers, strings,
+     * addresses and comments. */
+    GuiToken qsc_tokens[GUI_TOKEN_MAX];
+    const char *qsc_line = "PUSH 1234 ; load the constant";
+    int qsc_count = syntax.tokenize_qsc(qsc_line, qsc_tokens, GUI_TOKEN_MAX);
+    check("qsc tokenizes an instruction line",
+          qsc_count == 3 &&
+              qsc_token_is(&qsc_tokens[0], qsc_line, GUI_TOKEN_OPCODE, "PUSH") &&
+              qsc_token_is(&qsc_tokens[1], qsc_line, GUI_TOKEN_NUMBER, "1234") &&
+              qsc_token_is(&qsc_tokens[2], qsc_line, GUI_TOKEN_COMMENT, "; load the constant"));
+    const char *qsc_string_line = "PUSHS @\"hello world\"";
+    int qsc_string_count = syntax.tokenize_qsc(qsc_string_line, qsc_tokens, GUI_TOKEN_MAX);
+    check("qsc tokenizes an @ string",
+          qsc_string_count == 2 &&
+              qsc_token_is(&qsc_tokens[0], qsc_string_line, GUI_TOKEN_OPCODE, "PUSHS") &&
+              qsc_token_is(&qsc_tokens[1], qsc_string_line, GUI_TOKEN_STRING, "@\"hello world\""));
+    const char *qsc_call_line = "CALL some_native // target";
+    int qsc_call_count = syntax.tokenize_qsc(qsc_call_line, qsc_tokens, GUI_TOKEN_MAX);
+    check("qsc tokenizes an identifier and a comment",
+          qsc_call_count == 3 &&
+              qsc_token_is(&qsc_tokens[0], qsc_call_line, GUI_TOKEN_OPCODE, "CALL") &&
+              qsc_token_is(&qsc_tokens[1], qsc_call_line, GUI_TOKEN_IDENTIFIER, "some_native") &&
+              qsc_token_is(&qsc_tokens[2], qsc_call_line, GUI_TOKEN_COMMENT, "// target"));
+    const char *qsc_address_line = "PUSH $slot -7";
+    syntax.tokenize_qsc(qsc_address_line, qsc_tokens, GUI_TOKEN_MAX);
+    check("qsc tokenizes an address and a negative number",
+          qsc_token_is(&qsc_tokens[1], qsc_address_line, GUI_TOKEN_ADDRESS, "$slot") &&
+              qsc_token_is(&qsc_tokens[2], qsc_address_line, GUI_TOKEN_NUMBER, "-7"));
+    const char *qsc_bad_line = "not_an_opcode 7";
+    syntax.tokenize_qsc(qsc_bad_line, qsc_tokens, GUI_TOKEN_MAX);
+    check("qsc opcodes come from the opcode table",
+          syntax.is_opcode("PUSH", 4) == 1 && syntax.is_opcode("NOPE", 4) == 0 &&
+              qsc_token_is(&qsc_tokens[0], qsc_bad_line, GUI_TOKEN_IDENTIFIER, "not_an_opcode"));
+    const char *token_source = "/tmp/igi1vm-syntax-editor-test.qsc";
+    check("syntax editor source written", write_script(token_source, "PUSH 1234\nADD\n"));
+    static GuiEditor token_editor;
+    token_editor.init();
+    check("editor tokenize uses the qsc tokenizer",
+          token_editor.open_source(token_source) == GUI_EDITOR_OK &&
+              token_editor.tokenize(0, qsc_tokens, GUI_TOKEN_MAX) > 0 &&
+              qsc_token_is(&qsc_tokens[0], token_editor.line_text(0), GUI_TOKEN_OPCODE, "PUSH"));
+    remove(token_source);
+
     printf("GUI model tests: %d failure(s)\n", failures);
     return failures == 0 ? 0 : 1;
 }
