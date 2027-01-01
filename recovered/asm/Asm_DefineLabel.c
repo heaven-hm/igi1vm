@@ -29,6 +29,9 @@ AsmLabel * Asm_DefineLabel(QvmAsm * qvmAsm, const char * text)
   char * charPtr6;
   uint32_t * localVar_84;
   char localVar_80 [128];
+  /* The rewind `charPtr5 - uintValue3` below lands on the start of the text;
+     keep that start in a named pointer so C+ can bound the walk. */
+  char * nameStart = name;
 
   uintValue3 = 0xffffffff;
   do {
@@ -41,7 +44,7 @@ AsmLabel * Asm_DefineLabel(QvmAsm * qvmAsm, const char * text)
   } while (charValue1 != '\0');
   uintValue3 = ~uintValue3;
   localVar_84 = (uint32_t *)0x0;
-  charPtr5 = charPtr5 - uintValue3;
+  charPtr5 = nameStart;
   charPtr6 = localVar_80;
   for (uintValue4 = uintValue3 >> 2; uintValue4 != 0; uintValue4 = uintValue4 - 1) {
     *((uint32_t *)igi_ptr((uintptr_t)(charPtr6))) = *((uint32_t *)igi_ptr((uintptr_t)(charPtr5)));
@@ -74,6 +77,7 @@ AsmLabel * Asm_DefineLabel(QvmAsm * qvmAsm, const char * text)
     uintValue3 = 0xffffffff;
     alloc[5] = 0;
     charPtr5 = localVar_80;
+    char * labelStart = charPtr5;
     do {
       charPtr6 = charPtr5;
       if (uintValue3 == 0) break;
@@ -83,7 +87,7 @@ AsmLabel * Asm_DefineLabel(QvmAsm * qvmAsm, const char * text)
       charPtr5 = charPtr6;
     } while (charValue1 != '\0');
     uintValue3 = ~uintValue3;
-    charPtr5 = charPtr6 - uintValue3;
+    charPtr5 = labelStart;
     charPtr6 = ((char *)igi_ptr((uintptr_t)((alloc + 7))));
     for (uintValue4 = uintValue3 >> 2; uintValue4 != 0; uintValue4 = uintValue4 - 1) {
       *((uint32_t *)igi_ptr((uintptr_t)(charPtr6))) = *((uint32_t *)igi_ptr((uintptr_t)(charPtr5)));
