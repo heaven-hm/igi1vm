@@ -5,6 +5,7 @@
 #ifndef IGI1VM_INTERNAL_H
 #define IGI1VM_INTERNAL_H
 
+#include <setjmp.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -40,6 +41,7 @@ void guest_heap_restore(uint32_t mark);
 void igi1vm_heap_arena_mark(uint32_t *mark);
 void igi1vm_heap_arena_restore(uint32_t mark);
 void igi1vm_enable_logging(int enabled);
+int igi1vm_logging_enabled(void);
 
 /* Copy a printf-style message into the caller's error buffer. */
 void set_error(char *buffer, size_t size, const char *format, ...);
@@ -69,9 +71,31 @@ void igi1vm_start_recovered_runtime(void);
 const char *igi1vm_last_recovered_error(void);
 void igi1vm_clear_recovered_error(void);
 
+/* Fatal path out of a recovered body (Error_Show), used by the command layer. */
+extern jmp_buf igi1vm_fatal_jump;
+extern int igi1vm_fatal_jump_armed;
+
 /* Host-side file helpers used by the command layer and the host shims. */
 const char *igi1vm_path_translate(const char *game_path, char *buffer,
                                    size_t buffer_size);
+
+/* Translate a guest path pointer through igi1vm_host_pointer and
+ * igi1vm_path_translate. */
+const char *igi1vm_resolve_host_path(const void *pointer, char *buffer,
+                                      size_t buffer_size);
+
+/* Tool-layer helpers shared by the command implementations. */
+int run_on_guest_stack(int (*body)(void *), void *context);
+void prepare_command(void);
+const char *game_path(const char *host_path, char *buffer, size_t buffer_size);
+void replace_extension(const char *path, const char *extension, char *output,
+                       size_t output_size);
+void *guest_text(const char *host_path);
+uint32_t read_u32(const uint8_t *bytes, size_t offset);
+uint32_t instruction_length(const uint8_t *code, uint32_t pc, uint32_t code_size);
+
+/* Detach the live VM session, if any, before a command resets the guest heap. */
+void vm_session_detach(void);
 
 /* Flush and close any host file handles left open by a recovered command. */
 void igi1vm_close_host_files(void);

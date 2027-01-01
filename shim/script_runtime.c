@@ -118,13 +118,12 @@ const char *igi1vm_script_runtime_unresolved(void)
 
 /* ---- image identifiers -> script symbol table --------------------------- */
 
-static uint32_t read_u32(const uint8_t *bytes, size_t length, size_t offset)
+static uint32_t read_u32_bounded(const uint8_t *bytes, size_t length,
+                                 size_t offset)
 {
     if (offset + 4 > length)
         return 0;
-    return (uint32_t)bytes[offset] | ((uint32_t)bytes[offset + 1] << 8) |
-           ((uint32_t)bytes[offset + 2] << 16) |
-           ((uint32_t)bytes[offset + 3] << 24);
+    return read_u32(bytes, offset);
 }
 
 static void register_script_symbol(const char *name, uint32_t handler,
@@ -163,8 +162,8 @@ static void register_script_symbol(const char *name, uint32_t handler,
 static void mark_call_targets(const uint8_t *bytes, size_t length,
                               uint8_t *is_function, uint32_t identifier_count)
 {
-    uint32_t code_offset = read_u32(bytes, length, 0x2c);
-    uint32_t code_size = read_u32(bytes, length, 0x30);
+    uint32_t code_offset = read_u32_bounded(bytes, length, 0x2c);
+    uint32_t code_size = read_u32_bounded(bytes, length, 0x30);
     if (code_offset + code_size > length || code_size == 0)
         return;
     const uint8_t *code = bytes + code_offset;
@@ -215,9 +214,9 @@ void igi1vm_script_runtime_register_image(const char *qvm_path)
         free(bytes);
         return;
     }
-    uint32_t offsets_offset = read_u32(bytes, length, 0x0c);
-    uint32_t text_offset = read_u32(bytes, length, 0x10);
-    uint32_t table_size = read_u32(bytes, length, 0x14);
+    uint32_t offsets_offset = read_u32_bounded(bytes, length, 0x0c);
+    uint32_t text_offset = read_u32_bounded(bytes, length, 0x10);
+    uint32_t table_size = read_u32_bounded(bytes, length, 0x14);
     uint32_t count = table_size / 4u;
     if (count > IGI1VM_MAX_SCRIPT_NATIVES)
         count = IGI1VM_MAX_SCRIPT_NATIVES;
@@ -228,7 +227,7 @@ void igi1vm_script_runtime_register_image(const char *qvm_path)
         size_t entry = (size_t)offsets_offset + (size_t)index * 4u;
         if (entry + 4 > length)
             break;
-        uint32_t string_offset = read_u32(bytes, length, entry);
+        uint32_t string_offset = read_u32_bounded(bytes, length, entry);
         size_t name_position = (size_t)text_offset + string_offset;
         if (name_position >= length)
             continue;

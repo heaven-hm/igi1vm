@@ -150,6 +150,11 @@ convention `... a b -> ... c` with the top of the stack on the right; `i` is a
 32-bit int, `r` is an IEEE-754 float, `s` is a string, `id` is an identifier,
 `a` is an address value.
 
+The GUI's [Opcode Reference pane](../README.md#gui) renders this table as a
+filterable list.  `tools/gen_opcode_table.py` generates
+`gui/opcode_table.hp` from the table below, so the application reference
+cannot drift from this specification; edit the specification and regenerate.
+
 | IGI | Mnemonic | Byte encoding | Operand | Stack effect | Engine handler (address) | Quake III equivalent | Notes |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `0x00` | `BRK` | 1 | — | — (sets `stop`, ends VM) | `Qvm_OpBrk` 0x004BEC80 | `BREAK` (same role) | Ends `Qvm_Execute` loop. |
@@ -387,7 +392,8 @@ time):
 * a guest stack for recovered frame locals (`shim/guest_stack.c`)
 * `Qvm_Init` / `QvmAsm_Init` / `Script_InitSymbols` initialisers
 * `Qvm_Execute` and `Qvm_CallHandler` route through the recovered native
-  dispatch table (`generated/dispatch.c`)
+  dispatch table (`build/gen/dispatch.c`, generated at build time by
+  `tools/generate_dispatch.py`)
 * `Qvm_Load` reads `.qvm` images through the host file layer
 * assembler and disassembler use the same recovered handler tables
 
