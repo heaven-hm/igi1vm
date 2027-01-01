@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "igi.h"
+#include "us_guest_types.h"
 #include "igi1vm.h"
 #include "igi1vm_internal.h"
 
@@ -281,4 +282,296 @@ igi1vm_status igi1vm_run_snapshot(const char *input_qvm_path,
     }
     return run_with_snapshot(input_qvm_path, snapshot, error_message,
                              error_message_size);
+}
+
+/* ---- live VM session ---------------------------------------------------- */
+
+/* Qvm_Init (0x004BD430) fills a table of 0x31 opcode handlers at guest
+ * 0x00A96108.  Each entry is six words: slot 0 is the runtime handler
+ * Qvm_Execute dispatches to, slots 1-3 hold the disassembler's handlers. */
+#define QVM_HANDLER_TABLE 0x00A96108u
+#define QVM_HANDLER_STRIDE 0x18u
+#define QVM_OPCODE_LIMIT 0x31u
+/* Error codes the recovered VM reports (Qvm_Run's switch at 0x004BD080). */
+#define QVM_ERROR_INTERNAL 3
+#define QVM_ERROR_ILLEGAL 5
+
+struct igi1vm_vm {
+    uint32_t image_address;     /* guest address of the loaded Qvm */
+    int32_t instruction_count;  /* instructions executed in this session */
+    int live;                   /* clears when another command resets the heap */
+};
+
+static struct igi1vm_vm *live_session;
+
+/* Every other command resets the guest heap that holds a session's Qvm, so a
+ * live session is marked stale instead of left pointing at recycled memory. */
+void vm_session_detach(void)
+{
+    if (live_session != NULL) {
+        live_session->live = 0;
+        live_session = NULL;
+    }
+}
+
+typedef struct vm_request {
+    struct igi1vm_vm *session;
+    const char *input_qvm_path;
+    igi1vm_vm_snapshot *snapshot;
+    int32_t max_steps;
+    char *error_message;
+    size_t error_message_size;
+    igi1vm_status status;
+} vm_request;
+
+/* One iteration of the recovered Qvm_Execute (0x004BCFD0) loop: read the
+ * opcode at pc, take its slot-0 handler from the table Qvm_Init filled and
+ * call it with (qvm, 0, opcode, 0).  The handler advances pc, pushes or pops
+ * the operand stack and sets stop (BRK) or error.  Unlike Qvm_Execute this
+ * returns after one instruction, so a session can pause between them. */
+static void qvm_execute_instruction(GuestQvm *machine)
+{
+    /* Qvm_Execute does not check pc; a jump past the code section would read
+     * outside the image, so a session stops the machine instead. */
+    if (machine->pc < 0 || machine->pc >= machine->codeSize) {
+        machine->error = QVM_ERROR_INTERNAL;
+        machine->errorPc = machine->pc;
+        return;
+    }
+    uint32_t opcode = g_mem[machine->code + (uint32_t)machine->pc];
+    uint32_t handler = opcode < QVM_OPCODE_LIMIT
+                           ? read_u32(g_mem, QVM_HANDLER_TABLE +
+                                                 (size_t)opcode * QVM_HANDLER_STRIDE)
+                           : 0u;
+    if (handler == 0u) {
+        machine->error = QVM_ERROR_ILLEGAL;
+        machine->errorPc = machine->pc;
+        return;
+    }
+    uintptr_t arguments[4] = { (uintptr_t)machine, 0u, (uintptr_t)opcode, 0u };
+    igi1vm_call_recovered(handler, 4u, arguments);
+}
+
+static void vm_report_stopped(GuestQvm *machine, vm_request *request)
+{
+    capture_vm_snapshot((Qvm *)machine, request->snapshot);
+    const char *detail = igi1vm_last_recovered_error();
+    set_error(request->error_message, request->error_message_size,
+              "QVM execution stopped with error %d%s%s", (int)machine->error,
+              detail[0] != '\0' ? ": " : "", detail);
+    request->status = IGI1VM_ERROR_RUN;
+}
+
+static int vm_open_on_guest_stack(void *argument)
+{
+    vm_request *request = (vm_request *)argument;
+    prepare_command();
+
+    int32_t preflight_error = 0;
+    if (!validate_image_for_run(request->input_qvm_path, request->error_message,
+                                request->error_message_size, &preflight_error,
+                                NULL)) {
+        request->status = IGI1VM_ERROR_RUN;
+        return 0;
+    }
+    if (setjmp(igi1vm_fatal_jump) != 0) {
+        set_error(request->error_message, request->error_message_size, "%s",
+                  igi1vm_last_recovered_error());
+        request->status = IGI1VM_ERROR_RUN;
+        igi1vm_fatal_jump_armed = 0;
+        return 0;
+    }
+
+    char input_game_path[1024];
+    game_path(request->input_qvm_path, input_game_path, sizeof input_game_path);
+    const char *input_guest = (const char *)guest_text(input_game_path);
+    Qvm *image = Qvm_Load(input_guest, 0, 0);
+    igi1vm_fatal_jump_armed = 0;
+    if (image == NULL) {
+        set_error(request->error_message, request->error_message_size,
+                  "'%s' is not a loadable QVM image", request->input_qvm_path);
+        request->status = IGI1VM_ERROR_RUN;
+        return 0;
+    }
+
+    /* Qvm_Run's prologue (0x004BD080): run from pc 0 with an empty operand
+     * stack and no stop or error, then leave the machine to the caller's
+     * steps instead of Qvm_Execute's loop. */
+    GuestQvm *machine = (GuestQvm *)image;
+    machine->pc = 0;
+    machine->sp = machine->stackSize;
+    machine->tsp = machine->typeStackSize;
+    machine->errorPc = 0;
+    machine->error = 0;
+    machine->stop = 0;
+
+    request->session->image_address = (uint32_t)(uintptr_t)image;
+    request->session->instruction_count = 0;
+    request->session->live = 1;
+    live_session = request->session;
+    request->status = IGI1VM_OK;
+    return 0;
+}
+
+static int vm_advance_on_guest_stack(void *argument)
+{
+    vm_request *request = (vm_request *)argument;
+    struct igi1vm_vm *session = request->session;
+    if (!session->live) {
+        set_error(request->error_message, request->error_message_size,
+                  "the VM session is stale: another command reset the guest heap");
+        request->status = IGI1VM_ERROR_ARGUMENT;
+        return 0;
+    }
+
+    GuestQvm *machine = (GuestQvm *)(g_mem + session->image_address);
+    if (request->max_steps == 1 && (machine->stop != 0 || machine->error != 0)) {
+        /* A single step on a finished machine changes nothing; the snapshot
+         * still carries the state it stopped in. */
+        if (machine->error != 0) {
+            vm_report_stopped(machine, request);
+        } else {
+            capture_vm_snapshot((Qvm *)machine, request->snapshot);
+            set_error(request->error_message, request->error_message_size,
+                      "the VM has stopped at BRK (pc %d)", (int)machine->pc);
+            request->status = IGI1VM_ERROR_ARGUMENT;
+        }
+        return 0;
+    }
+
+    igi1vm_clear_recovered_error();
+    igi1vm_fatal_jump_armed = 1;
+    if (setjmp(igi1vm_fatal_jump) != 0) {
+        /* A recovered handler faulted: the machine keeps the state it reached
+         * and the inspector reports it as an internal error. */
+        if (machine->error == 0) {
+            machine->error = QVM_ERROR_INTERNAL;
+            machine->errorPc = machine->pc;
+        }
+        igi1vm_fatal_jump_armed = 0;
+        vm_report_stopped(machine, request);
+        return 0;
+    }
+
+    int32_t executed = 0;
+    int32_t budget = request->max_steps > 0 ? request->max_steps : INT32_MAX;
+    while (executed < budget && machine->stop == 0 && machine->error == 0) {
+        qvm_execute_instruction(machine);
+        executed++;
+    }
+    session->instruction_count += executed;
+    igi1vm_fatal_jump_armed = 0;
+
+    if (machine->error != 0) {
+        vm_report_stopped(machine, request);
+        return 0;
+    }
+    capture_vm_snapshot((Qvm *)machine, request->snapshot);
+    request->status = IGI1VM_OK;
+    return 0;
+}
+
+igi1vm_status igi1vm_vm_open(const char *input_qvm_path, igi1vm_vm **session,
+                             char *error_message, size_t error_message_size)
+{
+    if (input_qvm_path == NULL || session == NULL) {
+        set_error(error_message, error_message_size,
+                  "no input file or session buffer given");
+        return IGI1VM_ERROR_ARGUMENT;
+    }
+    *session = NULL;
+    if (igi1vm_init() != IGI1VM_OK)
+        return IGI1VM_ERROR_INTERNAL;
+    struct igi1vm_vm *created = (struct igi1vm_vm *)calloc(1, sizeof *created);
+    if (created == NULL) {
+        set_error(error_message, error_message_size,
+                  "out of memory opening a VM session");
+        return IGI1VM_ERROR_INTERNAL;
+    }
+    vm_request request = { 0 };
+    request.session = created;
+    request.input_qvm_path = input_qvm_path;
+    request.error_message = error_message;
+    request.error_message_size = error_message_size;
+    request.status = IGI1VM_ERROR_INTERNAL;
+    run_on_guest_stack(vm_open_on_guest_stack, &request);
+    if (request.status != IGI1VM_OK) {
+        free(created);
+        return request.status;
+    }
+    *session = created;
+    return IGI1VM_OK;
+}
+
+static igi1vm_status vm_advance(igi1vm_vm *session,
+                                igi1vm_vm_snapshot *snapshot,
+                                int32_t max_steps,
+                                char *error_message,
+                                size_t error_message_size)
+{
+    if (session == NULL || snapshot == NULL) {
+        set_error(error_message, error_message_size,
+                  "no VM session or snapshot buffer given");
+        return IGI1VM_ERROR_ARGUMENT;
+    }
+    if (igi1vm_init() != IGI1VM_OK)
+        return IGI1VM_ERROR_INTERNAL;
+    memset(snapshot, 0, sizeof *snapshot);
+    vm_request request = { 0 };
+    request.session = session;
+    request.snapshot = snapshot;
+    request.max_steps = max_steps;
+    request.error_message = error_message;
+    request.error_message_size = error_message_size;
+    request.status = IGI1VM_ERROR_INTERNAL;
+    run_on_guest_stack(vm_advance_on_guest_stack, &request);
+    return request.status;
+}
+
+igi1vm_status igi1vm_vm_step(igi1vm_vm *session, igi1vm_vm_snapshot *snapshot,
+                             char *error_message, size_t error_message_size)
+{
+    return vm_advance(session, snapshot, 1, error_message, error_message_size);
+}
+
+igi1vm_status igi1vm_vm_run(igi1vm_vm *session, igi1vm_vm_snapshot *snapshot,
+                            int32_t max_steps,
+                            char *error_message, size_t error_message_size)
+{
+    return vm_advance(session, snapshot, max_steps > 0 ? max_steps : 0,
+                      error_message, error_message_size);
+}
+
+igi1vm_status igi1vm_vm_read_snapshot(igi1vm_vm *session,
+                                      igi1vm_vm_snapshot *snapshot,
+                                      char *error_message,
+                                      size_t error_message_size)
+{
+    if (session == NULL || snapshot == NULL) {
+        set_error(error_message, error_message_size,
+                  "no VM session or snapshot buffer given");
+        return IGI1VM_ERROR_ARGUMENT;
+    }
+    memset(snapshot, 0, sizeof *snapshot);
+    if (!session->live) {
+        set_error(error_message, error_message_size,
+                  "the VM session is stale: another command reset the guest heap");
+        return IGI1VM_ERROR_ARGUMENT;
+    }
+    capture_vm_snapshot((Qvm *)(g_mem + session->image_address), snapshot);
+    return IGI1VM_OK;
+}
+
+int32_t igi1vm_vm_instruction_count(const igi1vm_vm *session)
+{
+    return session != NULL ? session->instruction_count : 0;
+}
+
+void igi1vm_vm_close(igi1vm_vm *session)
+{
+    if (session == NULL)
+        return;
+    if (live_session == session)
+        live_session = NULL;
+    free(session);
 }

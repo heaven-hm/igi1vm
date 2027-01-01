@@ -215,6 +215,7 @@ void prepare_command(void)
 {
     if (runtime_initialised)
         igi1vm_heap_arena_restore(heap_mark_after_init);
+    vm_session_detach();
     igi1vm_clear_recovered_error();
     igi1vm_fatal_jump_armed = 1;
 }

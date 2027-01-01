@@ -146,6 +146,9 @@ int gui_model_open_qvm(GuiModel *model, const char *qvm_path)
     model->has_image = 1;
     model->has_snapshot = 0;
     model->roundtrip_ok = 0;
+    gui_model_close_vm(model);
+    model->outcome = GUI_OUTCOME_NONE;
+    model->instructions_executed = 0;
     if (gui_model_disassemble(model) != GUI_OK)
         return GUI_FAILED;
     snprintf(model->status, sizeof(model->status),
@@ -168,6 +171,8 @@ int gui_model_disassemble(GuiModel *model)
             snprintf(model->qas_path + length - 4, 5, ".qas");
     }
     model->error[0] = '\0';
+    gui_model_close_vm(model);
+    model->outcome = GUI_OUTCOME_NONE;
     char message[512] = { 0 };
     igi1vm_status result = igi1vm_decompile(model->qvm_path, model->qas_path, 0,
                                             message, sizeof(message));
@@ -205,6 +210,8 @@ int gui_model_assemble(GuiModel *model)
             snprintf(model->qvm_path + length - 4, 5, ".qvm");
     }
     model->error[0] = '\0';
+    gui_model_close_vm(model);
+    model->outcome = GUI_OUTCOME_NONE;
     char message[512] = { 0 };
     igi1vm_status result = igi1vm_compile(model->qas_path, model->qvm_path,
                                           message, sizeof(message));
@@ -224,30 +231,146 @@ int gui_model_assemble(GuiModel *model)
     return GUI_OK;
 }
 
-int gui_model_run(GuiModel *model)
+void gui_model_close_vm(GuiModel *model)
 {
+    if (model->vm_session != NULL) {
+        igi1vm_vm_close(model->vm_session);
+        model->vm_session = NULL;
+    }
+    model->has_vm = 0;
+}
+
+static int gui_model_vm_is_runnable(const GuiModel *model)
+{
+    return model->has_vm && model->vm_session != NULL &&
+           model->outcome != GUI_OUTCOME_NONE &&
+           model->outcome != GUI_OUTCOME_STOPPED &&
+           model->outcome != GUI_OUTCOME_ERROR;
+}
+
+static void gui_model_describe_outcome(GuiModel *model)
+{
+    switch (model->outcome) {
+    case GUI_OUTCOME_LOADED:
+        snprintf(model->status, sizeof(model->status),
+                 "Loaded at pc %d: sp %d, tsp %d, stack depth %d.",
+                 (int)model->snapshot.pc, (int)model->snapshot.sp,
+                 (int)model->snapshot.tsp, (int)model->snapshot.stack_depth);
+        break;
+    case GUI_OUTCOME_STEPPED:
+        snprintf(model->status, sizeof(model->status),
+                 "Stepped to pc %d after %d instruction%s: stack depth %d.",
+                 (int)model->snapshot.pc, (int)model->instructions_executed,
+                 model->instructions_executed == 1 ? "" : "s",
+                 (int)model->snapshot.stack_depth);
+        break;
+    case GUI_OUTCOME_STOPPED:
+        snprintf(model->status, sizeof(model->status),
+                 "Ran to BRK at pc %d after %d instruction%s: stack depth %d.",
+                 (int)model->snapshot.pc, (int)model->instructions_executed,
+                 model->instructions_executed == 1 ? "" : "s",
+                 (int)model->snapshot.stack_depth);
+        break;
+    case GUI_OUTCOME_BUDGET:
+        snprintf(model->status, sizeof(model->status),
+                 "Paused after %d instructions at pc %d (step budget reached).",
+                 (int)model->instructions_executed, (int)model->snapshot.pc);
+        break;
+    default:
+        snprintf(model->status, sizeof(model->status), "No VM state.");
+        break;
+    }
+}
+
+int gui_model_load_vm(GuiModel *model)
+{
+    gui_model_close_vm(model);
+    model->error[0] = '\0';
+    model->outcome = GUI_OUTCOME_NONE;
     if (model->qvm_path[0] == '\0') {
         snprintf(model->error, sizeof(model->error), "Enter a .qvm path first.");
-        snprintf(model->status, sizeof(model->status), "Run failed.");
+        snprintf(model->status, sizeof(model->status), "Load failed.");
         return GUI_FAILED;
     }
+    char message[512] = { 0 };
+    CPLUS_NULLABLE igi1vm_vm *session = NULL;
+    igi1vm_status result = igi1vm_vm_open(model->qvm_path, &session, message,
+                                          sizeof(message));
+    if (result != IGI1VM_OK) {
+        model->has_vm = 0;
+        model->has_snapshot = 0;
+        snprintf(model->error, sizeof(model->error), "%s",
+                 message[0] != '\0' ? message
+                                     : "Could not load the QVM image for execution.");
+        snprintf(model->status, sizeof(model->status), "Load failed.");
+        return GUI_FAILED;
+    }
+    model->vm_session = session;
+    model->has_vm = 1;
+    model->instructions_executed = 0;
+    igi1vm_image_info info;
+    if (igi1vm_read_image_info(model->qvm_path, &info, message, sizeof(message)) == IGI1VM_OK) {
+        model->image_info = info;
+        model->has_image = 1;
+    }
+    igi1vm_vm_read_snapshot(session, &model->snapshot, message, sizeof(message));
+    model->has_snapshot = 1;
+    model->outcome = GUI_OUTCOME_LOADED;
+    gui_model_describe_outcome(model);
+    return GUI_OK;
+}
+
+int gui_model_step(GuiModel *model)
+{
+    if (!gui_model_vm_is_runnable(model) && gui_model_load_vm(model) != GUI_OK)
+        return GUI_FAILED;
     model->error[0] = '\0';
     char message[512] = { 0 };
-    igi1vm_status result = igi1vm_run_snapshot(model->qvm_path, &model->snapshot,
-                                               message, sizeof(message));
+    igi1vm_status result = igi1vm_vm_step(model->vm_session, &model->snapshot,
+                                          message, sizeof(message));
+    model->instructions_executed = igi1vm_vm_instruction_count(model->vm_session);
     model->has_snapshot = 1;
     if (result != IGI1VM_OK) {
+        model->outcome = GUI_OUTCOME_ERROR;
         snprintf(model->error, sizeof(model->error), "%s",
                  message[0] != '\0' ? message : "VM execution failed.");
-        snprintf(model->status, sizeof(model->status), "VM stopped with error %d.",
-                 (int)model->snapshot.error);
+        snprintf(model->status, sizeof(model->status),
+                 "VM stopped with error %d (%s).", (int)model->snapshot.error,
+                 gui_vm_error_name(model->snapshot.error));
         return GUI_FAILED;
     }
-    snprintf(model->status, sizeof(model->status),
-             "VM executed to BRK: pc=%d, sp=%d, stack depth=%d.",
-             (int)model->snapshot.pc, (int)model->snapshot.sp,
-             (int)model->snapshot.stack_depth);
+    model->outcome = model->snapshot.stop ? GUI_OUTCOME_STOPPED : GUI_OUTCOME_STEPPED;
+    gui_model_describe_outcome(model);
     return GUI_OK;
+}
+
+int gui_model_run(GuiModel *model)
+{
+    if (!gui_model_vm_is_runnable(model) && gui_model_load_vm(model) != GUI_OK)
+        return GUI_FAILED;
+    model->error[0] = '\0';
+    char message[512] = { 0 };
+    igi1vm_status result = igi1vm_vm_run(model->vm_session, &model->snapshot,
+                                         GUI_STEP_BUDGET, message, sizeof(message));
+    model->instructions_executed = igi1vm_vm_instruction_count(model->vm_session);
+    model->has_snapshot = 1;
+    if (result != IGI1VM_OK) {
+        model->outcome = GUI_OUTCOME_ERROR;
+        snprintf(model->error, sizeof(model->error), "%s",
+                 message[0] != '\0' ? message : "VM execution failed.");
+        snprintf(model->status, sizeof(model->status),
+                 "VM stopped with error %d (%s).", (int)model->snapshot.error,
+                 gui_vm_error_name(model->snapshot.error));
+        return GUI_FAILED;
+    }
+    model->outcome = model->snapshot.stop ? GUI_OUTCOME_STOPPED : GUI_OUTCOME_BUDGET;
+    gui_model_describe_outcome(model);
+    return GUI_OK;
+}
+
+int gui_model_reset_vm(GuiModel *model)
+{
+    return gui_model_load_vm(model);
 }
 
 int gui_model_verify_roundtrip(GuiModel *model)
@@ -258,6 +381,8 @@ int gui_model_verify_roundtrip(GuiModel *model)
         return GUI_FAILED;
     }
     model->error[0] = '\0';
+    gui_model_close_vm(model);
+    model->outcome = GUI_OUTCOME_NONE;
     char round_text[GUI_PATH_CHARS];
     char round_image[GUI_PATH_CHARS];
     gui_temporary_path(round_text, sizeof(round_text), ".qas");
@@ -329,6 +454,39 @@ const char *gui_stack_type_name(int32_t type_tag)
     case 6: return "SYMBOL";
     case 7: return "DATA";
     default: return "UNKNOWN";
+    }
+}
+
+const char *gui_vm_error_name(int32_t error)
+{
+    switch (error) {
+    case 0: return "no error";
+    case 1: return "stack underflow";
+    case 2: return "stack overflow";
+    case 3: return "internal error";
+    case 5: return "illegal instruction";
+    case 6: return "illegal operand";
+    case 7: return "unknown identifier";
+    case 8: return "identifier not a variable";
+    case 9: return "identifier not a function";
+    case 10: return "no function on stack";
+    case 11: return "syntax error";
+    case 13: return "function argument overflow";
+    case 14: return "datablock not present";
+    case 15: return "index out of range";
+    default: return "unknown error";
+    }
+}
+
+const char *gui_outcome_name(int outcome)
+{
+    switch (outcome) {
+    case GUI_OUTCOME_LOADED: return "LOADED";
+    case GUI_OUTCOME_STEPPED: return "STEPPED";
+    case GUI_OUTCOME_STOPPED: return "STOPPED AT BRK";
+    case GUI_OUTCOME_ERROR: return "ERROR";
+    case GUI_OUTCOME_BUDGET: return "PAUSED AT BUDGET";
+    default: return "NOT RUN";
     }
 }
 

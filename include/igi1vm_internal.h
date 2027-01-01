@@ -94,6 +94,9 @@ void *guest_text(const char *host_path);
 uint32_t read_u32(const uint8_t *bytes, size_t offset);
 uint32_t instruction_length(const uint8_t *code, uint32_t pc, uint32_t code_size);
 
+/* Detach the live VM session, if any, before a command resets the guest heap. */
+void vm_session_detach(void);
+
 /* Flush and close any host file handles left open by a recovered command. */
 void igi1vm_close_host_files(void);
 
