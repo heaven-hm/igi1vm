@@ -131,6 +131,21 @@ int main(void)
     assert(qsc_image_length > 0);
     free(qsc_image_bytes);
 
+    /* The explicit Compile action always uses the QSC compiler, even when the
+     * script's name does not end in .qsc; the assembler path rejects it. */
+    const char *forced_source = "/tmp/igi1vm_gui_test_forced.qas";
+    const char *forced_image = "/tmp/igi1vm_gui_test_forced.qvm";
+    write_text(forced_source, "1234 + 1;\n");
+    message[0] = '\0';
+    assert(igi1vm_gui_compile_qsc(forced_source, forced_image, resolved,
+                                  sizeof resolved, message,
+                                  sizeof message) == IGI1VM_OK);
+    assert(strcmp(resolved, forced_image) == 0);
+    message[0] = '\0';
+    assert(igi1vm_gui_assemble(forced_source, "/tmp/igi1vm_gui_test_forced_asm.qvm",
+                               resolved, sizeof resolved, message,
+                               sizeof message) != IGI1VM_OK);
+
     /* Inspect captures the text `igi1vm -i` prints. */
     char summary[16384];
     summary[0] = '\0';
