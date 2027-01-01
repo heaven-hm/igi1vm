@@ -162,43 +162,144 @@ static const char *guest_string(uintptr_t value)
     return (const char *)value;
 }
 
+/*
+ * Rewrite a "%g"-style decimal (possibly with an exponent) as fixed-point text
+ * with at least one digit on each side of the point, the only float form the
+ * assembler's grammar accepts (`-?[0-9]+\.[0-9]+`).
+ */
+static int expand_fixed_decimal(char *out, size_t capacity, const char *text)
+{
+    char digits[128];
+    int digit_count = 0;
+    int fractional_digits = 0;
+    int negative = 0;
+    int point_seen = 0;
+    size_t at = 0;
+    if (text[at] == '-') {
+        negative = 1;
+        at++;
+    } else if (text[at] == '+') {
+        at++;
+    }
+    while (text[at] != '\0' && text[at] != 'e' && text[at] != 'E') {
+        if (text[at] == '.') {
+            point_seen = 1;
+        } else if (isdigit((unsigned char)text[at])) {
+            if (digit_count < (int)sizeof digits - 1)
+                digits[digit_count++] = text[at];
+            if (point_seen)
+                fractional_digits++;
+        }
+        at++;
+    }
+    digits[digit_count] = '\0';
+    int exponent = 0;
+    if (text[at] == 'e' || text[at] == 'E') {
+        int sign = 1;
+        at++;
+        if (text[at] == '-') {
+            sign = -1;
+            at++;
+        } else if (text[at] == '+') {
+            at++;
+        }
+        while (isdigit((unsigned char)text[at])) {
+            exponent = exponent * 10 + (text[at] - '0');
+            at++;
+        }
+        exponent *= sign;
+    }
+    int point_position = digit_count + exponent - fractional_digits;
+    char result[512];
+    int length = 0;
+    if (negative)
+        result[length++] = '-';
+    if (point_position <= 0) {
+        result[length++] = '0';
+        result[length++] = '.';
+        for (int zero = 0; zero < -point_position && length < (int)sizeof result - 2; zero++)
+            result[length++] = '0';
+        for (int index = 0; index < digit_count && length < (int)sizeof result - 2; index++)
+            result[length++] = digits[index];
+    } else if (point_position >= digit_count) {
+        for (int index = 0; index < digit_count; index++)
+            result[length++] = digits[index];
+        for (int index = digit_count; index < point_position; index++)
+            result[length++] = '0';
+        result[length++] = '.';
+        result[length++] = '0';
+    } else {
+        for (int index = 0; index < point_position; index++)
+            result[length++] = digits[index];
+        result[length++] = '.';
+        for (int index = point_position; index < digit_count; index++)
+            result[length++] = digits[index];
+    }
+    result[length] = '\0';
+    return snprintf(out, capacity, "%s", result);
+}
+
+/*
+ * Format a float for the disassembler.  The retail format is "%f", which the
+ * assembler's grammar accepts but six decimals both lose the low bits of the
+ * value and cannot express values far from 1; a "%g" form would need an
+ * exponent the grammar rejects.  Emit the shortest fixed-point decimal that
+ * reads back as the same single-precision value.
+ */
+static int format_single_fixed(char *out, size_t capacity, double value)
+{
+    float single = (float)value;
+    if (isnan(single) || isinf(single))
+        return snprintf(out, capacity, "%f", value);
+    if (single == 0.0f)
+        return snprintf(out, capacity, signbit(single) ? "-0.0" : "0.0");
+    char digits[64];
+    for (int precision = 1; precision <= 9; precision++) {
+        snprintf(digits, sizeof digits, "%.*g", precision, (double)single);
+        if ((float)strtod(digits, NULL) == single)
+            return expand_fixed_decimal(out, capacity, digits);
+    }
+    snprintf(digits, sizeof digits, "%.9g", (double)single);
+    return expand_fixed_decimal(out, capacity, digits);
+}
+
 static uint32_t render_guest_format(char *destination, size_t capacity,
                                     const char *format,
                                     const uintptr_t *arguments,
                                     int argument_count)
 {
     size_t length = 0;
+    size_t at = 0;
     int next_argument = 0;
-    const char *cursor = format;
-    while (*cursor != '\0' && length + 1 < capacity) {
-        if (*cursor != '%') {
-            destination[length++] = *cursor++;
+    while (format[at] != '\0' && length + 1 < capacity) {
+        if (format[at] != '%') {
+            destination[length++] = format[at++];
             continue;
         }
-        const char *spec_start = cursor++;
-        if (*cursor == '%') {
+        size_t spec_start = at++;
+        if (format[at] == '%') {
             destination[length++] = '%';
-            cursor++;
+            at++;
             continue;
         }
         char spec[32];
         size_t spec_length = 0;
         spec[spec_length++] = '%';
-        while (*cursor != '\0' && strchr("-+ #0", *cursor) != NULL && spec_length < 24)
-            spec[spec_length++] = *cursor++;
-        while (isdigit((unsigned char)*cursor) && spec_length < 24)
-            spec[spec_length++] = *cursor++;
-        if (*cursor == '.') {
-            spec[spec_length++] = *cursor++;
-            while (isdigit((unsigned char)*cursor) && spec_length < 24)
-                spec[spec_length++] = *cursor++;
+        while (format[at] != '\0' && strchr("-+ #0", format[at]) != NULL && spec_length < 24)
+            spec[spec_length++] = format[at++];
+        while (isdigit((unsigned char)format[at]) && spec_length < 24)
+            spec[spec_length++] = format[at++];
+        if (format[at] == '.') {
+            spec[spec_length++] = format[at++];
+            while (isdigit((unsigned char)format[at]) && spec_length < 24)
+                spec[spec_length++] = format[at++];
         }
-        while (*cursor == 'l' || *cursor == 'h')
-            cursor++;
-        char conversion = *cursor;
+        while (format[at] == 'l' || format[at] == 'h')
+            at++;
+        char conversion = format[at];
         if (conversion == '\0')
             break;
-        cursor++;
+        at++;
         char piece[512];
         int piece_length = 0;
         if (conversion == 's') {
@@ -234,11 +335,18 @@ static uint32_t render_guest_format(char *destination, size_t capacity,
             double value;
             uint64_t bits = low | (high << 32);
             memcpy(&value, &bits, sizeof value);
-            spec[spec_length++] = conversion;
-            spec[spec_length] = '\0';
-            piece_length = snprintf(piece, sizeof piece, spec, value);
+            if (conversion == 'f') {
+                piece_length = format_single_fixed(piece, sizeof piece, value);
+            } else {
+                spec[spec_length++] = conversion;
+                spec[spec_length] = '\0';
+                piece_length = snprintf(piece, sizeof piece, spec, value);
+            }
         } else {
-            piece_length = snprintf(piece, sizeof piece, "%s", spec_start);
+            piece_length = 0;
+            for (size_t index = 0; index < at - spec_start && piece_length < (int)sizeof piece - 1; index++)
+                piece[piece_length++] = format[spec_start + index];
+            piece[piece_length] = '\0';
         }
         if (piece_length < 0)
             piece_length = 0;

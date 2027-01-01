@@ -104,8 +104,10 @@ AsmLabel * Asm_DefineLabel(QvmAsm * qvmAsm, const char * text)
     alloc[2] = alloc + 3;
   }
   else {
-    alloc = localVar_84;
-    if (localVar_84[5] != 0) {
+    /* SymbolTable_Lookup hands back a 32-bit guest address; translate it the
+       same way the Mem_Alloc result (already a host pointer) is used below. */
+    alloc = ((uint32_t *)igi_ptr((uintptr_t)(localVar_84)));
+    if (alloc[5] != 0) {
       *((uint32_t *)igi_ptr((uintptr_t)((valueA + 4)))) = 1;
       Asm_Error(valueA,string_Duplicate_label_s_00547744,localVar_80);
       return (AsmLabel *)igi_ptr((uintptr_t)(((uint32_t *)0x0)));

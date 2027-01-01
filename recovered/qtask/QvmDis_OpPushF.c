@@ -24,7 +24,9 @@ void QvmDis_OpPushF(QvmDis * qvmDis, QvmImage * qvmImage)
   char charValue1;
   uint32_t uintValue2;
   char * charPtr3;
-  char acStack_20 [32];
+  /* The float text is the shortest fixed-point decimal that round-trips the
+     value; the smallest single-precision values need ~55 characters. */
+  char acStack_20 [96];
 
   { double d = (double)*((float *)igi_ptr((uintptr_t)((*param2 + 1 + param1[2]))));
     uint64_t bits; memcpy(&bits, &d, sizeof bits);

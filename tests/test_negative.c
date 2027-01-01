@@ -121,6 +121,9 @@ int main(void)
     expect_compile_failure("unclosed_string", "PUSHS \"hello\n", "closed quoted string");
     expect_compile_failure("bad_label", "BRA @nowhere\n", "invalid label");
     expect_compile_failure("bad_call", "CALL (@nowhere)\n", "invalid label");
+    /* An undefined symbolic label must come back as a clean assembler error;
+       this path used to fault while the assembler cleaned up its label list. */
+    expect_compile_failure("undefined_label", "BRA missing_label\n", "Unknown label");
 
     uint8_t buffer[1024];
     uint8_t error[512];

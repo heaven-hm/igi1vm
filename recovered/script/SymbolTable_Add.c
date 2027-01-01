@@ -48,8 +48,11 @@ char * SymbolTable_Add(SymbolTable * symbolTable, const char * text, void * data
     charPtr6 = charPtr6 + 1;
   } while (find != '\0');
   name = ((char *)igi_ptr((uintptr_t)(Mem_Alloc(~uintValue4 + 0x10,4))));
-  *(uint32_t **)igi_ptr((uintptr_t)(((int32_t)name + 8))) = (uint32_t *)igi_ptr((uintptr_t)(((int32_t)name + 0x10)));
-  *(uint32_t *)igi_ptr((uintptr_t)((intptr_t)name + 0xc)) = value;
+  /* Guest pointers are one 32-bit word: the entry keeps the text at +0x10 and
+     stores a pointer to it at +8. */
+  { uint32_t name_address = (uint32_t)igi_guest_addr(name);
+    *(uint32_t *)igi_ptr((uintptr_t)(name_address + 8)) = name_address + 0x10;
+    *(uint32_t *)igi_ptr((uintptr_t)(name_address + 0xc)) = value; }
   uintValue4 = 0xffffffff;
   charPtr6 = charPtr1;
   do {
@@ -62,7 +65,7 @@ char * SymbolTable_Add(SymbolTable * symbolTable, const char * text, void * data
   } while (find != '\0');
   uintValue4 = ~uintValue4;
   charPtr6 = charPtr7 - uintValue4;
-  charPtr7 = *(char **)igi_ptr((uintptr_t)(((int32_t)name + 8)));
+  charPtr7 = (char *)igi_ptr(*(uint32_t *)igi_ptr((uintptr_t)(((int32_t)name + 8))));
   for (uintValue5 = uintValue4 >> 2; uintValue5 != 0; uintValue5 = uintValue5 - 1) {
     *((uint32_t *)igi_ptr((uintptr_t)(charPtr7))) = *((uint32_t *)igi_ptr((uintptr_t)(charPtr6)));
     charPtr6 = charPtr6 + 4;

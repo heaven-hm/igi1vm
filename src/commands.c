@@ -295,6 +295,12 @@ static int validate_qas_text(const char *path, char *error, size_t error_size)
         char mnemonic[64];
         snprintf(mnemonic, sizeof mnemonic, "%s", mnemonic_start);
         *line = saved;
+        size_t mnemonic_length = strlen(mnemonic);
+        if (mnemonic_length >= 2 && mnemonic[mnemonic_length - 1] == ':') {
+            /* A label definition (`name:`): the lexer's label token, which the
+               assembler records before it reads any mnemonic. */
+            continue;
+        }
         int known = 0;
         for (size_t index = 0; index < sizeof qvm_mnemonics / sizeof qvm_mnemonics[0]; index++)
             if (strcasecmp(mnemonic, qvm_mnemonics[index]) == 0) {
@@ -508,10 +514,6 @@ static int decompile_on_guest_stack(void *argument)
     }
 
     QvmDis_RegisterOps();
-    /* The retail disassembler formats floats with "%f" (six decimals), which
-       loses the low bits of a float on the assemble round trip.  Use the
-       shortest representation that still round-trips: nine significant digits. */
-    memcpy(g_mem + 0x00547EB0u, "%#.9g\n", 7);
 
     /* Qvm structs keep 32-bit guest pointers; work on the guest words
        directly and copy the leading code/table words into an image record
