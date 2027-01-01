@@ -161,7 +161,13 @@ palette (`gui/theme.hp`), so the whole window stays consistent. The GUI code is
 written as C-Plus classes (`GuiApp`, `GuiModel`) with methods and `try`/`catch`
 error handling over the SDK's Nuklear UI layer.
 
-* **Disassembly** lists the recovered QAS text the same way `igi1vm -d` emits it.
+* **Disassembly / QSC source** is laid out like a code editor: the recovered
+  QAS text with 1-based line numbers, a separate opcode column and **Line
+  numbers** / **Opcode column** toggles beside it, a status bar
+  (`Ln 1, Col 1   UTF-8 - QSC - N lines`) and an **OUTPUT - toolchain
+  messages** panel underneath. When nothing is loaded it shows the empty-state
+  panel with the supported formats (`IGI 1 - QVM 8.5`, `IGI 2 - QVM 8.7`)
+  and the 01 Open / 02 Edit & validate / 03 Compile & download steps.
 * **Run** loads a live VM session, steps or runs it, and reports the outcome,
   instruction count and machine state.
 * **Inspector** shows `pc`, `sp`, `tsp`, `error`, `stop`, the snapshot summary
@@ -209,7 +215,9 @@ renderer with `--shot`:
 | --- | --- |
 | ![GUI run](assets/screenshots/gui-run.png) | ![GUI opcode reference](assets/screenshots/gui-opcodes.png) |
 
-![GUI settings and light theme](assets/screenshots/gui-settings-light.png)
+| Empty state | Settings and light theme |
+| --- | --- |
+| ![GUI empty state](assets/screenshots/gui-empty.png) | ![GUI settings and light theme](assets/screenshots/gui-settings-light.png) |
 
 <a id="specification"></a>
 

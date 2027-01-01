@@ -48,6 +48,8 @@ class GuiApp {
     char shot_path[GUI_PATH_CHARS];
     char opcode_filter[64];
     int opcode_selected;
+    int show_line_numbers;
+    int show_opcode_column;
 
     int run(int argc, char **argv);
     void draw_frame(struct nk_context *ctx, float width, float height);
@@ -59,6 +61,7 @@ class GuiApp {
     void draw_disassembly_row(struct nk_context *ctx, const GuiModel *model,
                               int row_index);
     void draw_disassembly(struct nk_context *ctx, float height);
+    void draw_toolchain_output(struct nk_context *ctx, float panel_height);
     void draw_vm_controls(struct nk_context *ctx);
     void draw_run(struct nk_context *ctx);
     void draw_inspector(struct nk_context *ctx);
@@ -262,7 +265,7 @@ void GuiApp::draw_disassembly_row(struct nk_context *ctx,
     char mnemonic[40];
     const char *text = model->row_text(row_index);
 
-    snprintf(number, sizeof(number), "%04d", row_index);
+    snprintf(number, sizeof(number), "%d", row_index + 1);
     const char *space = strchr(text, ' ');
     int mnemonic_length = space != NULL ? (int)(space - text) : (int)strlen(text);
     if (mnemonic_length >= (int)sizeof(mnemonic))
@@ -270,14 +273,44 @@ void GuiApp::draw_disassembly_row(struct nk_context *ctx,
     memcpy(mnemonic, text, (size_t)mnemonic_length);
     mnemonic[mnemonic_length] = '\0';
 
-    nk_layout_row_begin(ctx, NK_STATIC, 16.0f, 3);
-    nk_layout_row_push(ctx, 52.0f);
-    nk_label_colored(ctx, number, NK_TEXT_LEFT, GUI_COLOR(text_dim));
-    nk_layout_row_push(ctx, 110.0f);
-    nk_label_colored(ctx, mnemonic, NK_TEXT_LEFT, GUI_COLOR(accent_strong));
-    nk_layout_row_push(ctx, 600.0f);
-    nk_label(ctx, space != NULL ? space + 1 : "", NK_TEXT_LEFT);
+    int columns = 1 + (this->show_line_numbers ? 1 : 0) +
+                  (this->show_opcode_column ? 1 : 0);
+    nk_layout_row_begin(ctx, NK_STATIC, 16.0f, columns);
+    if (this->show_line_numbers) {
+        nk_layout_row_push(ctx, 44.0f);
+        nk_label_colored(ctx, number, NK_TEXT_LEFT, GUI_COLOR(text_dim));
+    }
+    if (this->show_opcode_column) {
+        nk_layout_row_push(ctx, 110.0f);
+        nk_label_colored(ctx, mnemonic, NK_TEXT_LEFT, GUI_COLOR(accent_strong));
+        nk_layout_row_push(ctx, 600.0f);
+        nk_label(ctx, space != NULL ? space + 1 : "", NK_TEXT_LEFT);
+    } else {
+        nk_layout_row_push(ctx, 600.0f);
+        nk_label(ctx, text, NK_TEXT_LEFT);
+    }
     nk_layout_row_end(ctx);
+}
+
+void GuiApp::draw_toolchain_output(struct nk_context *ctx, float panel_height)
+{
+    GuiModel *model = &this->model;
+
+    nk_layout_row_dynamic(ctx, 18.0f, 1);
+    nk_label_colored(ctx, "OUTPUT - toolchain messages", NK_TEXT_LEFT,
+                     GUI_COLOR(accent));
+    nk_layout_row_dynamic(ctx, panel_height, 1);
+    if (nk_group_begin(ctx, "toolchain_output", NK_WINDOW_BORDER)) {
+        if (model->error[0] != '\0') {
+            nk_layout_row_dynamic(ctx, 16.0f, 1);
+            nk_label_colored_wrap(ctx, model->error, GUI_COLOR(error));
+        }
+        if (model->status[0] != '\0') {
+            nk_layout_row_dynamic(ctx, 16.0f, 1);
+            nk_label_colored_wrap(ctx, model->status, GUI_COLOR(text));
+        }
+        nk_group_end(ctx);
+    }
 }
 
 void GuiApp::draw_disassembly(struct nk_context *ctx, float height)
@@ -286,31 +319,62 @@ void GuiApp::draw_disassembly(struct nk_context *ctx, float height)
     char header[GUI_TEXT_CHARS];
 
     nk_layout_row_dynamic(ctx, 22.0f, 1);
-    nk_label_colored(ctx, "DISASSEMBLY", NK_TEXT_LEFT, GUI_COLOR(accent));
-
+    nk_label_colored(ctx, "QSC SOURCE", NK_TEXT_LEFT, GUI_COLOR(accent));
     nk_layout_row_dynamic(ctx, 16.0f, 1);
+    if (model->qas_path[0] != '\0')
+        snprintf(header, sizeof(header), "%s", model->qas_path);
+    else
+        snprintf(header, sizeof(header), "No source loaded");
+    nk_label_colored(ctx, header, NK_TEXT_LEFT, GUI_COLOR(text_muted));
+
+    nk_layout_row_begin(ctx, NK_STATIC, 24.0f, 4);
+    nk_layout_row_push(ctx, 130.0f);
+    nk_bool numbers = this->show_line_numbers ? 1 : 0;
+    if (nk_selectable_label(ctx, "Line numbers", NK_TEXT_LEFT, &numbers))
+        this->show_line_numbers = numbers ? 1 : 0;
+    nk_layout_row_push(ctx, 130.0f);
+    nk_bool opcodes = this->show_opcode_column ? 1 : 0;
+    if (nk_selectable_label(ctx, "Opcode column", NK_TEXT_LEFT, &opcodes))
+        this->show_opcode_column = opcodes ? 1 : 0;
+    nk_layout_row_push(ctx, 260.0f);
+    nk_label_colored(ctx, "toggle columns beside each line", NK_TEXT_LEFT,
+                     GUI_COLOR(text_dim));
+    nk_layout_row_end(ctx);
+
     if (model->row_count == 0) {
-        nk_label_colored(ctx, "No disassembly loaded. Open a .qvm image or press Disassemble.",
-                         NK_TEXT_LEFT, GUI_COLOR(text_muted));
-    } else {
-        snprintf(header, sizeof(header), "%d lines from %s%s", model->row_count,
-                 model->qas_path,
-                 model->row_count > GUI_ROWS_SHOWN ? " (first 240 shown)" : "");
-        nk_label_colored(ctx, header, NK_TEXT_LEFT, GUI_COLOR(text_muted));
+        nk_layout_row_dynamic(ctx, 150.0f, 1);
+        if (nk_group_begin(ctx, "empty_state", NK_WINDOW_BORDER)) {
+            nk_layout_row_dynamic(ctx, 20.0f, 1);
+            nk_label_colored(ctx,
+                             "Open a .qvm file to detect its format and inspect the binary header",
+                             NK_TEXT_LEFT, GUI_COLOR(text_bright));
+            nk_layout_row_dynamic(ctx, 16.0f, 1);
+            nk_label_colored(ctx, "Supported formats: IGI 1 - QVM 8.5, IGI 2 - QVM 8.7",
+                             NK_TEXT_LEFT, GUI_COLOR(text_muted));
+            nk_layout_row_dynamic(ctx, 16.0f, 1);
+            nk_label_colored(ctx, "01 Open     02 Edit & validate     03 Compile & download",
+                             NK_TEXT_LEFT, GUI_COLOR(text_dim));
+            nk_group_end(ctx);
+        }
+        this->draw_toolchain_output(ctx, 80.0f);
+        return;
     }
 
-    nk_layout_row_dynamic(ctx, height - 70.0f, 1);
+    nk_layout_row_dynamic(ctx, height - 370.0f, 1);
     if (nk_group_begin(ctx, "disassembly_rows", NK_WINDOW_BORDER)) {
         int shown = model->row_count < GUI_ROWS_SHOWN ? model->row_count : GUI_ROWS_SHOWN;
         for (int row = 0; row < shown; row++)
             this->draw_disassembly_row(ctx, model, row);
-        if (shown == 0) {
-            nk_layout_row_dynamic(ctx, 18.0f, 1);
-            nk_label_colored(ctx, "Load a .qvm image and its recovered QVM text appears here.",
-                             NK_TEXT_LEFT, GUI_COLOR(text_dim));
-        }
         nk_group_end(ctx);
     }
+
+    char status_bar[160];
+    snprintf(status_bar, sizeof(status_bar),
+             "Ln 1, Col 1   UTF-8 - QSC - %d lines", model->row_count);
+    nk_layout_row_dynamic(ctx, 16.0f, 1);
+    nk_label_colored(ctx, status_bar, NK_TEXT_LEFT, GUI_COLOR(text_dim));
+
+    this->draw_toolchain_output(ctx, 92.0f);
 }
 
 void GuiApp::draw_vm_controls(struct nk_context *ctx)
@@ -925,6 +989,8 @@ int GuiApp::run(int argc, char **argv)
 
     memset(this, 0, sizeof(GuiApp));
     this->opcode_selected = -1;
+    this->show_line_numbers = 1;
+    this->show_opcode_column = 1;
     this->model.init();
     for (int index = 1; index < argc; index++) {
         if (strcmp(argv[index], "--qvm") == 0 && index + 1 < argc)
