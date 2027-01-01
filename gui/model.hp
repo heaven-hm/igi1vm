@@ -1,0 +1,80 @@
+/*
+ * igi1vm GUI model: the state the C-Plus GUI renders, sitting directly on the
+ * public C API in include/igi1vm.h.  No VM logic lives here — every action
+ * calls igi1vm_read_image_info / igi1vm_decompile / igi1vm_compile /
+ * igi1vm_run_snapshot, exactly like the CLI.
+ */
+#ifndef IGI1VM_GUI_MODEL_HP
+#define IGI1VM_GUI_MODEL_HP
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "cplus/cplus.h"
+#include "igi1vm.h"
+
+#define GUI_PATH_CHARS 512
+#define GUI_TEXT_CHARS 512
+#define GUI_MAX_ROWS 4096
+#define GUI_OPCODE_ROWS 49
+
+#define GUI_OK 1
+#define GUI_FAILED 0
+
+/* One disassembly line, addressed as a slice of the loaded .qas text. */
+typedef struct GuiDisassemblyRow {
+    int number;
+    int start;
+    int length;
+} GuiDisassemblyRow;
+
+/* One row of the Project I.G.I. QVM opcode reference. */
+typedef struct GuiOpcodeRow {
+    int code;
+    const char *mnemonic;
+    const char *encoding;
+    const char *operand;
+    const char *stack;
+    const char *handler;
+    const char *quake;
+} GuiOpcodeRow;
+
+typedef struct GuiModel {
+    char qvm_path[GUI_PATH_CHARS];
+    char qas_path[GUI_PATH_CHARS];
+    char status[GUI_TEXT_CHARS];
+    char error[GUI_TEXT_CHARS];
+
+    CPLUS_NULLABLE char *disassembly_text;
+    int disassembly_length;
+    GuiDisassemblyRow rows[GUI_MAX_ROWS];
+    int row_count;
+
+    igi1vm_image_info image_info;
+    igi1vm_vm_snapshot snapshot;
+    int has_image;
+    int has_snapshot;
+    int roundtrip_ok;
+} GuiModel;
+
+void gui_model_init(GuiModel *model);
+void gui_model_set_paths(GuiModel *model,
+                          const char *CPLUS_NULLABLE qvm_path,
+                          const char *CPLUS_NULLABLE qas_path);
+
+/* Open a .qvm image: read its header through the C API and disassemble it. */
+int gui_model_open_qvm(GuiModel *model, const char *qvm_path);
+/* Disassemble the loaded .qvm into model->qas_path and show the text. */
+int gui_model_disassemble(GuiModel *model);
+/* Assemble model->qas_path into model->qvm_path through the recovered assembler. */
+int gui_model_assemble(GuiModel *model);
+/* Run the image and capture pc, sp, tsp, error and the operand stack. */
+int gui_model_run(GuiModel *model);
+/* Disassemble, reassemble and compare the two images byte for byte. */
+int gui_model_verify_roundtrip(GuiModel *model);
+
+const char *gui_model_row_text(const GuiModel *model, int row_index);
+const GuiOpcodeRow *gui_opcode_table(void);
+const char *gui_stack_type_name(int32_t type_tag);
+
+#endif

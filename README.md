@@ -3,8 +3,8 @@
   <p><strong>Standalone assembler, disassembler and virtual machine for Project I.G.I. (2000) QVM bytecode</strong></p>
   <p>
     <img alt="License: GPL-2.0" src="https://img.shields.io/badge/license-GPL--2.0-blue.svg">
-    <img alt="Language: C11" src="https://img.shields.io/badge/language-C11-00599C.svg">
-    <img alt="Build: CMake" src="https://img.shields.io/badge/build-CMake-064F8C.svg">
+    <img alt="Language: C11 and C-Plus" src="https://img.shields.io/badge/language-C11%20%2B%20C--Plus-6e40c9.svg">
+    <img alt="Compiler: C-Plus 0.5.0" src="https://img.shields.io/badge/compiler-C--Plus%200.5.0-6e40c9.svg">
     <img alt="Version: 0.1.0" src="https://img.shields.io/badge/version-0.1.0-brightgreen.svg">
   </p>
 </div>
@@ -44,31 +44,40 @@ Windows without the game executable, Win32 runtime or device layer.
 | **Inspector** | Prints the `LOOP` header, identifier and string tables, and a decoded instruction count. |
 | **q3asm-style CLI** | Familiar `-o`, `-d`, `-r`, `-i` and `-L` flags, plus subcommands for scripts and automation. |
 | **C API** | A small stable interface in `include/igi1vm.h` shared by the CLI and GUI. |
-| **C++ GUI** | Optional Dear ImGui + GLFW desktop interface with disassembly, assembly, run, inspector and opcode reference views. |
+| **C-Plus GUI** | SDL3 + Nuklear desktop interface written in C-Plus: load a `.qvm`, disassembly, assemble a `.qas`, run the VM, VM inspector and opcode reference. |
 
 <a id="install-and-build"></a>
 
 ## 🔧 Install and Build
 
-Requirements: CMake 3.20+ and a C11 compiler. On macOS/arm64 the recovered
+Requirements: the **C-Plus 0.5.0** compiler and, for the GUI, SDL3
+(`brew install sdl3`). All three parts — the recovered VM runtime, the CLI and
+the C-Plus GUI — are compiled with that compiler. On macOS/arm64 the recovered
 sources compile at `-O0` to preserve the decompiled frame layout.
 
 ```sh
 git clone https://github.com/heaven-hm/igi1vm.git
 cd igi1vm
 
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
-cmake --build build --parallel
+CPLUS_SDK=/path/to/cplus-sdk-0.5.0 ./build.sh   # builds build/igi1vm and build/igi1vm-gui
 
 ./build/igi1vm -v
 ```
 
-Run the unit tests:
+`build.sh` locates the compiler through `CPLUS_SDK` (an installed C-Plus 0.5.0
+SDK) or `CPLUS_BIN` (a `c+` binary), defaulting to
+`~/.capy/work/cplus-sdk-0.5.0`. If the compiler is missing or reports a version
+other than 0.5.0 the build stops — it never falls back to the system compiler.
+
+The recovered natives are decompiled C and compile in C-Plus's legacy-C mode
+with the code-generation flags the recovery was written for; the GUI
+(`gui/app.cp`, `gui/model.cp`, `gui/model.hp`) is C-Plus.
+
+Run the tests:
 
 ```sh
-ctest --test-dir build --output-on-failure
-# or
-./build/igi1vm_tests
+./build.sh test          # unit, negative, GUI-model and game-file suites
+./build/igi1vm_tests     # or one at a time
 ```
 
 <a id="usage"></a>
@@ -131,31 +140,37 @@ resolves symbols and dispatches opcodes through the recovered handler table.
 
 ## 🖥️ GUI
 
-`igi1vm` ships an optional C++ desktop GUI built with Dear ImGui and GLFW on
-top of the same C core as the CLI. It provides an open/load view for `.qvm`
-images, a disassembly view, assembly of `.qas` files, VM execution, a live
-inspector for `pc`, `sp`, stack cells and error state, and a searchable opcode
-reference table.
+`igi1vm` ships a **C-Plus** desktop GUI (`gui/`) on top of the same public C
+API as the CLI. The window is SDL3 and the widgets are Nuklear, both through
+the C-Plus standard library (`stdlib/window.hp`, `stdlib/graphics.hp`,
+`stdlib/gui.hp`); `gui/model.cp` is the only place that calls
+`igi1vm_read_image_info`, `igi1vm_decompile`, `igi1vm_compile` and
+`igi1vm_run_snapshot`, so no VM logic lives in the GUI.
 
-Build it with the optional CMake flag (the default CLI build stays
-dependency-free):
+Screens: load a `.qvm`, disassembly, assemble a `.qas`, run the VM, VM
+inspector (`pc`, `sp`, `tsp`, `error`, stack cells and their QVM types) and a
+filterable opcode reference.
 
 ```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DIGI1VM_BUILD_GUI=ON
-cmake --build build --parallel
-./build/igi1vm-gui
+./build/igi1vm-gui                                   # open the window
+./build/igi1vm-gui --qvm config.qvm --run --screen inspector
+./build/igi1vm-gui --qas script.qas --screen disassembly
+./build/igi1vm-gui --screen opcodes --shot frame.png # render, save PNG, exit
 ```
 
-Run the GUI end-to-end test:
+Options: `--qvm FILE`, `--qas FILE`, `--run`, `--screen disassembly|inspector|opcodes`,
+`--shot FILE.png`, `--frames N`.
+
+The GUI model test drives the same code the window calls (assemble, open,
+disassemble, byte-identical round-trip, run, inspector state) without opening a
+window:
 
 ```sh
 ./build/igi1vm_gui_tests
 ```
 
-The test assembles a script, loads the resulting image, disassembles and
-reassembles it byte-identically, runs it on the recovered VM, and checks the
-inspector state (`pc`, `sp`, stack value and type). When `IGI1VM_GAME_DATA` is
-set it also runs the same checks on that directory's `config.qvm`.
+The screenshots below are the running GUI's own frames, read back from the SDL
+renderer with `--shot`:
 
 | Disassembly view | Inspector after run |
 | --- | --- |
