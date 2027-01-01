@@ -133,26 +133,23 @@ if true; then
     "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm" $LINK_INPUTS -- \
         -framework CoreFoundation -lm $UNICORN_LIBS
 
-    echo "== building the C-Plus GUI (SDL3 + Nuklear)"
-    if ! pkg-config --exists sdl3 2>/dev/null; then
-        echo "error: SDL3 is required for the GUI (macOS: brew install sdl3)" >&2
+    echo "== building the GTK4 GUI"
+    if ! pkg-config --exists gtk4 gtksourceview-5 2>/dev/null; then
+        echo "error: GTK4 and GtkSourceView5 are required for the GUI (macOS: brew install gtk4 gtksourceview)" >&2
         exit 1
     fi
-    SDL_CFLAGS=$(pkg-config --cflags sdl3)
-    SDL_LIBS=$(pkg-config --libs sdl3)
+    GTK_CFLAGS=$(pkg-config --cflags gtk4 gtksourceview-5)
+    GTK_LIBS=$(pkg-config --libs gtk4 gtksourceview-5)
     GUI_FLAGS="--default --no-werror"
     GUI_INCLUDES="-I$ROOT/include -I$ROOT/gui -I$CPLUS_THIRD_PARTY/nuklear -I$CPLUS_THIRD_PARTY/stb"
 
-    "$CPLUS" $CORE_FLAGS -c "$CPLUS_THIRD_PARTY/nuklear/nuklear_impl.c" \
-        -I"$CPLUS_THIRD_PARTY/nuklear" $SDL_CFLAGS -o "$OBJ/third_party/nuklear_impl.o" -- -w
-    "$CPLUS" $CORE_FLAGS -c "$CPLUS_THIRD_PARTY/stb/stb_impl.c" \
-        -I"$CPLUS_THIRD_PARTY/stb" -o "$OBJ/third_party/stb_impl.o" -- -w
-
-    for source in "$ROOT/gui/model.cp" "$ROOT/gui/editor.cp" "$ROOT/gui/explorer.cp" "$ROOT/gui/syntax.cp" "$ROOT/gui/app.cp"; do
+    for source in "$ROOT/gui/model.cp" "$ROOT/gui/editor.cp" "$ROOT/gui/explorer.cp" "$ROOT/gui/syntax.cp"; do
         name=$(basename "$source" .cp)
-        "$CPLUS" $GUI_FLAGS -c "$source" $GUI_INCLUDES $SDL_CFLAGS \
-            -o "$OBJ/gui/$name.o"
+        "$CPLUS" $GUI_FLAGS -c "$source" $GUI_INCLUDES -o "$OBJ/gui/$name.o"
     done
+
+    "$CPLUS" --legacy-c --no-werror -c "$ROOT/gui/gtk_app.c" $GUI_INCLUDES $GTK_CFLAGS \
+        -o "$OBJ/gui/gtk_app.o" -- $CORE_CODE
 
     echo "== linking igi1vm-gui"
     RUNTIME_INPUTS=""
@@ -163,10 +160,8 @@ if true; then
     for object in "$OBJ"/recovered/*.o; do
         RUNTIME_INPUTS="$RUNTIME_INPUTS $object"
     done
-    "$CPLUS" $GUI_FLAGS -o "$BUILD/igi1vm-gui" \
-        "$OBJ/gui/app.o" "$OBJ/gui/model.o" "$OBJ/gui/editor.o" "$OBJ/gui/explorer.o" "$OBJ/gui/syntax.o" \
-        "$OBJ/third_party/nuklear_impl.o" "$OBJ/third_party/stb_impl.o" \
-        $RUNTIME_INPUTS -- $SDL_LIBS -framework CoreFoundation -lm $UNICORN_LIBS
+    "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm-gui" \
+        "$OBJ/gui/gtk_app.o" $RUNTIME_INPUTS -- $GTK_LIBS -framework CoreFoundation -lm $UNICORN_LIBS
 
     echo "== building the tests"
     "$CPLUS" $CORE_FLAGS -c "$ROOT/tests/test_igi1vm.c" $CORE_INCLUDES \
