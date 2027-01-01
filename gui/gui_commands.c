@@ -77,6 +77,24 @@ igi1vm_status igi1vm_gui_assemble(const char *source_path,
     return igi1vm_compile(source_path, resolved, message, message_size);
 }
 
+igi1vm_status igi1vm_gui_compile_qsc(const char *source_path,
+                                     const char *output_path,
+                                     char *resolved_output,
+                                     size_t resolved_output_size,
+                                     char *message, size_t message_size)
+{
+    if (source_path == NULL) {
+        if (message != NULL && message_size > 0)
+            snprintf(message, message_size, "no source file given");
+        return IGI1VM_ERROR_ARGUMENT;
+    }
+    char resolved[1024];
+    resolve_output(source_path, output_path, ".qvm", resolved, sizeof resolved);
+    if (resolved_output != NULL && resolved_output_size > 0)
+        snprintf(resolved_output, resolved_output_size, "%s", resolved);
+    return igi1vm_compile_qsc(source_path, resolved, message, message_size);
+}
+
 igi1vm_status igi1vm_gui_decompile(const char *qvm_path, const char *output_path,
                                    int include_offsets, char *resolved_output,
                                    size_t resolved_output_size, char *message,

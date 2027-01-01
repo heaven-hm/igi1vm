@@ -25,6 +25,8 @@
 typedef struct GtkActionsState {
     GtkApplication *application;
     GtkApplicationWindow *window;
+    GtkWidget *search_bar;
+    GtkWidget *search_entry;
     igi1vm_vm *session;
     char session_qvm_path[ACTION_PATH_CHARS];
     int listing_offsets;
@@ -105,24 +107,81 @@ static int is_qvm_file(const char *path)
     return got == 4 && memcmp(magic, "LOOP", 4) == 0;
 }
 
-static void write_editor_to(const char *path)
+/* The GUI never writes into the game folder its scripts were read from: the
+ * scratch directory holds the buffer copies, compiled images and
+ * disassemblies an action produces. */
+static int path_in_game_folder(const char *path)
+{
+    if (path == NULL || path[0] == '\0')
+        return 0;
+    char default_folder[ACTION_PATH_CHARS] = "";
+    const char *home = getenv("HOME");
+    if (home != NULL)
+        snprintf(default_folder, sizeof default_folder, "%s/Downloads/IGI", home);
+    const char *folders[2] = { getenv("IGI_GAME_PATH"), default_folder };
+    for (int index = 0; index < 2; index++) {
+        const char *folder = folders[index];
+        if (folder == NULL || folder[0] == '\0')
+            continue;
+        size_t length = strlen(folder);
+        while (length > 1 && folder[length - 1] == '/')
+            length--;
+        if (strncmp(path, folder, length) == 0 &&
+            (path[length] == '\0' || path[length] == '/'))
+            return 1;
+    }
+    return 0;
+}
+
+static char *scratch_path(const char *source_path, const char *extension)
+{
+    const char *base = source_path;
+    if (base != NULL) {
+        const char *slash = strrchr(base, '/');
+        if (slash != NULL)
+            base = slash + 1;
+    }
+    if (base == NULL || base[0] == '\0')
+        base = "buffer";
+    char stem[ACTION_PATH_CHARS];
+    snprintf(stem, sizeof stem, "%s", base);
+    char *dot = strrchr(stem, '.');
+    if (dot != NULL && dot != stem)
+        *dot = '\0';
+    char *directory = g_build_filename(g_get_tmp_dir(), "igi1vm-gui", NULL);
+    g_mkdir_with_parents(directory, 0700);
+    char *name = g_strdup_printf("%s%s", stem, extension);
+    char *path = g_build_filename(directory, name, NULL);
+    g_free(name);
+    g_free(directory);
+    return path;
+}
+
+static int write_editor_to(const char *path)
 {
     GtkTextBuffer *editor = gtk_app_editor_buffer();
     if (editor == NULL)
-        return;
+        return 0;
+    if (path_in_game_folder(path)) {
+        log_format("refusing to write into the game folder: '%s'", path);
+        return 0;
+    }
     GtkTextIter start;
     GtkTextIter end;
     gtk_text_buffer_get_bounds(editor, &start, &end);
     gchar *text = gtk_text_buffer_get_text(editor, &start, &end, FALSE);
     FILE *stream = fopen(path, "wb");
+    int written = 0;
     if (stream == NULL) {
         log_format("cannot write '%s'", path);
     } else {
         fputs(text, stream);
         fclose(stream);
         gtk_text_buffer_set_modified(editor, FALSE);
+        written = 1;
     }
     g_free(text);
+    return written;
 }
 
 static void show_source(const char *source_path, const char *qvm_path,
@@ -190,14 +249,14 @@ void gtk_actions_open_path(const char *path)
         char qsc_path[ACTION_PATH_CHARS];
         char resolved[ACTION_PATH_CHARS] = "";
         char message[ACTION_MESSAGE_CHARS] = "";
-        igi1vm_gui_with_extension(path, ".qsc", qsc_path, sizeof qsc_path);
-        char *temporary = g_build_filename(g_get_tmp_dir(), "igi1vm-gui-open.qsc", NULL);
+        char *temporary = scratch_path(path, ".qsc");
         if (igi1vm_gui_decompile_qsc(path, temporary, resolved, sizeof resolved,
                                      message, sizeof message) != IGI1VM_OK) {
             log_line(message[0] != '\0' ? message : "decompile failed");
             g_free(temporary);
             return;
         }
+        snprintf(qsc_path, sizeof qsc_path, "%s", resolved);
         char *text = NULL;
         if (!read_text_file(resolved, &text)) {
             log_line("cannot read the decompiled script");
@@ -205,8 +264,8 @@ void gtk_actions_open_path(const char *path)
             return;
         }
         close_session();
-        /* The editor holds the decompiled script; Save writes it next to the
-         * image as a .qsc file rather than overwriting the .qvm. */
+        /* The editor holds the decompiled script in the scratch folder; Save
+         * As writes it wherever the user chooses. */
         show_source(qsc_path, path, text);
         free(text);
         g_free(temporary);
@@ -267,8 +326,7 @@ static void save_as_done(GObject *source, GAsyncResult *result,
     if (file == NULL)
         return;
     char *path = g_file_get_path(file);
-    if (path != NULL) {
-        write_editor_to(path);
+    if (path != NULL && write_editor_to(path)) {
         gtk_app_set_paths(path, gtk_app_qvm_path());
         gtk_app_set_status(path);
         log_format("save %s", path);
@@ -301,12 +359,13 @@ static void action_save(GSimpleAction *action, GVariant *parameter,
                         gpointer user_data)
 {
     const char *source_path = gtk_app_source_path();
-    if (source_path == NULL || source_path[0] == '\0') {
+    if (source_path == NULL || source_path[0] == '\0' ||
+        path_in_game_folder(source_path)) {
         action_save_as(action, parameter, user_data);
         return;
     }
-    write_editor_to(source_path);
-    log_format("save %s", source_path);
+    if (write_editor_to(source_path))
+        log_format("save %s", source_path);
 }
 
 /* ---- compile / decompile actions --------------------------------------- */
@@ -318,23 +377,35 @@ static void action_assemble(GSimpleAction *action, GVariant *parameter,
     (void)parameter;
     (void)user_data;
     const char *source_path = gtk_app_source_path();
-    if (source_path == NULL || source_path[0] == '\0') {
-        log_line("Save the source file before assembling");
+    const char *extension = ".qas";
+    if (source_path != NULL && source_path[0] != '\0') {
+        const char *dot = strrchr(source_path, '.');
+        if (dot != NULL && strcmp(dot, ".qsc") == 0)
+            extension = ".qsc";
+    }
+    /* Assemble a scratch copy of the buffer so the folder the script was
+     * opened from is never written to. */
+    char *scratch_source = scratch_path(source_path, extension);
+    if (!write_editor_to(scratch_source)) {
+        g_free(scratch_source);
         return;
     }
-    write_editor_to(source_path);
-    char output_path[ACTION_PATH_CHARS] = "";
+    char *output_path = scratch_path(source_path, ".qvm");
     char message[ACTION_MESSAGE_CHARS] = "";
-    igi1vm_status status = igi1vm_gui_assemble(source_path, NULL, output_path,
-                                               sizeof output_path, message,
-                                               sizeof message);
+    igi1vm_status status = igi1vm_gui_assemble(scratch_source, output_path, NULL,
+                                               0, message, sizeof message);
+    g_free(scratch_source);
     if (status != IGI1VM_OK) {
         log_line(message[0] != '\0' ? message : "assemble failed");
+        g_free(output_path);
         return;
     }
     close_session();
-    gtk_app_set_paths(source_path, output_path);
-    log_format("assemble %s -> %s", source_path, output_path);
+    gtk_app_set_paths(NULL, output_path);
+    log_format("assemble %s -> %s",
+               source_path != NULL && source_path[0] != '\0' ? source_path
+                                                              : "(editor buffer)",
+               output_path);
     igi1vm_image_info info;
     if (igi1vm_read_image_info(output_path, &info, message, sizeof message) == IGI1VM_OK)
         log_format("image: version %u.%u, %u instructions, %u identifiers, "
@@ -343,6 +414,7 @@ static void action_assemble(GSimpleAction *action, GVariant *parameter,
                    (unsigned)info.instruction_count,
                    (unsigned)info.identifier_count, (unsigned)info.string_count,
                    (unsigned)info.file_size);
+    g_free(output_path);
 }
 
 static void action_decompile(GSimpleAction *action, GVariant *parameter,
@@ -356,27 +428,18 @@ static void action_decompile(GSimpleAction *action, GVariant *parameter,
         log_line("Assemble or open a .qvm image before decompiling");
         return;
     }
-    char output_path[ACTION_PATH_CHARS] = "";
-    char derived[ACTION_PATH_CHARS];
-    const char *source_path = gtk_app_source_path();
-    igi1vm_gui_with_extension(qvm_path, ".qas", derived, sizeof derived);
-    /* The CLI overwrites <image>.qas on disassembly; in the editor that is
-     * usually the source the image was assembled from, so write the
-     * disassembly beside it instead of clobbering the open script. */
-    if (source_path != NULL && source_path[0] != '\0' &&
-        strcmp(derived, source_path) == 0)
-        igi1vm_gui_with_extension(qvm_path, ".disasm.qas", output_path,
-                                  sizeof output_path);
+    char *output_path = scratch_path(
+        qvm_path, action_state.listing_offsets ? ".disasm.qas" : ".qas");
     char message[ACTION_MESSAGE_CHARS] = "";
-    if (igi1vm_gui_decompile(qvm_path, output_path[0] != '\0' ? output_path : NULL,
-                             action_state.listing_offsets, output_path,
-                             sizeof output_path, message,
-                             sizeof message) != IGI1VM_OK) {
+    if (igi1vm_gui_decompile(qvm_path, output_path, action_state.listing_offsets,
+                             NULL, 0, message, sizeof message) != IGI1VM_OK) {
         log_line(message[0] != '\0' ? message : "decompile failed");
+        g_free(output_path);
         return;
     }
     log_format("decompile %s -> %s%s", qvm_path, output_path,
                action_state.listing_offsets ? " (with byte offsets)" : "");
+    g_free(output_path);
 }
 
 static void action_decompile_qsc(GSimpleAction *action, GVariant *parameter,
@@ -395,22 +458,24 @@ static void action_decompile_qsc(GSimpleAction *action, GVariant *parameter,
                  "into the editor");
         return;
     }
-    char output_path[ACTION_PATH_CHARS] = "";
+    char *output_path = scratch_path(qvm_path, ".qsc");
     char message[ACTION_MESSAGE_CHARS] = "";
-    if (igi1vm_gui_decompile_qsc(qvm_path, NULL, output_path,
-                                 sizeof output_path, message,
+    if (igi1vm_gui_decompile_qsc(qvm_path, output_path, NULL, 0, message,
                                  sizeof message) != IGI1VM_OK) {
         log_line(message[0] != '\0' ? message : "decompile failed");
+        g_free(output_path);
         return;
     }
     char *text = NULL;
     if (!read_text_file(output_path, &text)) {
         log_line("cannot read the decompiled script");
+        g_free(output_path);
         return;
     }
     show_source(output_path, qvm_path, text);
     free(text);
     log_format("decompile-qsc %s -> %s", qvm_path, output_path);
+    g_free(output_path);
 }
 
 /* ---- VM actions --------------------------------------------------------- */
@@ -470,6 +535,45 @@ static void action_reset(GSimpleAction *action, GVariant *parameter,
     log_line("reset: VM session closed");
 }
 
+static void action_compile(GSimpleAction *action, GVariant *parameter,
+                           gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    (void)user_data;
+    const char *source_path = gtk_app_source_path();
+    char *scratch_source = scratch_path(source_path, ".qsc");
+    if (!write_editor_to(scratch_source)) {
+        g_free(scratch_source);
+        return;
+    }
+    char *output_path = scratch_path(source_path, ".qvm");
+    char message[ACTION_MESSAGE_CHARS] = "";
+    if (igi1vm_gui_compile_qsc(scratch_source, output_path, NULL, 0, message,
+                               sizeof message) != IGI1VM_OK) {
+        log_line(message[0] != '\0' ? message : "compile failed");
+        g_free(scratch_source);
+        g_free(output_path);
+        return;
+    }
+    g_free(scratch_source);
+    close_session();
+    gtk_app_set_paths(NULL, output_path);
+    log_format("compile %s -> %s",
+               source_path != NULL && source_path[0] != '\0' ? source_path
+                                                              : "(editor buffer)",
+               output_path);
+    igi1vm_image_info info;
+    if (igi1vm_read_image_info(output_path, &info, message, sizeof message) == IGI1VM_OK)
+        log_format("image: version %u.%u, %u instructions, %u identifiers, "
+                   "%u strings, %u bytes",
+                   (unsigned)info.version_major, (unsigned)info.version_minor,
+                   (unsigned)info.instruction_count,
+                   (unsigned)info.identifier_count, (unsigned)info.string_count,
+                   (unsigned)info.file_size);
+    g_free(output_path);
+}
+
 static void action_inspect(GSimpleAction *action, GVariant *parameter,
                            gpointer user_data)
 {
@@ -518,6 +622,149 @@ static void action_list_sections(GSimpleAction *action, GVariant *parameter,
 }
 
 /* ---- view and help actions --------------------------------------------- */
+
+/* ---- find ------------------------------------------------------------- */
+
+static void find_text(const char *text, gboolean forward)
+{
+    GtkTextBuffer *editor = gtk_app_editor_buffer();
+    if (editor == NULL || text == NULL || text[0] == '\0')
+        return;
+    GtkTextIter start;
+    GtkTextIter end;
+    GtkTextIter cursor;
+    GtkTextIter match_start;
+    GtkTextIter match_end;
+    gtk_text_buffer_get_bounds(editor, &start, &end);
+    gtk_text_buffer_get_iter_at_mark(editor, &cursor,
+                                     gtk_text_buffer_get_insert(editor));
+    gboolean found;
+    if (forward)
+        found = gtk_text_iter_forward_search(&cursor, text,
+                                             GTK_TEXT_SEARCH_CASE_INSENSITIVE,
+                                             &match_start, &match_end, NULL);
+    else
+        found = gtk_text_iter_backward_search(&cursor, text,
+                                              GTK_TEXT_SEARCH_CASE_INSENSITIVE,
+                                              &match_start, &match_end, NULL);
+    if (!found) {
+        /* Wrap around the buffer like a find bar does. */
+        if (forward)
+            found = gtk_text_iter_forward_search(&start, text,
+                                                 GTK_TEXT_SEARCH_CASE_INSENSITIVE,
+                                                 &match_start, &match_end, NULL);
+        else
+            found = gtk_text_iter_backward_search(&end, text,
+                                                  GTK_TEXT_SEARCH_CASE_INSENSITIVE,
+                                                  &match_start, &match_end, NULL);
+    }
+    if (found) {
+        gtk_text_buffer_select_range(editor, &match_start, &match_end);
+        /* Move the insert mark so the next search starts past this match. */
+        if (forward)
+            gtk_text_buffer_place_cursor(editor, &match_end);
+        else
+            gtk_text_buffer_place_cursor(editor, &match_start);
+    } else {
+        log_format("find: '%s' not found", text);
+    }
+}
+
+static const char *search_entry_text(void)
+{
+    if (action_state.search_entry == NULL)
+        return "";
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(action_state.search_entry));
+    return text != NULL ? text : "";
+}
+
+static void on_search_changed(GtkSearchEntry *entry, gpointer user_data)
+{
+    (void)user_data;
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(entry));
+    GtkTextBuffer *editor = gtk_app_editor_buffer();
+    if (editor != NULL) {
+        /* Each change searches from the top so the first match is shown. */
+        GtkTextIter start;
+        gtk_text_buffer_get_start_iter(editor, &start);
+        gtk_text_buffer_place_cursor(editor, &start);
+    }
+    find_text(text, TRUE);
+}
+
+static void on_search_activate(GtkSearchEntry *entry, gpointer user_data)
+{
+    (void)user_data;
+    find_text(gtk_editable_get_text(GTK_EDITABLE(entry)), TRUE);
+}
+
+static void on_search_next(GtkSearchEntry *entry, gpointer user_data)
+{
+    (void)user_data;
+    find_text(gtk_editable_get_text(GTK_EDITABLE(entry)), TRUE);
+}
+
+static void on_search_previous(GtkSearchEntry *entry, gpointer user_data)
+{
+    (void)user_data;
+    find_text(gtk_editable_get_text(GTK_EDITABLE(entry)), FALSE);
+}
+
+static void on_search_stop(GtkSearchEntry *entry, gpointer user_data)
+{
+    (void)entry;
+    (void)user_data;
+    if (action_state.search_bar != NULL)
+        gtk_search_bar_set_search_mode(GTK_SEARCH_BAR(action_state.search_bar), FALSE);
+}
+
+static void show_find_bar(gboolean focus_entry)
+{
+    if (action_state.search_bar == NULL)
+        return;
+    gtk_search_bar_set_search_mode(GTK_SEARCH_BAR(action_state.search_bar), TRUE);
+    if (focus_entry && action_state.search_entry != NULL)
+        gtk_widget_grab_focus(action_state.search_entry);
+    else
+        find_text(search_entry_text(), TRUE);
+}
+
+static void action_find(GSimpleAction *action, GVariant *parameter,
+                        gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    (void)user_data;
+    show_find_bar(TRUE);
+}
+
+static void action_find_next(GSimpleAction *action, GVariant *parameter,
+                             gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    (void)user_data;
+    find_text(search_entry_text(), TRUE);
+}
+
+static GtkWidget *build_find_bar(void)
+{
+    GtkWidget *bar = gtk_search_bar_new();
+    GtkWidget *entry = gtk_search_entry_new();
+    gtk_search_entry_set_placeholder_text(GTK_SEARCH_ENTRY(entry),
+                                          "Find in the script");
+    gtk_search_bar_set_child(GTK_SEARCH_BAR(bar), entry);
+    gtk_search_bar_connect_entry(GTK_SEARCH_BAR(bar), GTK_EDITABLE(entry));
+    gtk_search_bar_set_search_mode(GTK_SEARCH_BAR(bar), FALSE);
+    g_signal_connect(entry, "search-changed", G_CALLBACK(on_search_changed), NULL);
+    g_signal_connect(entry, "activate", G_CALLBACK(on_search_activate), NULL);
+    g_signal_connect(entry, "next-match", G_CALLBACK(on_search_next), NULL);
+    g_signal_connect(entry, "previous-match", G_CALLBACK(on_search_previous), NULL);
+    g_signal_connect(entry, "stop-search", G_CALLBACK(on_search_stop), NULL);
+    action_state.search_bar = bar;
+    action_state.search_entry = entry;
+    return bar;
+}
 
 static void action_clear_output(GSimpleAction *action, GVariant *parameter,
                                 gpointer user_data)
@@ -628,6 +875,7 @@ static const GActionEntry window_actions[] = {
     { "save", action_save, NULL, NULL, NULL },
     { "save-as", action_save_as, NULL, NULL, NULL },
     { "assemble", action_assemble, NULL, NULL, NULL },
+    { "compile", action_compile, NULL, NULL, NULL },
     { "decompile", action_decompile, NULL, NULL, NULL },
     { "decompile-qsc", action_decompile_qsc, NULL, NULL, NULL },
     { "run", action_run, NULL, NULL, NULL },
@@ -635,6 +883,8 @@ static const GActionEntry window_actions[] = {
     { "reset", action_reset, NULL, NULL, NULL },
     { "inspect", action_inspect, NULL, NULL, NULL },
     { "list-sections", action_list_sections, NULL, NULL, NULL },
+    { "find", action_find, NULL, NULL, NULL },
+    { "find-next", action_find_next, NULL, NULL, NULL },
     { "clear-output", action_clear_output, NULL, NULL, NULL },
     { "version", action_version, NULL, NULL, NULL },
     { "quit", action_quit, NULL, NULL, NULL },
@@ -649,7 +899,8 @@ static GMenuModel *build_menu(void)
     g_menu_append(file, "Save", "win.save");
     g_menu_append(file, "Save As...", "win.save-as");
     GMenu *file_build = g_menu_new();
-    g_menu_append(file_build, "Assemble / Compile", "win.assemble");
+    g_menu_append(file_build, "Assemble", "win.assemble");
+    g_menu_append(file_build, "Compile QSC", "win.compile");
     g_menu_append(file_build, "Decompile to QAS", "win.decompile");
     g_menu_append(file_build, "Decompile to QSC", "win.decompile-qsc");
     g_menu_append_section(file, NULL, G_MENU_MODEL(file_build));
@@ -661,6 +912,8 @@ static GMenuModel *build_menu(void)
     GMenu *view = g_menu_new();
     g_menu_append(view, "Dark Theme", "win.theme");
     g_menu_append(view, "Byte Offsets in Disassembly", "win.listing");
+    g_menu_append(view, "Find...", "win.find");
+    g_menu_append(view, "Find Next", "win.find-next");
     g_menu_append(view, "Clear Output", "win.clear-output");
     g_menu_append_submenu(menu, "View", G_MENU_MODEL(view));
 
@@ -694,6 +947,7 @@ static void install_accelerators(GtkApplication *application)
     set_accelerator(application, "win.save", "<Control>s");
     set_accelerator(application, "win.save-as", "<Control><Shift>s");
     set_accelerator(application, "win.assemble", "<Control>b");
+    set_accelerator(application, "win.compile", "<Control><Shift>b");
     set_accelerator(application, "win.decompile", "<Control>d");
     set_accelerator(application, "win.decompile-qsc", "<Control><Shift>d");
     set_accelerator(application, "win.run", "F5");
@@ -702,6 +956,8 @@ static void install_accelerators(GtkApplication *application)
     set_accelerator(application, "win.inspect", "<Control>i");
     set_accelerator(application, "win.list-sections", "<Control>l");
     set_accelerator(application, "win.theme", "<Control>t");
+    set_accelerator(application, "win.find", "<Control>f");
+    set_accelerator(application, "win.find-next", "F3");
     set_accelerator(application, "win.clear-output", "<Control>k");
     set_accelerator(application, "win.version", "F1");
     set_accelerator(application, "win.quit", "<Control>q");
@@ -741,14 +997,17 @@ GtkWidget *gtk_actions_install(GtkApplication *application,
     GtkWidget *menubar = gtk_popover_menu_bar_new_from_model(menu_model);
     g_object_unref(menu_model);
 
+    GtkWidget *find_bar = build_find_bar();
     GtkWidget *root = gtk_window_get_child(GTK_WINDOW(window));
     if (root != NULL && GTK_IS_BOX(root)) {
+        gtk_box_prepend(GTK_BOX(root), find_bar);
         gtk_box_prepend(GTK_BOX(root), menubar);
     } else if (root != NULL) {
         g_object_ref(root);
         gtk_window_set_child(GTK_WINDOW(window), NULL);
         GtkWidget *container = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
         gtk_box_append(GTK_BOX(container), menubar);
+        gtk_box_append(GTK_BOX(container), find_bar);
         gtk_box_append(GTK_BOX(container), root);
         gtk_window_set_child(GTK_WINDOW(window), container);
         g_object_unref(root);
