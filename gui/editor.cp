@@ -294,6 +294,78 @@ void GuiEditor::line_opcode(int index, char *out, int size)
     out[length] = '\0';
 }
 
+static int editor_is_word_char(char value)
+{
+    return (value >= 'a' && value <= 'z') || (value >= 'A' && value <= 'Z') ||
+           (value >= '0' && value <= '9') || value == '_';
+}
+
+static int editor_is_number_start(const char *text, int index)
+{
+    char value = text[index];
+    if (value >= '0' && value <= '9')
+        return 1;
+    if (value == '-' && text[index + 1] >= '0' && text[index + 1] <= '9')
+        return 1;
+    return 0;
+}
+
+/* Split one line into the coloured spans the editor draws.  The first word is
+ * the instruction mnemonic; a '//' or ';' starts a comment, '"' a string,
+ * '@'/'$' an address, a digit a number and any other word an identifier. */
+int GuiEditor::tokenize(int index, GuiToken *tokens, int max_tokens)
+{
+    if (index < 0 || index >= this->line_count)
+        return 0;
+    char *text = this->line(index);
+    int length = (int)strlen(text);
+    int count = 0;
+    int cursor = 0;
+    while (cursor < length && count < max_tokens) {
+        char value = text[cursor];
+        if (value == ' ' || value == '\t') {
+            cursor++;
+            continue;
+        }
+        int start = cursor;
+        int kind = GUI_TOKEN_PLAIN;
+        if (value == '/' && text[cursor + 1] == '/' || value == ';') {
+            cursor = length;
+            kind = GUI_TOKEN_COMMENT;
+        } else if (value == '"') {
+            cursor++;
+            while (cursor < length && text[cursor] != '"' && text[cursor] != '\0')
+                cursor++;
+            if (cursor < length)
+                cursor++;
+            kind = GUI_TOKEN_STRING;
+        } else if (value == '@' || value == '$') {
+            cursor++;
+            while (cursor < length && (editor_is_word_char(text[cursor]) ||
+                                       text[cursor] == '-'))
+                cursor++;
+            kind = GUI_TOKEN_ADDRESS;
+        } else if (editor_is_number_start(text, cursor)) {
+            cursor++;
+            while (cursor < length && (editor_is_word_char(text[cursor]) ||
+                                       text[cursor] == '.'))
+                cursor++;
+            kind = GUI_TOKEN_NUMBER;
+        } else if (editor_is_word_char(value)) {
+            while (cursor < length && editor_is_word_char(text[cursor]))
+                cursor++;
+            kind = count == 0 ? GUI_TOKEN_OPCODE : GUI_TOKEN_IDENTIFIER;
+        } else {
+            cursor++;
+        }
+        tokens[count].start = start;
+        tokens[count].length = cursor - start;
+        tokens[count].kind = kind;
+        count++;
+    }
+    return count;
+}
+
 int GuiEditor::is_dirty(void) 
 {
     return this->dirty;
