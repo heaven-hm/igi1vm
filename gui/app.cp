@@ -191,26 +191,13 @@ int GuiApp::compile_editor_to(const char *qvm_path)
     return GUI_EDITOR_OK;
 }
 
+/* Compiling never writes into the folder a file was opened from: the .qvm
+ * path always comes from the Save dialog, so the user chooses where the
+ * compiled image lands. */
 int GuiApp::compile_editor(void)
 {
-    char qvm_path[GUI_PATH_CHARS];
-    if (this->editor.path()[0] == '\0') {
-        gui_ask_for_file(this->window, GUI_FILE_SAVE_QVM);
-        return GUI_EDITOR_FAILED;
-    }
-    const char *source_path = this->editor.path();
-    int length = (int)strlen(source_path);
-    if (gui_has_suffix(source_path, ".qvm")) {
-        /* A QSC source that ships under a .QVM name compiles beside itself
-           instead of overwriting the original file. */
-        snprintf(qvm_path, sizeof(qvm_path), "%.*s.compiled.qvm",
-                 length - 4, source_path);
-    } else if (gui_has_suffix(source_path, ".qsc") || gui_has_suffix(source_path, ".qas")) {
-        snprintf(qvm_path, sizeof(qvm_path), "%.*s.qvm", length - 4, source_path);
-    } else {
-        snprintf(qvm_path, sizeof(qvm_path), "%s.qvm", source_path);
-    }
-    return this->compile_editor_to(qvm_path);
+    gui_ask_for_file(this->window, GUI_FILE_SAVE_QVM);
+    return GUI_EDITOR_OK;
 }
 
 int GuiApp::validate_editor(void)
@@ -218,9 +205,13 @@ int GuiApp::validate_editor(void)
     return this->editor.validate();
 }
 
+/* Saving a buffer that came from an image (or from a source that ships under
+ * a .qvm name) goes through the Save dialog; only a file opened as source is
+ * written back in place. */
 void GuiApp::save_editor(void)
 {
-    if (this->editor.path()[0] == '\0') {
+    const char *path = this->editor.path();
+    if (path[0] == '\0' || gui_has_suffix(path, ".qvm")) {
         gui_ask_for_file(this->window, GUI_FILE_SAVE_SOURCE);
         return;
     }
