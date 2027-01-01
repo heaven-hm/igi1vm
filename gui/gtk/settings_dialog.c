@@ -7,9 +7,11 @@
 #include <string.h>
 
 #include "gtk_document.h"
+#include "script_types.h"
 
 typedef struct IgiSettingsEntry {
     GtkWidget *entry;
+    GtkWidget *kind_dropdown;
     char section[IGI_GTK_INI_SECTION_CHARS];
     char key[IGI_GTK_INI_KEY_CHARS];
     char original[IGI_GTK_INI_VALUE_CHARS];
@@ -32,6 +34,37 @@ static void settings_clear_grid(IgiSettingsState *state)
         gtk_grid_remove(GTK_GRID(state->grid), child);
     }
     state->entry_count = 0;
+}
+
+static GtkWidget *settings_kind_dropdown(const char *current)
+{
+    const char *kinds[16];
+    int count = igi_script_kind_count();
+    if (count > 16)
+        count = 16;
+    for (int index = 0; index < count; index++)
+        kinds[index] = igi_script_kind_at(index);
+    GtkWidget *dropdown = gtk_drop_down_new_from_strings(kinds);
+    int selected = 0;
+    for (int index = 0; index < count; index++) {
+        if (current != NULL && strcmp(kinds[index], current) == 0) {
+            selected = index;
+            break;
+        }
+    }
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(dropdown), (guint)selected);
+    return dropdown;
+}
+
+static const char *settings_existing_kind(const IgiGtkIniRow *rows, int count,
+                                          const char *section)
+{
+    for (int index = 0; index < count; index++) {
+        if (strcmp(rows[index].section, section) == 0 &&
+            strcmp(rows[index].key, "kind") == 0)
+            return rows[index].value;
+    }
+    return NULL;
 }
 
 static void settings_load_rows(IgiSettingsState *state)
@@ -61,7 +94,30 @@ static void settings_load_rows(IgiSettingsState *state)
             grid_row++;
             snprintf(previous_section, sizeof(previous_section), "%s",
                      rows[index].section);
+
+            GtkWidget *kind_label = gtk_label_new("kind");
+            gtk_label_set_xalign(GTK_LABEL(kind_label), 0.0f);
+            gtk_grid_attach(GTK_GRID(state->grid), kind_label, 0, grid_row, 1, 1);
+            const char *current_kind = settings_existing_kind(rows, count,
+                                                              rows[index].section);
+            GtkWidget *dropdown = settings_kind_dropdown(current_kind);
+            gtk_widget_set_hexpand(dropdown, TRUE);
+            gtk_grid_attach(GTK_GRID(state->grid), dropdown, 1, grid_row, 1, 1);
+            IgiSettingsEntry *kind_item = &state->entries[state->entry_count++];
+            kind_item->kind_dropdown = dropdown;
+            snprintf(kind_item->section, sizeof(kind_item->section), "%s",
+                     rows[index].section);
+            snprintf(kind_item->key, sizeof(kind_item->key), "kind");
+            const char *selected_kind = current_kind;
+            if (selected_kind == NULL)
+                selected_kind = igi_script_kind_at(
+                    (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(dropdown)));
+            snprintf(kind_item->original, sizeof(kind_item->original), "%s",
+                     selected_kind != NULL ? selected_kind : "");
+            grid_row++;
         }
+        if (strcmp(rows[index].key, "kind") == 0)
+            continue;
         GtkWidget *key_label = gtk_label_new(rows[index].key);
         gtk_label_set_xalign(GTK_LABEL(key_label), 0.0f);
         gtk_widget_set_hexpand(key_label, FALSE);
@@ -90,7 +146,15 @@ static void on_settings_save(GtkButton *button, gpointer user_data)
     int failed = 0;
     for (int index = 0; index < state->entry_count; index++) {
         IgiSettingsEntry *item = &state->entries[index];
-        const char *value = gtk_editable_get_text(GTK_EDITABLE(item->entry));
+        const char *value = NULL;
+        if (item->kind_dropdown != NULL) {
+            int selected = (int)gtk_drop_down_get_selected(GTK_DROP_DOWN(item->kind_dropdown));
+            value = igi_script_kind_at(selected);
+            if (value == NULL)
+                continue;
+        } else {
+            value = gtk_editable_get_text(GTK_EDITABLE(item->entry));
+        }
         if (strcmp(value, item->original) == 0)
             continue;
         changed++;
