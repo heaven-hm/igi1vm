@@ -40,6 +40,15 @@ extern int stbi_write_png(const char *filename, int w, int h, int comp,
 #define GUI_SCREEN_SETTINGS 4
 #define GUI_ROWS_SHOWN 240
 #define GUI_TAB_MAX 2
+#define GUI_LOG_MAX 200
+#define GUI_LOG_CHARS 220
+
+#define GUI_LOG_ERROR 0
+#define GUI_LOG_WARN 1
+#define GUI_LOG_INFO 2
+#define GUI_LOG_DEBUG 3
+
+static const char *gui_log_level_names[] = { "Error", "Warning", "Information", "Debug" };
 
 class GuiApp {
     GuiModel model;
@@ -59,6 +68,10 @@ class GuiApp {
     int find_column;
     char find_text[128];
     char replace_text[128];
+    int log_count;
+    int log_level;
+    int log_lines[GUI_LOG_MAX];
+    char log_text_lines[GUI_LOG_MAX][GUI_LOG_CHARS];
     char shot_path[GUI_PATH_CHARS];
     char opcode_filter[64];
     int opcode_selected;
@@ -70,6 +83,8 @@ class GuiApp {
     void draw_document_tabs(struct nk_context *ctx);
     void draw_find_bar(struct nk_context *ctx);
     void handle_shortcut(unsigned key, unsigned modifiers);
+    void log_event(int level, const char *message);
+    void draw_log_panel(struct nk_context *ctx);
     void draw_screen_tab(struct nk_context *ctx, int screen_index,
                          const char *label);
     void draw_vm_controls(struct nk_context *ctx);
@@ -730,17 +745,13 @@ void GuiApp::draw_main(struct nk_context *ctx, float width, float height)
 
 void GuiApp::draw_toolbar(struct nk_context *ctx)
 {
-    static const char *runtime_names[] = { "IGI 1 \u00b7 QVM 8.5", "IGI 2 \u00b7 QVM 8.7" };
-
-    nk_layout_row_begin(ctx, NK_DYNAMIC, 34.0f, 8);
-    nk_layout_row_push(ctx, 0.10f);
-    nk_label_colored(ctx, "Runtime", NK_TEXT_RIGHT, GUI_COLOR(text_muted));
-    nk_layout_row_push(ctx, 0.20f);
-    this->runtime = nk_combo(ctx, runtime_names, 2, this->runtime, 24,
-                             nk_vec2(190.0f, 80.0f));
+    nk_layout_row_begin(ctx, NK_DYNAMIC, 34.0f, 7);
+    nk_layout_row_push(ctx, 0.14f);
+    nk_label_colored(ctx, "IGI 1 \u00b7 QVM 8.5", NK_TEXT_LEFT, GUI_COLOR(accent));
     nk_layout_row_push(ctx, 0.10f);
     if (nk_button_label(ctx, "Run")) {
         this->screen = GUI_SCREEN_RUN;
+        this->log_event(GUI_LOG_INFO, "Run: executing the loaded image");
         this->model.run();
     }
     nk_layout_row_push(ctx, 0.10f);
@@ -751,7 +762,7 @@ void GuiApp::draw_toolbar(struct nk_context *ctx)
     nk_layout_row_push(ctx, 0.10f);
     if (nk_button_label(ctx, "Reset"))
         this->model.reset_vm();
-    nk_layout_row_push(ctx, 0.16f);
+    nk_layout_row_push(ctx, 0.20f);
     nk_label(ctx, "", NK_TEXT_LEFT);
     nk_layout_row_push(ctx, 0.09f);
     if (nk_button_label(ctx, "Find"))
@@ -760,6 +771,56 @@ void GuiApp::draw_toolbar(struct nk_context *ctx)
     if (nk_button_label(ctx, this->text_mode ? "Done editing" : "Edit text"))
         this->text_mode = !this->text_mode;
     nk_layout_row_end(ctx);
+}
+
+void GuiApp::log_event(int level, const char *message)
+{
+    if (level > this->log_level)
+        return;
+    if (this->log_count >= GUI_LOG_MAX) {
+        for (int index = 0; index < GUI_LOG_MAX - 1; index++) {
+            this->log_lines[index] = this->log_lines[index + 1];
+            snprintf(this->log_text_lines[index], GUI_LOG_CHARS, "%s",
+                     this->log_text_lines[index + 1]);
+        }
+        this->log_count = GUI_LOG_MAX - 1;
+    }
+    this->log_lines[this->log_count] = level;
+    snprintf(this->log_text_lines[this->log_count], GUI_LOG_CHARS, "%s", message);
+    this->log_count++;
+}
+
+void GuiApp::draw_log_panel(struct nk_context *ctx)
+{
+    nk_layout_row_dynamic(ctx, 20.0f, 1);
+    nk_label_colored(ctx, "LOG", NK_TEXT_LEFT, GUI_COLOR(accent));
+    nk_layout_row_begin(ctx, NK_STATIC, 26.0f, 3);
+    nk_layout_row_push(ctx, 120.0f);
+    nk_label_colored(ctx, "Log level", NK_TEXT_LEFT, GUI_COLOR(text_muted));
+    nk_layout_row_push(ctx, 200.0f);
+    this->log_level = nk_combo(ctx, gui_log_level_names, 4, this->log_level, 24,
+                               nk_vec2(180.0f, 120.0f));
+    nk_layout_row_push(ctx, 100.0f);
+    if (nk_button_label(ctx, "Clear"))
+        this->log_count = 0;
+    nk_layout_row_end(ctx);
+
+    nk_layout_row_dynamic(ctx, 160.0f, 1);
+    if (nk_group_begin(ctx, "log_panel", NK_WINDOW_BORDER)) {
+        for (int index = 0; index < this->log_count; index++) {
+            nk_layout_row_dynamic(ctx, 16.0f, 1);
+            int level = this->log_lines[index];
+            struct nk_color colour = GUI_COLOR(text_muted);
+            if (level == GUI_LOG_ERROR)
+                colour = GUI_COLOR(error);
+            else if (level == GUI_LOG_WARN)
+                colour = GUI_COLOR(warning);
+            else if (level == GUI_LOG_INFO)
+                colour = GUI_COLOR(text);
+            nk_label_colored_wrap(ctx, this->log_text_lines[index], colour);
+        }
+        nk_group_end(ctx);
+    }
 }
 
 void GuiApp::draw_menu_bar(struct nk_context *ctx)
@@ -1101,7 +1162,12 @@ void GuiApp::draw_output_pane(struct nk_context *ctx, float height)
             nk_layout_row_dynamic(ctx, 18.0f, 1);
             nk_label_colored_wrap(ctx, editor->log_text(index), GUI_COLOR(text));
         }
-        if (editor->log_total() == 0 && this->model.error[0] == '\0') {
+        for (int index = 0; index < this->log_count; index++) {
+            nk_layout_row_dynamic(ctx, 18.0f, 1);
+            nk_label_colored_wrap(ctx, this->log_text_lines[index], GUI_COLOR(text));
+        }
+        if (editor->log_total() == 0 && this->log_count == 0 &&
+            this->model.error[0] == '\0') {
             nk_layout_row_dynamic(ctx, 18.0f, 1);
             nk_label_colored(ctx, this->model.status, NK_TEXT_LEFT, GUI_COLOR(text_dim));
         }
@@ -1244,6 +1310,7 @@ void GuiApp::draw_settings(struct nk_context *ctx)
                          NK_TEXT_LEFT, GUI_COLOR(text_dim));
         nk_group_end(ctx);
     }
+    this->draw_log_panel(ctx);
 }
 
 void GuiApp::draw_frame(struct nk_context *ctx, float width, float height)
@@ -1318,6 +1385,8 @@ int GuiApp::run(int argc, char **argv)
     this->find_line = -1;
     this->tab_count = 1;
     this->active_tab = 0;
+    this->log_level = GUI_LOG_INFO;
+    this->text_mode = 1;
     this->model.init();
     for (int index = 0; index < GUI_TAB_MAX; index++)
         this->documents[index].init();
