@@ -44,7 +44,7 @@ Windows without the game executable, Win32 runtime or device layer.
 | **Inspector** | Prints the `LOOP` header, identifier and string tables, and a decoded instruction count. |
 | **q3asm-style CLI** | Familiar `-o`, `-d`, `-r`, `-i` and `-L` flags, plus subcommands for scripts and automation. |
 | **C API** | A small stable interface in `include/igi1vm.h` shared by the CLI and GUI. |
-| **C-Plus GUI** | SDL3 + Nuklear desktop interface written in C-Plus: load a `.qvm`, disassembly, assemble a `.qas`, run the VM, VM inspector and opcode reference. |
+| **C-Plus GUI** | SDL3 + Nuklear desktop interface written in C-Plus: title bar chrome, File/VM/View/Help menus, disassembly, VM inspector, an opcode reference generated from the specification, and a dark/light theme switch persisted in `igi1vm.ini`. |
 
 <a id="install-and-build"></a>
 
@@ -147,29 +147,58 @@ resolves symbols and dispatches opcodes through the recovered handler table.
 ## 🖥️ GUI
 
 `igi1vm` ships a **C-Plus** desktop GUI (`gui/`) on top of the same public C
-API as the CLI. The window is SDL3 and the widgets are Nuklear, both through
-the C-Plus standard library (`stdlib/window.hp`, `stdlib/graphics.hp`,
-`stdlib/gui.hp`); `gui/model.cp` is the only place that calls
-`igi1vm_read_image_info`, `igi1vm_decompile`, `igi1vm_compile` and
-`igi1vm_run_snapshot`, so no VM logic lives in the GUI.
+API as the CLI. The shell is SDL3 with the C-Plus stdlib UI layer
+(`stdlib/window.hp`, `stdlib/graphics.hp`, `stdlib/gui.hp`, Nuklear widgets);
+`gui/model.cp` is the only place that calls `igi1vm_read_image_info`,
+`igi1vm_decompile`, `igi1vm_compile` and `igi1vm_run_snapshot`, so no VM logic
+lives in the GUI.
 
-Screens: load a `.qvm`, disassembly, assemble a `.qas`, run the VM, VM
-inspector (`pc`, `sp`, `tsp`, `error`, stack cells and their QVM types) and a
-filterable opcode reference.
+The window carries the tool's own chrome: an `IGI 1 VM` title bar with the
+version, a File / VM / View / Help menu bar, a sidebar for paths and actions,
+and a tabbed panel for the five screens — **Disassembly**, **Run**,
+**Inspector**, **Opcode Reference** and **Settings**. Colours come from a single
+palette (`gui/theme.hp`), so the whole window stays consistent. The GUI code is
+written as C-Plus classes (`GuiApp`, `GuiModel`) with methods and `try`/`catch`
+error handling over the SDK's Nuklear UI layer.
+
+* **Disassembly / QSC source** is laid out like a code editor: the recovered
+  QAS text with 1-based line numbers, a separate opcode column and **Line
+  numbers** / **Opcode column** toggles beside it, a status bar
+  (`Ln 1, Col 1   UTF-8 - QSC - N lines`) and an **OUTPUT - toolchain
+  messages** panel underneath. When nothing is loaded it shows the empty-state
+  panel with the supported formats (`IGI 1 - QVM 8.5`, `IGI 2 - QVM 8.7`)
+  and the 01 Open / 02 Edit & validate / 03 Compile & download steps.
+* **Run** loads a live VM session, steps or runs it, and reports the outcome,
+  instruction count and machine state.
+* **Inspector** shows `pc`, `sp`, `tsp`, `error`, `stop`, the snapshot summary
+  and the operand stack cells with their QVM type tags.
+* **Opcode Reference** is the full 49-row instruction set from
+  [`docs/vm-spec.md`](docs/vm-spec.md#opcode-table): opcode, mnemonic, byte
+  encoding, operand, stack effect, engine handler address and Quake III
+  equivalent. The search box filters every column (including handler
+  addresses and notes, case-insensitive); selecting a mnemonic pins its row
+  and shows its specification note underneath. The table is generated from
+  the specification by `tools/gen_opcode_table.py` (`--check` verifies it).
+* **Settings** holds the **dark / light theme** switch. The choice applies to
+  the whole window and is persisted as `[gui] theme = dark|light` in
+  `igi1vm.ini` (or the file named by `IGI1VM_INI`); every other section of the
+  file is preserved.
 
 ```sh
 ./build/igi1vm-gui                                   # open the window
-./build/igi1vm-gui --qvm config.qvm --run --screen inspector
+./build/igi1vm-gui --qvm config.qvm --run --screen run
 ./build/igi1vm-gui --qas script.qas --screen disassembly
 ./build/igi1vm-gui --screen opcodes --shot frame.png # render, save PNG, exit
+./build/igi1vm-gui --theme light --screen settings   # light theme, settings pane
 ```
 
-Options: `--qvm FILE`, `--qas FILE`, `--run`, `--screen disassembly|inspector|opcodes`,
+Options: `--qvm FILE`, `--qas FILE`, `--run`,
+`--screen disassembly|run|inspector|opcodes|settings`, `--theme dark|light`,
 `--shot FILE.png`, `--frames N`.
 
 The GUI model test drives the same code the window calls (assemble, open,
-disassemble, byte-identical round-trip, run, inspector state) without opening a
-window:
+disassemble, byte-identical round-trip, run, inspector state, opcode table
+and theme persistence in `igi1vm.ini`) without opening a window:
 
 ```sh
 ./build/igi1vm_gui_tests
@@ -182,7 +211,13 @@ renderer with `--shot`:
 | --- | --- |
 | ![GUI disassembly](assets/screenshots/gui-disassembly.png) | ![GUI inspector](assets/screenshots/gui-inspector.png) |
 
-![GUI opcode reference](assets/screenshots/gui-opcodes.png)
+| Run pane after execution | Opcode reference |
+| --- | --- |
+| ![GUI run](assets/screenshots/gui-run.png) | ![GUI opcode reference](assets/screenshots/gui-opcodes.png) |
+
+| Empty state | Settings and light theme |
+| --- | --- |
+| ![GUI empty state](assets/screenshots/gui-empty.png) | ![GUI settings and light theme](assets/screenshots/gui-settings-light.png) |
 
 <a id="specification"></a>
 
@@ -191,7 +226,8 @@ renderer with `--shot`:
 The complete ISA, file format, stack layout, calling convention and error
 reference lives in [docs/vm-spec.md](docs/vm-spec.md), including the full opcode
 table with encodings, stack effects, engine handler addresses and a comparison
-against the Quake III VM.
+against the Quake III VM. The GUI's Opcode Reference pane renders the same
+table (`tools/gen_opcode_table.py` generates it from the specification).
 
 - [File format](docs/vm-spec.md#file-format)
 - [Stack model](docs/vm-spec.md#stack-model)
