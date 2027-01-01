@@ -387,7 +387,8 @@ time):
 * a guest stack for recovered frame locals (`shim/guest_stack.c`)
 * `Qvm_Init` / `QvmAsm_Init` / `Script_InitSymbols` initialisers
 * `Qvm_Execute` and `Qvm_CallHandler` route through the recovered native
-  dispatch table (`generated/dispatch.c`)
+  dispatch table (`build/gen/dispatch.c`, generated at build time by
+  `tools/generate_dispatch.py`)
 * `Qvm_Load` reads `.qvm` images through the host file layer
 * assembler and disassembler use the same recovered handler tables
 

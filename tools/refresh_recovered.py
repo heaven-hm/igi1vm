@@ -27,6 +27,60 @@ CAST_RE = re.compile(
 )
 
 
+VM_INTERPRETER = {
+    "Qvm_Init.c", "Qvm_Free.c", "Qvm_Execute.c", "Qvm_Run.c",
+    "Qvm_CallHandler.c", "Qvm_SetHandler.c",
+}
+VM_STACK = {
+    "Qvm_PushAddress.c", "Qvm_PushFloat.c", "Qvm_PushInt.c",
+    "Qvm_PushString.c", "Qvm_PushSymbol.c", "Qvm_Pop.c", "Qvm_PopNumber.c",
+    "Qvm_PopNumbers.c", "Qvm_PopString.c", "Qvm_PopSymbol.c",
+    "Qvm_SaveStack.c", "Qvm_RestoreStack.c", "Qvm_DumpStack.c",
+}
+VM_IMAGE = {"Qvm_Load.c", "Qvm_GetString.c", "Qvm_InvokeDataSymbolLoad.c"}
+MISC_FOLDERS = {
+    "Block_Exec.c": "block", "Block_Free.c": "block",
+    "Path_GetExtension.c": "path",
+    "Str_ToFloat.c": "strconv", "Str_ToInt.c": "strconv",
+    "Reader_Free.c": "reader", "Reader_Init.c": "reader",
+    "Reader_InitMem.c": "reader", "Reader_ReadLine.c": "reader",
+    "Reader_Refill.c": "reader",
+}
+
+
+def destination_for(relative: str) -> str:
+    """Where an upstream recovered file lives in this repository."""
+    folder, _, filename = relative.partition("/")
+    if folder == "qtask":
+        if filename.startswith(("QvmAsm_", "QvmLex_")):
+            return f"vm/assembler/{filename}"
+        if filename.startswith("QvmDis_"):
+            return f"vm/disassembler/{filename}"
+        if filename.startswith("Qvm_Op"):
+            return f"vm/opcodes/{filename}"
+        if filename in VM_INTERPRETER:
+            return f"vm/interpreter/{filename}"
+        if filename in VM_STACK:
+            return f"vm/stack/{filename}"
+        if filename in VM_IMAGE:
+            return f"vm/image/{filename}"
+    if folder == "asm":
+        return f"vm/assembler/{filename}"
+    if folder == "misc" and filename in MISC_FOLDERS:
+        return f"{MISC_FOLDERS[filename]}/{filename}"
+    return relative
+
+
+def header_destination_for(module: str) -> str:
+    if module == "asm":
+        return "vm/assembler/asm.h"
+    return f"{module}/{module}.h"
+
+
+def recovered_relative(relative: str):
+    return ROOT / "recovered" / destination_for(relative)
+
+
 def matching_paren(text: str, open_index: int) -> int:
     depth = 0
     for index in range(open_index, len(text)):
@@ -190,28 +244,41 @@ def main() -> int:
         wrapped = post_wrap(wrapped, is_type_cast, matching_paren, parse_unary_end)
         wrapped = normalize_pointer_parameters(wrapped)
         wrapped = shrink_pointer_fields(wrapped, matching_paren)
-        destination = recovered / relative
+        destination = recovered / destination_for(relative)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(head + wrapped)
+        depth = len(Path(destination_for(relative)).parts) - 1
+        text = head + wrapped
+        if depth:
+            text = text.replace('#include "../us_guest_types.h"',
+                                f'#include "{"../" * depth}us_guest_types.h"')
+        destination.write_text(text)
 
     for header in ("igi.h", "win32.h", "win32_guest_remap.h", "globals.h",
                    "typed_globals.h", "natives.h", "recovered_types.h",
                    "us_guest_types.h"):
         shutil.copy2(source / "src" / header, recovered / header)
     for module in sorted({Path(relative).parts[0] for relative in files}):
-        shutil.copy2(source / "src" / module / f"{module}.h", recovered / module / f"{module}.h")
+        header_relative = header_destination_for(module)
+        header_path = recovered / header_relative
+        header_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source / "src" / module / f"{module}.h", header_path)
+        header_depth = len(Path(header_relative).parts) - 1
+        if header_depth > 1:
+            header_text = header_path.read_text()
+            header_path.write_text(header_text.replace(
+                '#include "../igi.h"', f'#include "{"../" * header_depth}igi.h"'))
     shutil.copy2(source / "symbols" / "symbols.tsv", recovered / "symbols.tsv")
 
 
     # Reader_InitMem passes its refill callback as a 32-bit guest code pointer.
-    reader_init = recovered / "misc" / "Reader_InitMem.c"
+    reader_init = recovered_relative("misc/Reader_InitMem.c")
     text = reader_init.read_text()
     text = text.replace('size,Reader_ReadLine);', 'size,0x004BEFE0u);')
     reader_init.write_text(text)
 
     # Keep the Lexer (0x30 bytes) and its embedded Token in one stack buffer.
     for name in ("script/QscGen_Compile.c", "script/Script_Run.c"):
-        path = recovered / name
+        path = recovered_relative(name)
         text = path.read_text()
         text = text.replace(
             "  uint8_t localVar_830 [8];\n  uint8_t localVar_828 [40];",
@@ -219,7 +286,7 @@ def main() -> int:
             "  uint8_t *localVar_828 = localVar_830 + 8;")
         path.write_text(text)
 
-    call_handler = recovered / "qtask" / "Qvm_CallHandler.c"
+    call_handler = recovered_relative("qtask/Qvm_CallHandler.c")
     text = call_handler.read_text()
     text = text.replace('#include "qtask.h"',
                         '#include "qtask.h"\n#include "igi1vm_internal.h"')
@@ -244,7 +311,7 @@ def main() -> int:
 
     # Regex_Compile stores a 256-byte character-class bitmap in localVar_b00;
     # the decompiler printed it as int32_t[2], which overruns the stack frame.
-    regex_compile = recovered / "script" / "Regex_Compile.c"
+    regex_compile = recovered_relative("script/Regex_Compile.c")
     text = regex_compile.read_text()
     text = text.replace(
         "  int32_t localVar_b00 [2];",
@@ -253,7 +320,7 @@ def main() -> int:
 
     # QvmLex_AddRule links the freshly allocated rule node; the decompiler lost
     # the `alloc` local at the List_AddTail call site and printed a NULL node.
-    lexer_add_rule = recovered / "qtask" / "QvmLex_AddRule.c"
+    lexer_add_rule = recovered_relative("qtask/QvmLex_AddRule.c")
     text = lexer_add_rule.read_text()
     text = text.replace(
         "((Node *)igi_ptr((uintptr_t)(((Node *)0))))",
@@ -262,7 +329,7 @@ def main() -> int:
 
     # QvmAsm is a 20-word struct; the decompiler typed its stack copy as
     # int32_t[5], so the 20-word clear loop overwrote neighbouring locals.
-    assembler = recovered / "qtask" / "QvmAsm_Assemble.c"
+    assembler = recovered_relative("qtask/QvmAsm_Assemble.c")
     text = assembler.read_text()
     # The decompiler replaced the qvmAsm list heads with four standalone
     # locals; point them back at the symbols/strings/labels/fixups lists.
@@ -526,7 +593,7 @@ def main() -> int:
     # decompiler typed that as float and inserted numeric conversions, which
     # changes the bytes for the string/name index and integer cases.  Rewrite
     # the body using explicit integer and float paths.
-    op_push = recovered / "qtask" / "QvmAsm_OpPush.c"
+    op_push = recovered_relative("qtask/QvmAsm_OpPush.c")
     push_text = op_push.read_text()
     push_head = push_text[:push_text.index("\nvoid QvmAsm_OpPush(") + 1]
     op_push.write_text(push_head + r"""void QvmAsm_OpPush(int * intPtr, QvmAsm * qvmAsm)
@@ -630,7 +697,7 @@ failed:
 
     # A double vararg cannot travel through the fixed 32-bit argument path of
     # Game_DataSymbolLoad on arm64; pass the two 32-bit halves explicitly.
-    dis_pushf = recovered / "qtask" / "QvmDis_OpPushF.c"
+    dis_pushf = recovered_relative("qtask/QvmDis_OpPushF.c")
     text = dis_pushf.read_text()
     text = text.replace(
         "  Game_DataSymbolLoad(acStack_20,&globalData_00547eb0,(double)*((float *)igi_ptr((uintptr_t)((*param2 + 1 + param1[2])))));",
@@ -641,7 +708,7 @@ failed:
         raise SystemExit("QvmDis_OpPushF float patch did not apply")
     dis_pushf.write_text(text)
 
-    dump_stack = recovered / "qtask" / "Qvm_DumpStack.c"
+    dump_stack = recovered_relative("qtask/Qvm_DumpStack.c")
     text = dump_stack.read_text()
     text = text.replace(
         "        Game_DataSymbolLoad(&local_res02,&globalData_00547a60,\n"
@@ -651,7 +718,7 @@ failed:
         "          Game_DataSymbolLoad(&local_res02,&globalData_00547a60,(uint32_t)bits,(uint32_t)(bits >> 32)); }")
     dump_stack.write_text(text)
     for relative, replacements in token_patches.items():
-        path = recovered / relative
+        path = recovered_relative(relative)
         text = path.read_text()
         for old, new in replacements:
             if old not in text:
@@ -661,7 +728,7 @@ failed:
     # Qvm_OpUnary passed the address of its own qvm pointer as the popped
     # integer slot, so the unary operator saw a non-null pointer instead of the
     # operand.  Use a dedicated local for the popped value.
-    op_unary = recovered / "qtask" / "Qvm_OpUnary.c"
+    op_unary = recovered_relative("qtask/Qvm_OpUnary.c")
     text = op_unary.read_text()
     if "int32_t popped_value = 0;" not in text:
         text = text.replace("  float stackFloat_4;",
@@ -679,7 +746,7 @@ failed:
     # Qvm_OpBinary is dispatched as Qvm_OpBinary(qvm, ...) but the recovered
     # body reads its Qvm pointer from the decompiler's inStack slot.  Seed that
     # slot from the first argument.
-    op_binary = recovered / "qtask" / "Qvm_OpBinary.c"
+    op_binary = recovered_relative("qtask/Qvm_OpBinary.c")
     text = op_binary.read_text()
     text = text.replace("_uStack00000000", "uStack00000000")
     text = text.replace("  uint8_t uStack00000000;\n", "")
@@ -694,7 +761,7 @@ failed:
     # Qvm_Execute reads its opcode handler from the 32-bit handler table and
     # called the retail address as a host function pointer.  Route it through
     # the recovered-dispatch table instead.
-    qvm_execute = recovered / "qtask" / "Qvm_Execute.c"
+    qvm_execute = recovered_relative("qtask/Qvm_Execute.c")
     execute_text = qvm_execute.read_text()
     execute_head = execute_text[:execute_text.index("\nvoid Qvm_Execute(") + 1]
     qvm_execute.write_text(execute_head + r"""void Qvm_Execute(Qvm * qvm)
