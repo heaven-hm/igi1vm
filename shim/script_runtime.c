@@ -10,8 +10,9 @@
  *                  The stub is not a game native: it evaluates the argument
  *                  records the script passed, logs the call (name, arguments
  *                  and return value) and answers with zero.
- *   mode = hybrid  only identifiers that resolve to a recovered native address
- *                  are registered; the rest are reported as unresolved.
+ *   mode = hybrid  script natives are resolved from the retail IGI.EXE via
+ *                  libunicorn when IGI_GAME_PATH/IGI_EXE is available, with
+ *                  recovered native addresses as the fallback.
  *
  * Every stub call is logged as one complete stderr line:
  *   stub-test: <name> argc=<n> arg0=<value> arg1=<value> ... -> ret=<value>
@@ -23,6 +24,7 @@
 #include <string.h>
 
 #include "igi.h"
+#include "error.h"
 #include "qtask.h"
 #include "igi1vm_internal.h"
 
@@ -202,6 +204,25 @@ static int already_registered(const char *name)
     return 0;
 }
 
+static int script_symbol_exists(const char *name)
+{
+    static uint32_t name_address;
+    if (name_address == 0u)
+        name_address = guest_alloc(256u, 1u);
+    uint32_t length = (uint32_t)strlen(name) + 1u;
+    if (length > 256u)
+        length = 256u;
+    memcpy(g_mem + name_address, name, length);
+    g_mem[name_address + length - 1u] = '\0';
+    ScriptSymbol *symbol = NULL;
+    const char *resolved =
+        Script_FindSymbol((const char *)(uintptr_t)name_address, &symbol);
+    if (getenv("IGI1VM_HYBRID_TRACE") != NULL && strncmp(name, "TASKTYPE", 8) == 0)
+        fprintf(stderr, "symbol-exists %s: resolved=%p symbol=%p\n", name,
+                (const void *)resolved, (const void *)symbol);
+    return resolved != NULL && symbol != NULL;
+}
+
 void igi1vm_script_runtime_register_image(const char *qvm_path)
 {
     size_t length = 0;
@@ -214,6 +235,9 @@ void igi1vm_script_runtime_register_image(const char *qvm_path)
         free(bytes);
         return;
     }
+    int hybrid_mode = !stub_mode;
+    if (hybrid_mode)
+        (void)igi1vm_hybrid_ensure_started();
     uint32_t offsets_offset = read_u32_bounded(bytes, length, 0x0c);
     uint32_t text_offset = read_u32_bounded(bytes, length, 0x10);
     uint32_t table_size = read_u32_bounded(bytes, length, 0x14);
@@ -242,6 +266,8 @@ void igi1vm_script_runtime_register_image(const char *qvm_path)
         uint32_t handler = 0;
         if (stub_mode) {
             handler = IGI1VM_STUB_HANDLER_BASE + (uint32_t)script_native_count;
+        } else if (hybrid_mode && script_symbol_exists(name)) {
+            continue;
         } else {
             handler = igi1vm_lookup_symbol(name);
             if (handler == 0u) {
@@ -351,7 +377,14 @@ uint32_t *igi1vm_script_native_dispatch(uint32_t handler, uint32_t *result_words
         return dispatch_stub(handler, result_words, argument_count, vm_guest,
                              argument_table_guest);
     }
-    /* Hybrid dispatch: the handler is a recovered native address. */
+    if (igi1vm_hybrid_is_game_address(handler)) {
+        if (igi1vm_hybrid_call_script_native(handler, result_words,
+                                             stack_pointer,
+                                             (void *)call_arguments))
+            return result_words;
+        Error_Show("hybrid script native 0x%08X failed", handler);
+    }
+    /* Fallback to a recovered C implementation for the same retail address. */
     uintptr_t native_arguments[3] = {
         (uintptr_t)result_words,
         (uintptr_t)stack_pointer,

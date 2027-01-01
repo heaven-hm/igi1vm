@@ -114,6 +114,12 @@ uint32_t *igi1vm_script_native_dispatch(uint32_t handler, uint32_t *result_words
                                         const int32_t *call_arguments,
                                         uint32_t vm_guest,
                                         uint32_t argument_table_guest);
+
+/* Hybrid dispatch to the original US retail IGI.EXE script natives. */
+int igi1vm_hybrid_ensure_started(void);
+int igi1vm_hybrid_is_game_address(uint32_t address);
+int igi1vm_hybrid_call_script_native(uint32_t handler, uint32_t *out_words,
+                                     uint32_t data, void *args);
 int igi1vm_script_native_call_count(void);
 const char *igi1vm_script_runtime_unresolved(void);
 
