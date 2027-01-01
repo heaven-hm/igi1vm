@@ -1,6 +1,6 @@
 #!/bin/sh
-# igi1vm build — the VM runtime, the CLI and the C-Plus GUI are all compiled
-# with the C-Plus 0.5.0 compiler.
+# igi1vm build — the VM runtime, the CLI and the GTK4 editor window are
+# compiled with the C-Plus 0.5.0 compiler.
 #
 #   ./build.sh            build everything into build/ (generating the dispatch
 #                         table and guest data from the retail executable)
@@ -141,7 +141,6 @@ if true; then
     for object in "$OBJ"/recovered/*.o; do
         RUNTIME_INPUTS="$RUNTIME_INPUTS $object"
     done
-
     # The GUI's CLI-parity command layer is plain C and needs no toolkit, so it
     # builds (and is tested) even when the GTK4 window is skipped.
     echo "== building the GUI command layer"
@@ -149,7 +148,7 @@ if true; then
         -o "$OBJ/gui/gui_commands.o"
 
     GUI_FLAGS="--default --no-werror"
-    GUI_INCLUDES="-I$ROOT/include -I$ROOT/gui -I$CPLUS_THIRD_PARTY/nuklear -I$CPLUS_THIRD_PARTY/stb"
+    GUI_INCLUDES="-I$ROOT/include -I$ROOT/gui -I$ROOT/gui/gtk -I$CPLUS_THIRD_PARTY/nuklear -I$CPLUS_THIRD_PARTY/stb"
     for source in "$ROOT/gui/model.cp" "$ROOT/gui/editor.cp" "$ROOT/gui/explorer.cp" "$ROOT/gui/syntax.cp"; do
         name=$(basename "$source" .cp)
         "$CPLUS" $GUI_FLAGS -c "$source" $GUI_INCLUDES -o "$OBJ/gui/$name.o"
@@ -167,16 +166,19 @@ if true; then
         fi
         GTK_CFLAGS=$(pkg-config --cflags gtk4 gtksourceview-5)
         GTK_LIBS=$(pkg-config --libs gtk4 gtksourceview-5)
-
-        for source in "$ROOT/gui/gtk_app.c" "$ROOT/gui/gtk_actions.c"; do
+        GTK_DEFINE="-DIGI_GTK_LANGUAGE_DIR=\"$ROOT/gui/gtk/language-specs\""
+        GTK_SOURCES="$ROOT/gui/gtk/gtk_document.c $ROOT/gui/gtk/gtk_window.c $ROOT/gui/gtk/gtk_main.c \
+            $ROOT/gui/gtk/panel_common.c $ROOT/gui/gtk/panel_model.c $ROOT/gui/gtk/panel_explorer.c \
+            $ROOT/gui/gtk/panel_output.c $ROOT/gui/gtk/panel_inspector.c $ROOT/gui/gtk/panel_opcodes.c"
+        GUI_OBJECTS="$OBJ/gui/gui_commands.o"
+        for source in $GTK_SOURCES; do
             name=$(basename "$source" .c)
             "$CPLUS" --legacy-c --no-werror -c "$source" $GUI_INCLUDES $GTK_CFLAGS \
-                -o "$OBJ/gui/$name.o" -- $CORE_CODE
+                $GTK_DEFINE -o "$OBJ/gui/$name.o" -- $CORE_CODE
+            GUI_OBJECTS="$GUI_OBJECTS $OBJ/gui/$name.o"
         done
-
         echo "== linking igi1vm-gui"
-        "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm-gui" \
-            "$OBJ/gui/gtk_app.o" "$OBJ/gui/gtk_actions.o" "$OBJ/gui/gui_commands.o" \
+        "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm-gui" $GUI_OBJECTS \
             $RUNTIME_INPUTS -- $GTK_LIBS -framework CoreFoundation -lm $UNICORN_LIBS
     fi
 
@@ -213,6 +215,20 @@ if true; then
         "$OBJ/tests/test_gui_commands.o" "$OBJ/gui/gui_commands.o" $RUNTIME_INPUTS -- \
         -framework CoreFoundation -lm $UNICORN_LIBS
 
+    echo "== building the GTK4 editor document tests"
+    "$CPLUS" --legacy-c --no-werror -c "$ROOT/tests/test_gtk_editor.c" $GUI_INCLUDES \
+        -o "$OBJ/tests/test_gtk_editor.o" -- $CORE_CODE
+    "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_gtk_editor_tests" \
+        "$OBJ/tests/test_gtk_editor.o" "$OBJ/gui/gtk_document.o" $RUNTIME_INPUTS -- \
+        -framework CoreFoundation -lm $UNICORN_LIBS
+
+    echo "== building the GTK4 panel model tests"
+    "$CPLUS" --legacy-c --no-werror -c "$ROOT/tests/test_gtk_panels.c" $GUI_INCLUDES \
+        -o "$OBJ/tests/test_gtk_panels.o" -- $CORE_CODE
+    "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_gtk_panel_tests" \
+        "$OBJ/tests/test_gtk_panels.o" "$OBJ/gui/panel_model.o" $RUNTIME_INPUTS -- \
+        -framework CoreFoundation -lm $UNICORN_LIBS
+
     echo "== built: $BUILD/igi1vm $BUILD/igi1vm-gui $BUILD/igi1vm_tests"
 fi
 
@@ -227,6 +243,8 @@ if [ "${1:-}" = "test" ]; then
     "$BUILD/igi1vm_gui_command_tests"
     echo "== igi1vm_gui_tests"
     "$BUILD/igi1vm_gui_tests"
+    echo "== igi1vm_gtk_editor_tests"
+    "$BUILD/igi1vm_gtk_editor_tests"
     if [ "${IGI_GAME_PATH:-$HOME/Downloads/IGI}" != "" ] && [ -d "${IGI_GAME_PATH:-$HOME/Downloads/IGI}" ]; then
         echo "== igi1vm_game_tests"
         "$BUILD/igi1vm_game_tests"

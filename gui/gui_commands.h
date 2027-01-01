@@ -33,6 +33,14 @@ igi1vm_status igi1vm_gui_assemble(const char *source_path,
                                   size_t resolved_output_size, char *message,
                                   size_t message_size);
 
+/* Compile a QSC script with the QSC compiler regardless of its extension
+ * (the GUI's explicit Compile action). */
+igi1vm_status igi1vm_gui_compile_qsc(const char *source_path,
+                                     const char *output_path,
+                                     char *resolved_output,
+                                     size_t resolved_output_size,
+                                     char *message, size_t message_size);
+
 /* Disassemble a .qvm to QVM assembly text; `include_offsets` is the CLI's
  * `--listing`, prefixing each line with its byte offset. */
 igi1vm_status igi1vm_gui_decompile(const char *qvm_path, const char *output_path,
