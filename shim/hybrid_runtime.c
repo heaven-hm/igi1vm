@@ -52,6 +52,7 @@ static uint32_t hybrid_last_error;
 static uint32_t hybrid_tls[64];
 static uint32_t hybrid_allocator_marker;
 static int hybrid_script_initialised;
+static uint32_t hybrid_root_task;
 
 static uint32_t read_le16(const uint8_t *bytes)
 {
@@ -210,6 +211,44 @@ static void hybrid_hle_hook(uc_engine *engine, uint64_t address,
         if (argument0 != 0u)
             write_u32(argument0, argument1);
         hybrid_finish_stdcall(engine, esp, 2, previous);
+    } else if (strcmp(name, "GetLocaleInfoA") == 0) {
+        const char *locale = "0409";
+        uint32_t capacity = argument3;
+        if (argument2 != 0u && capacity > 0u) {
+            size_t length = strlen(locale);
+            if (length + 1u > capacity)
+                length = capacity - 1u;
+            memcpy(g_mem + argument2, locale, length);
+            g_mem[argument2 + length] = '\0';
+        }
+        hybrid_finish_stdcall(engine, esp, 4,
+                              (uint32_t)strlen(locale) + 1u);
+    } else if (strcmp(name, "ShowCursor") == 0) {
+        hybrid_finish_stdcall(engine, esp, 1, 0u);
+    } else if (strcmp(name, "mciSendCommandA") == 0) {
+        hybrid_finish_stdcall(engine, esp, 4, 0u);
+    } else if (strcmp(name, "DirectDrawEnumerateExA") == 0) {
+        hybrid_finish_stdcall(engine, esp, 3, 0u);
+    } else if (strcmp(name, "DirectDrawCreate") == 0) {
+        hybrid_finish_stdcall(engine, esp, 3, 0x80004005u);
+    } else if (strcmp(name, "DirectDrawCreateEx") == 0) {
+        hybrid_finish_stdcall(engine, esp, 4, 0x80004005u);
+    } else if (strcmp(name, "ExitProcess") == 0) {
+        hybrid_finish_stdcall(engine, esp, 1, 0u);
+    } else if (strcmp(name, "GetCurrentProcess") == 0) {
+        hybrid_finish_stdcall(engine, esp, 0, 0xFFFFFFFFu);
+    } else if (strcmp(name, "TerminateProcess") == 0) {
+        hybrid_finish_stdcall(engine, esp, 2, 1u);
+    } else if (strcmp(name, "FindFirstFileA") == 0) {
+        hybrid_finish_stdcall(engine, esp, 2, 0xFFFFFFFFu);
+    } else if (strcmp(name, "AVIFileInit") == 0) {
+        hybrid_finish_stdcall(engine, esp, 0, 0u);
+    } else if (strcmp(name, "mixerGetNumDevs") == 0) {
+        hybrid_finish_stdcall(engine, esp, 0, 0u);
+    } else if (strcmp(name, "ordinal_1") == 0) {
+        hybrid_finish_stdcall(engine, esp, 3, 0x80004005u);
+    } else if (strcmp(name, "MessageBoxA") == 0) {
+        hybrid_finish_stdcall(engine, esp, 4, 1u);
     } else {
         fprintf(stderr, "hybrid: unsupported import %s\n", name);
         hybrid_finish_stdcall(engine, esp, 0, 0u);
@@ -358,6 +397,7 @@ static int hybrid_call_x86(uint32_t function_address, const uint32_t *arguments,
 }
 
 static const uint32_t hybrid_registration_functions[] = {
+    0x005183D0u, /* TaskTypes_Open */
     0x00402FF0u, /* Config_RegisterScriptSymbols */
     0x00413DF0u, /* WeaponType_Init */
     0x00407290u, /* WeaponConfig_Init */
@@ -386,16 +426,13 @@ static const uint32_t hybrid_registration_functions[] = {
     0x0044CCA0u, /* HumanAI_RegisterFunctions */
     0x0045E450u, /* Human_Open */
     0x00407D60u, /* Material_Init */
-    0x004EE970u, /* CameraBase_Init */
     0x004EBE70u, /* AnimTrigger_Init */
     0x004C3450u, /* RigidDynCubeObj_Open */
-    0x004EDCE0u, /* PhysicsObjType_Open */
     0x00401FC0u, /* Flow_Init */
     0x00488BB0u, /* LevelFlow_Init */
     0x004230A0u, /* ControlsMenu_Init */
     0x00485A40u, /* StatusMessageScreen_Init */
     0x00438390u, /* GunShotEffect_Init */
-    0x0051B400u, /* AnimSound_Open */
     0x0043E4F0u, /* GenericPhysicsMagicObj_Open */
     0x0043E8D0u, /* GenericPhysicsObj_Open */
     0x004D9A00u, /* MagicObj_Open */
@@ -422,6 +459,28 @@ static const uint32_t hybrid_registration_functions[] = {
     0x00427830u, /* RocketPod_Init */
     0x0043BFD0u, /* ExplodeMagicObj_Init */
     0x00443ED0u, /* Cabinet_Open */
+    0x00406450u, /* HumanAIConfig_Init */
+    0x004170A0u, /* MenuManager_Init */
+    0x00424B90u, /* Cursor_Open */
+    0x00423FC0u, /* MenuWindow_Init */
+    0x00422B40u, /* ModelViewBox_Init */
+    0x004223D0u, /* MenuFrame_Init */
+    0x00421750u, /* MenuScreen_Init */
+    0x00421430u, /* MenuButton_Init */
+    0x00420CC0u, /* MenuText_Init */
+    0x00420300u, /* MenuTextConditional_Init */
+    0x0041F340u, /* SlideBar_Init */
+    0x0041E690u, /* ListBox_Init */
+    0x0041DC50u, /* ToggleBox_Init */
+    0x0041D080u, /* InputBox_Init */
+    0x0041C700u, /* AsciiBox_Init */
+    0x0041B8E0u, /* ScrollListBox_Init */
+    0x0041B310u, /* PictureBox_Init */
+    0x0041AAF0u, /* TextBox_Init */
+    0x0041A1E0u, /* TypeWriterBox_Init */
+    0x004199F0u, /* DialogWindow_Init */
+    0x00419760u, /* BackgroundFX_Init */
+    0x004190E0u, /* MenuLoader_Init */
 };
 
 
@@ -440,6 +499,9 @@ static int hybrid_symbol_exists(const char *name)
 static void hybrid_register_function(const igi1vm_script_registration *entry)
 {
     if (hybrid_symbol_exists(entry->name))
+        return;
+    /* MenuManager_Create registers these names when the script creates its manager. */
+    if (strncmp(entry->name, "MenuManager_", 12) == 0)
         return;
     uint32_t name_length = (uint32_t)strlen(entry->name) + 1u;
     uint32_t name_address = guest_alloc(name_length, 1u);
@@ -584,6 +646,15 @@ int igi1vm_hybrid_ensure_started(void)
 
     if (!hybrid_script_initialised) {
         uint32_t result = 0;
+        /* AppMain_WinMain normally seeds the WinProc list before TaskTypes_Open. */
+        for (uint32_t index = 0; index < 0x30u; index++)
+            write_u32(0x005C8D28u + index * 4u, 0u);
+        write_u32(0x005C8DF0u, 0x005C8DF4u);
+        write_u32(0x005C8DF4u, 0u);
+        write_u32(0x005C8DF8u, 0x005C8DF0u);
+        g_mem[0x0048FDE0u] = 0xC3u; /* Mouse_Open: headless no-op */
+        g_mem[0x0048FFF0u] = 0xC3u; /* Keyboard_Open: headless no-op */
+        g_mem[0x00509980u] = 0xC3u; /* Joystick_Init: headless no-op */
         if (hybrid_call_x86(0x004B8B20u, NULL, 0, &result))
             hybrid_script_initialised = 1;
         else
@@ -598,6 +669,16 @@ int igi1vm_hybrid_ensure_started(void)
             if (g_mem[0x00AF5F05u + (uint32_t)index * 0x30u] != 0u &&
                 read_guest_u32(0x00AF5EE0u + (uint32_t)index * 0x30u) == 0u)
                 g_mem[0x00AF5F05u + (uint32_t)index * 0x30u] = 0u;
+        }
+        /* Top-level script natives that expect a current task use this root task. */
+        {
+            uint32_t root_type = 0;
+            uint32_t created = 0;
+            if (hybrid_call_x86(0x004018F0u, NULL, 0, &root_type)) {
+                uint32_t task_arguments[3] = { 0u, root_type & 0xFFFFu, 0u };
+                (void)hybrid_call_x86(0x004012A0u, task_arguments, 3, &created);
+                hybrid_root_task = created;
+            }
         }
         hybrid_register_constant("TASKTYPE_GUN",
                                  (uint32_t)read_le16(g_mem + 0x005BE3C6u));
@@ -628,7 +709,7 @@ int igi1vm_hybrid_call_script_native(uint32_t handler, uint32_t *out_words,
         return 0;
     uint32_t arguments[3];
     arguments[0] = guest_pointer_of(out_words);
-    arguments[1] = data;
+    arguments[1] = data != 0u ? data : hybrid_root_task;
     arguments[2] = guest_pointer_of(args);
     if (getenv("IGI1VM_HYBRID_TRACE") != NULL)
         fprintf(stderr, "hybrid-call: 0x%08X\n", handler);
