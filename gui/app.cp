@@ -41,6 +41,7 @@ extern int stbi_write_png(const char *filename, int w, int h, int comp,
 
 class GuiApp {
     GuiModel model;
+    SDL_Window *window;
     int screen;
     int frame_limit;
     int quit;
@@ -68,6 +69,79 @@ class GuiApp {
     void draw_main(struct nk_context *ctx, float width, float height);
 };
 
+/* Native file picker: SDL_ShowOpenFileDialog (NSOpenPanel on macOS).  The
+ * dialog is asynchronous, so the callback only records the chosen path and the
+ * frame loop applies it on the next frame. */
+#define GUI_FILE_QVM 0
+#define GUI_FILE_QAS 1
+
+typedef struct GuiFileRequest {
+    SDL_AtomicInt ready;
+    SDL_AtomicInt target;
+    char path[GUI_PATH_CHARS];
+} GuiFileRequest;
+
+static GuiFileRequest gui_file_request;
+
+static void SDLCALL gui_file_chosen(void *userdata, const char * const *filelist,
+                                    int filter)
+{
+    GuiFileRequest *request = (GuiFileRequest *)userdata;
+    (void)filter;
+    if (filelist == NULL || filelist[0] == NULL)
+        return;
+    snprintf(request->path, sizeof(request->path), "%s", filelist[0]);
+    SDL_SetAtomicInt(&request->ready, 1);
+}
+
+static void gui_ask_for_file(SDL_Window *window, int target)
+{
+    static const SDL_DialogFileFilter image_filters[] = {
+        { "QVM image or QAS script", "qvm;qas" },
+    };
+    static const SDL_DialogFileFilter script_filters[] = {
+        { "QAS script", "qas" },
+    };
+    SDL_SetAtomicInt(&gui_file_request.target, target);
+    if (target == GUI_FILE_QAS)
+        SDL_ShowOpenFileDialog(gui_file_chosen, &gui_file_request, window,
+                               script_filters, 1, NULL, false);
+    else
+        SDL_ShowOpenFileDialog(gui_file_chosen, &gui_file_request, window,
+                               image_filters, 1, NULL, false);
+}
+
+static int gui_has_suffix(const char *path, const char *suffix)
+{
+    size_t path_length = strlen(path);
+    size_t suffix_length = strlen(suffix);
+    if (path_length <= suffix_length)
+        return 0;
+    return strcmp(path + path_length - suffix_length, suffix) == 0;
+}
+
+/* Apply a path chosen in the native dialog: a .qvm opens, a .qas assembles
+ * into a .qvm first and then opens. */
+static void gui_apply_file_request(GuiApp *app)
+{
+    if (SDL_GetAtomicInt(&gui_file_request.ready) == 0)
+        return;
+    SDL_SetAtomicInt(&gui_file_request.ready, 0);
+    char chosen[GUI_PATH_CHARS];
+    snprintf(chosen, sizeof(chosen), "%s", gui_file_request.path);
+    int target = SDL_GetAtomicInt(&gui_file_request.target);
+
+    if (target == GUI_FILE_QAS || gui_has_suffix(chosen, ".qas")) {
+        app->model.set_paths("", chosen);
+        app->screen = GUI_SCREEN_DISASSEMBLY;
+        if (app->model.assemble() == GUI_OK)
+            app->model.open_qvm(app->model.qvm_path);
+        return;
+    }
+    app->screen = GUI_SCREEN_DISASSEMBLY;
+    app->model.open_qvm(chosen);
+}
+
 void GuiApp::draw_sidebar(struct nk_context *ctx)
 {
     GuiModel *model = &this->model;
@@ -87,9 +161,17 @@ void GuiApp::draw_sidebar(struct nk_context *ctx)
     nk_layout_row_dynamic(ctx, 26.0f, 1);
     nk_edit_string_zero_terminated(ctx, NK_EDIT_FIELD, model->qas_path,
                                    GUI_PATH_CHARS, nk_filter_default);
+    nk_layout_row_dynamic(ctx, 26.0f, 1);
+    if (nk_button_label(ctx, "Choose QAS file..."))
+        gui_ask_for_file(this->window, GUI_FILE_QAS);
 
     nk_layout_row_dynamic(ctx, 28.0f, 1);
-    if (nk_button_label(ctx, "Open QVM")) {
+    if (nk_button_label(ctx, "Open QVM file...")) {
+        this->screen = GUI_SCREEN_DISASSEMBLY;
+        gui_ask_for_file(this->window, GUI_FILE_QVM);
+    }
+    nk_layout_row_dynamic(ctx, 28.0f, 1);
+    if (nk_button_label(ctx, "Open typed path")) {
         this->screen = GUI_SCREEN_DISASSEMBLY;
         model->open_qvm(model->qvm_path);
     }
@@ -784,7 +866,7 @@ void GuiApp::draw_settings(struct nk_context *ctx)
 
 void GuiApp::draw_frame(struct nk_context *ctx, float width, float height)
 {
-    if (nk_begin(ctx, "igi1vm GUI",
+    if (nk_begin(ctx, "IGI 1 VM",
                  nk_rect(0.0f, 0.0f, width, height),
                  NK_WINDOW_NO_SCROLLBAR | NK_WINDOW_BACKGROUND)) {
         this->draw_menu_bar(ctx);
@@ -839,10 +921,9 @@ static int parse_screen_name(const char *name)
 
 int GuiApp::run(int argc, char **argv)
 {
-    static GuiApp app;
     int run_on_start = 0;
 
-    memset(&app, 0, sizeof(app));
+    memset(this, 0, sizeof(GuiApp));
     this->opcode_selected = -1;
     this->model.init();
     for (int index = 1; index < argc; index++) {
@@ -877,10 +958,7 @@ int GuiApp::run(int argc, char **argv)
     }
     unsigned window_flags = this->shot_path[0] != '\0' ? (unsigned)SDL_WINDOW_HIDDEN
                                                       : (unsigned)SDL_WINDOW_RESIZABLE;
-    char window_title[96];
-    snprintf(window_title, sizeof(window_title),
-             "IGI 1 VM - Project I.G.I. (2000) QVM tools v%s", igi1vm_version());
-    window win = window(window_title, 1400, 880, window_flags, &err);
+    window win = window("IGI 1 VM", 1400, 880, window_flags, &err);
     if (!win.valid()) {
         fprintf(stderr, "igi1vm-gui: window failed: %s\n", err.message());
         return 2;
@@ -896,6 +974,7 @@ int GuiApp::run(int argc, char **argv)
         fprintf(stderr, "igi1vm-gui: Nuklear failed: %s\n", err.message());
         return 4;
     }
+    this->window = win.native();
     struct nk_context *ctx = ui.native();
     gui_apply_theme(ctx);
 
@@ -914,6 +993,8 @@ int GuiApp::run(int argc, char **argv)
             ui.handle_event(&event);
         }
         ui.input_end();
+
+        gui_apply_file_request(this);
 
         int width = 1400;
         int height = 880;

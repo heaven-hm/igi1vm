@@ -73,6 +73,12 @@ The recovered natives are decompiled C and compile in C-Plus's legacy-C mode
 with the code-generation flags the recovery was written for; the GUI
 (`gui/app.cp`, `gui/model.cp`, `gui/model.hp`) is C-Plus.
 
+The build also generates two source units into `build/gen/`: the recovered
+symbol dispatch table (`tools/generate_dispatch.py`) and the static guest data
+extracted from the US retail executable (`tools/generate_guest_data.py`).
+Because of that the retail `IGI.EXE` is needed at build time; `build.sh` looks
+for it at `$IGI1VM_RETAIL_EXE` or `~/Downloads/IGI/IGI.EXE`.
+
 Run the tests:
 
 ```sh
