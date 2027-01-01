@@ -1610,6 +1610,7 @@ int GuiApp::run(int argc, char **argv)
         return 4;
     }
     this->window = win.native();
+    SDL_StartTextInput(win.native());
     struct nk_context *ctx = ui.native();
     gui_apply_theme(ctx);
 
