@@ -19,7 +19,7 @@ QTaskList * QTaskList_New(int intValue);
 void QTaskList_Remove(QTaskList * qTaskList, void * dataPtr);
 int QvmAsm_Assemble(const char * text, const char * text2);
 void QvmAsm_Init(void);
-uint32_t QvmAsm_Log();
+uint32_t QvmAsm_Log(const char *format, ...);
 void QvmAsm_OpBranch(int * intPtr, QvmAsm * qvmAsm, int intValue);
 void QvmAsm_OpCall(int * intPtr, QvmAsm * qvmAsm);
 void QvmAsm_OpPlain(int * intPtr, QvmAsm * qvmAsm, int intValue);

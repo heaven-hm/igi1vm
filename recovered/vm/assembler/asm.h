@@ -18,7 +18,7 @@ AsmRef * Asm_AddLabelRef(QvmAsm * qvmAsm, const char * text);
 int Asm_AddName(QvmAsm * qvmAsm, const char * text);
 int Asm_AddString(QvmAsm * qvmAsm, const char * text);
 AsmLabel * Asm_DefineLabel(QvmAsm * qvmAsm, const char * text);
-uint32_t Asm_Error();
+uint32_t Asm_Error(void *context, const char *format, ...);
 AsmLabel * Asm_FindLabel(QvmAsm * qvmAsm, const char * text);
 int Asm_NextToken(void * dataPtr, void * dataPtr2);
 void Asm_Unescape(char * dst, const char * src);

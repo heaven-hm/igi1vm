@@ -11,7 +11,7 @@
 
 ## Overview
 
-`igi1vm` is a standalone toolchain for the QVM bytecode used by **Project I.G.I.
+`igi1vm` is a standalone toolchain for the IGI `VM` used by **Project I.G.I.
 (2000)**. It assembles the game's QVM text dialect into `.qvm` images,
 disassembles images back into assembler-ready text, decompiles them into QSC
 script source, inspects their headers and tables, and executes bytecode on a
@@ -51,20 +51,20 @@ runtime through libunicorn.
 | **Runtime profiles** | `igi1vm.ini` holds one section per environment/subsystem (`weapon`, `player`, `ui`, `mission`, `sound`, ...); `--section <name>` selects it. |
 | **Hybrid runtime** | `--mode hybrid` loads `IGI.EXE` into the guest image, runs the game's script registrations, and dispatches script-native CALLs to the retail x86 implementations in libunicorn. |
 | **Stub-native sandbox** | `--mode stub` resolves every script identifier to a recording stub and logs each call with evaluated arguments; VM-level verification only. |
-| **C-Plus GUI** | SDL3 + Nuklear desktop editor written in C-Plus: editable QSC source editor, compile / decompile toolchain, VM run pane, inspector, an opcode reference generated from the specification, and a dark/light theme switch persisted in `igi1vm.ini`. |
+| **GTK4 editor** | A GTK4 + GtkSourceView desktop editor window: syntax-highlighted QSC and QVM assembly buffers, open/save, QSC compile and QVM decompile, find/replace, an OUTPUT log and an image inspector, with a dark/light theme persisted in `igi1vm.ini`. |
 
 <a id="install-and-build"></a>
 
 ## 🔧 Install and Build
 
 Requirements: the **C-Plus 0.5.0** compiler, libunicorn for the hybrid runtime
-(`brew install unicorn`), and, for the GUI, SDL3 (`brew install sdl3`). The one
-`igi1vm` binary also carries the Game Runtime: the engine submodule
-(`extern/igi-engine` → `heaven-hm/project-igi-reversed`) needs SDL2
-(`brew install sdl2`) and the system C compiler. All of the toolchain's own code
-— the recovered VM runtime, the CLI and the C-Plus GUI — is compiled with
-C-Plus. On macOS/arm64 the recovered sources compile at `-O0` to preserve the
-decompiled frame layout.
+(`brew install unicorn`), and, for the GTK4 editor window, GTK4 and
+GtkSourceView5 (`brew install gtk4 gtksourceview`). The one `igi1vm` binary
+also carries the Game Runtime: the engine submodule (`extern/igi-engine` →
+`heaven-hm/project-igi-reversed`) needs SDL2 (`brew install sdl2`) and the
+system C compiler. The recovered VM runtime and the GUI are compiled with the
+C-Plus compiler. On macOS/arm64 the recovered sources compile at `-O0` to
+preserve the decompiled frame layout.
 
 ```sh
 git clone --recurse-submodules https://github.com/heaven-hm/igi1vm.git
@@ -285,106 +285,53 @@ opcodes through the recovered handler table.
 
 ## 🖥️ GUI
 
-`igi1vm` ships a **C-Plus** desktop GUI (`gui/`) on top of the same public C
-API as the CLI. The shell is SDL3 with the C-Plus stdlib UI layer
-(`stdlib/window.hp`, `stdlib/graphics.hp`, `stdlib/gui.hp`, Nuklear widgets);
-`gui/model.cp` is the only place that calls `igi1vm_read_image_info`,
-`igi1vm_decompile`, `igi1vm_compile` and `igi1vm_run_snapshot`, so no VM logic
-lives in the GUI.
-
-The window is titled **IGI QVM - Q-Virtual Machine**. Its split layout and
-theme follow the Project IGI QVM web editor (top bar, toolbar, editor pane
-with the output panel and status bar, and an inspector column on the right);
-the controls and their labels are this tool's own commands. Colours come from
-a single palette (`gui/theme.hp`) with matching dark and light themes. The GUI
-code is written as C-Plus classes (`GuiApp`, `GuiModel`, `GuiEditor`) over the
-SDK's Nuklear UI layer.
-
-* **Menu strip** — File (Open, Save, Save As, Close tab, Compile to QVM, Quit),
-  Edit (Find, Find next, Replace all), Run (Run, Step, Reset), View (Run pane,
-  Inspector, Opcodes, Settings, line-number and opcode-column toggles),
-  Settings (dark / light theme) and Help. Shortcuts: `Ctrl+O` open, `Ctrl+S`
-  save, `Ctrl+F` find, `Ctrl+W` close tab, `Ctrl+Q` quit, `Ctrl+E` edit text.
-* **Toolbar** — a **Runtime** selector (`IGI 1 · QVM 8.5`, `IGI 2 · QVM 8.7`)
-  and the VM controls **Run**, **Step** and **Reset**.
-* **Document tabs** — up to two files open at once, each with its own buffer
-  and modified marker; drop files on the window to open them.
-* **QSC source editor** (`gui/editor.cp`): the syntax view colours
-  instructions, identifiers, numbers, strings, comments and addresses from the
-  active palette in both themes, with a line-number and opcode column; **Edit
-  text** (or clicking a line number) switches the same buffer to the plain
-  text editor with a cursor and selection. **Find** opens the find / replace
-  bar (find next, replace, replace all). `Open` loads a `.qsc`/`.qas` source
-  or a `.qvm` image (a compiled image is disassembled into the buffer);
-  `Save` writes the buffer back; the **OUTPUT** panel shows the assembler,
-  decompiler and VM messages and the status bar reads
-  `Ln 1, Col 1   UTF-8 · QSC · N lines`.
-* **Opening a file** is decided by content, not by extension: the retail tree
-  ships QSC source under a `.QVM` name (for example
-  `MISSIONS/location0/LEVEL12/AI/1888.QVM`), so a file that does not start with
-  the `LOOP` magic of a compiled image is opened as text.
-* **QVM IMAGE** column: the detected game, QVM version, instructions,
-  identifiers, strings and file size of the open image, with **Decompile**
-  (image → QSC text in the editor) and **Save compiled QVM**.
-* **Run** loads a live VM session, steps or runs it, and reports the outcome,
-  instruction count and machine state. The **Inspector** tab continues with
-  the live `pc`, `sp`, `tsp`, `error`, `stop`, snapshot summary and operand
-  stack cells with their QVM type tags.
-* **Opcodes** is the full 49-row instruction set from
-  [`docs/vm-spec.md`](docs/vm-spec.md#opcode-table): opcode, mnemonic, byte
-  encoding, operand, stack effect, engine handler address and Quake III
-  equivalent. The search box filters every column (including handler
-  addresses and notes, case-insensitive); selecting a mnemonic pins its row
-  and shows its specification note underneath. The table is generated from
-  the specification by `tools/gen_opcode_table.py` (`--check` verifies it).
-* **Settings** holds the **dark / light theme** switch. The choice applies to
-  the whole window and is persisted as `[gui] theme = dark|light` in
-  `igi1vm.ini` (or the file named by `IGI1VM_INI`); every other section of the
-  file is preserved.
-
-File open and save dialogs are SDL3 native dialogs on macOS, Linux and
-Windows; scratch paths come from `TMPDIR` (POSIX) or `TEMP` (Windows).
+`igi1vm` ships a **GTK4 + GtkSourceView** editor window (`gui/gtk/`) on top
+of the same public C API as the CLI. The application and the GTK 4 +
+GtkSourceView GUI are written in the C-Plus language (C+) with the C-Plus
+0.5.0 compiler; the IGI VM is built from the original recovered source by
+HeavenHM. `gui/gtk/gtk_document.c` handles open,
+save and compile through `igi1vm_compile_qsc`, `igi1vm_compile`,
+`igi1vm_decompile_qsc` and `igi1vm_read_image_info`, so no VM logic lives in
+the window and the document behaviour is testable without a display.
 
 ```sh
-./build/igi1vm-gui                                   # open the window
-./build/igi1vm-gui --qvm config.qvm --run --screen run
-./build/igi1vm-gui --qsc script.qsc                  # open a source in the editor
-./build/igi1vm-gui --qvm config.qvm --shot frame.png # render, save PNG, exit
-./build/igi1vm-gui --theme light --screen settings   # light theme, settings pane
+./build/igi1vm-gui                                    # open the window
+./build/igi1vm-gui script.qsc                         # open a QSC source
+./build/igi1vm-gui --qvm config.qvm                   # open and decompile a QVM image
+./build/igi1vm-gui script.qsc config.qvm              # one tab per file
+./build/igi1vm-gui script.qsc --theme light           # light theme
+./build/igi1vm-gui script.qsc --shot frame.png        # capture the window, exit
 ```
 
-Options: `--qvm FILE`, `--qsc FILE` (alias `--qas FILE`), `--run`,
-`--screen run|inspector|opcodes|settings`, `--theme dark|light`,
-`--edit` (start in text editing), `--find` (open the find bar),
-`--shot FILE.png`, `--frames N`.
+Options: `--qsc FILE` (alias `--qas FILE`), `--qvm FILE`, `--run` (run the
+opened image), `--theme dark|light`, `--actions name[,name...]` (activate
+window actions such as `compile,run` or `vm-start,vm-step` after opening),
+`--shot FILE.png`, `--frames N`, `--version`, `--help`; each bare file
+argument opens in its own tab.
 
-The GUI model test drives the same code the window calls (assemble, open,
-disassemble, byte-identical round-trip, run, inspector state, opcode table,
-editor open/edit/compile/decompile and theme persistence in `igi1vm.ini`)
-without opening a window:
+The headless tests cover the document layer (content sniffing, open, edit,
+save, QSC compile, QVM decompile, scratch-only image output, missing files,
+theme persistence and the status-bar text), the panel models (opcode table,
+output log, explorer scan, inspector formatting) and the CLI-parity commands:
 
 ```sh
-./build/igi1vm_gui_tests
+./build/igi1vm_gtk_editor_tests
+./build/igi1vm_gtk_panel_tests
+./build/igi1vm_gui_command_tests
 ```
 
-The screenshots below are the running GUI's own frames, read back from the SDL
-renderer with `--shot`:
+The C-Plus GUI model modules (`gui/model.cp`, `gui/editor.cp`,
+`gui/explorer.cp`, `gui/syntax.cp`) remain built and tested by
+`./build/igi1vm_gui_tests`; the SDL3/Nuklear shell they were written for is no
+longer the shipped front end.
 
-| Editor (AI script, syntax view) | Empty state |
+The GTK4 editor window with the panels mounted, captured with `--shot`:
+
+| Dark theme, QVM image open (decompiled QSC + inspector) | Light theme |
 | --- | --- |
-| ![GUI editor](assets/screenshots/gui-editor.png) | ![GUI empty state](assets/screenshots/gui-empty.png) |
+| ![GTK4 editor](assets/screenshots/gui-gtk4-editor.png) | ![GTK4 editor light](assets/screenshots/gui-gtk4-editor-light.png) |
 
-| Text editing with find / replace | Run pane after execution |
-| --- | --- |
-| ![GUI editor editing](assets/screenshots/gui-editor-edit.png) | ![GUI run](assets/screenshots/gui-run.png) |
-
-| Inspector after a run | Opcode reference |
-| --- | --- |
-| ![GUI inspector](assets/screenshots/gui-inspector.png) | ![GUI opcode reference](assets/screenshots/gui-opcodes.png) |
-
-| Settings and light theme |
-| --- |
-| ![GUI settings and light theme](assets/screenshots/gui-settings-light.png) |
+![Unified GTK4 shell](assets/screenshots/gui-gtk4.png)
 
 <a id="specification"></a>
 
@@ -452,8 +399,3 @@ values and stack types. `--seed` makes every sweep reproducible.
 ## ⚖️ License
 
 GPL-2.0. See [LICENSE](LICENSE).
-
-The QSC decompiler, QSC lexer/parser and QVM compiler in `src/qvm_image.c`,
-`src/qsc_*.c`, `src/qsc_*.h`, `src/decompile_qsc.c` and `src/compile_qsc.c` are
-ported from the QSC/QVM web editor (`heaven-hm/project-igi-qvm-editor-web`,
-`core/`), which is copyright Heaven-HM.

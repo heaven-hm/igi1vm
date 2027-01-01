@@ -1,6 +1,6 @@
 #!/bin/sh
-# igi1vm build — the VM runtime, the CLI and the C-Plus GUI are all compiled
-# with the C-Plus 0.5.0 compiler.
+# igi1vm build — the VM runtime, the CLI and the GTK4 editor window are
+# compiled with the C-Plus 0.5.0 compiler.
 #
 #   ./build.sh            build everything into build/ (generating the dispatch
 #                         table and guest data from the retail executable)
@@ -222,28 +222,6 @@ if true; then
     "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm" $LINK_INPUTS -- \
         -framework CoreFoundation -framework OpenGL -lm $UNICORN_LIBS $ENGINE_LIBS
 
-    echo "== building the C-Plus GUI (SDL3 + Nuklear)"
-    if ! pkg-config --exists sdl3 2>/dev/null; then
-        echo "error: SDL3 is required for the GUI (macOS: brew install sdl3)" >&2
-        exit 1
-    fi
-    SDL_CFLAGS=$(pkg-config --cflags sdl3)
-    SDL_LIBS=$(pkg-config --libs sdl3)
-    GUI_FLAGS="--default --no-werror"
-    GUI_INCLUDES="-I$ROOT/include -I$ROOT/gui -I$CPLUS_THIRD_PARTY/nuklear -I$CPLUS_THIRD_PARTY/stb"
-
-    "$CPLUS" $CORE_FLAGS -c "$CPLUS_THIRD_PARTY/nuklear/nuklear_impl.c" \
-        -I"$CPLUS_THIRD_PARTY/nuklear" $SDL_CFLAGS -o "$OBJ/third_party/nuklear_impl.o" -- -w
-    "$CPLUS" $CORE_FLAGS -c "$CPLUS_THIRD_PARTY/stb/stb_impl.c" \
-        -I"$CPLUS_THIRD_PARTY/stb" -o "$OBJ/third_party/stb_impl.o" -- -w
-
-    for source in "$ROOT/gui/model.cp" "$ROOT/gui/editor.cp" "$ROOT/gui/explorer.cp" "$ROOT/gui/syntax.cp" "$ROOT/gui/app.cp"; do
-        name=$(basename "$source" .cp)
-        "$CPLUS" $GUI_FLAGS -c "$source" $GUI_INCLUDES $SDL_CFLAGS \
-            -o "$OBJ/gui/$name.o"
-    done
-
-    echo "== linking igi1vm-gui"
     RUNTIME_INPUTS=""
     for object in "$OBJ"/core/*.o; do
         [ "$object" = "$OBJ/core/src_main.c.o" ] && continue
@@ -255,10 +233,47 @@ if true; then
     for object in "$OBJ"/recovered/*.o; do
         RUNTIME_INPUTS="$RUNTIME_INPUTS $object"
     done
-    "$CPLUS" $GUI_FLAGS -o "$BUILD/igi1vm-gui" \
-        "$OBJ/gui/app.o" "$OBJ/gui/model.o" "$OBJ/gui/editor.o" "$OBJ/gui/explorer.o" "$OBJ/gui/syntax.o" \
-        "$OBJ/third_party/nuklear_impl.o" "$OBJ/third_party/stb_impl.o" \
-        $RUNTIME_INPUTS -- $SDL_LIBS -framework CoreFoundation -lm $UNICORN_LIBS
+    # The GUI's CLI-parity command layer is plain C and needs no toolkit, so it
+    # builds (and is tested) even when the GTK4 window is skipped.
+    echo "== building the GUI command layer"
+    "$CPLUS" --legacy-c --no-werror -c "$ROOT/gui/gui_commands.c" -I"$ROOT/include" \
+        -o "$OBJ/gui/gui_commands.o"
+
+    GUI_FLAGS="--default --no-werror"
+    GUI_INCLUDES="-I$ROOT/include -I$ROOT/gui -I$ROOT/gui/gtk -I$CPLUS_THIRD_PARTY/nuklear -I$CPLUS_THIRD_PARTY/stb"
+    for source in "$ROOT/gui/model.cp" "$ROOT/gui/editor.cp" "$ROOT/gui/explorer.cp" "$ROOT/gui/syntax.cp"; do
+        name=$(basename "$source" .cp)
+        "$CPLUS" $GUI_FLAGS -c "$source" $GUI_INCLUDES -o "$OBJ/gui/$name.o"
+    done
+
+    if [ "${IGI1VM_SKIP_GUI:-0}" = "1" ]; then
+        echo "== skipping the GTK4 GUI (IGI1VM_SKIP_GUI=1)"
+        rm -f "$BUILD/igi1vm-gui"
+    else
+        echo "== building the GTK4 GUI"
+        if ! pkg-config --exists gtk4 gtksourceview-5 2>/dev/null; then
+            echo "error: GTK4 and GtkSourceView5 are required for the GUI (macOS: brew install gtk4 gtksourceview)" >&2
+            echo "       set IGI1VM_SKIP_GUI=1 to build the runtime and the tests without the GUI" >&2
+            exit 1
+        fi
+        GTK_CFLAGS=$(pkg-config --cflags gtk4 gtksourceview-5)
+        GTK_LIBS=$(pkg-config --libs gtk4 gtksourceview-5)
+        GTK_DEFINE="-DIGI_GTK_LANGUAGE_DIR=\"$ROOT/gui/gtk/language-specs\""
+        GTK_SOURCES="$ROOT/gui/gtk/gtk_document.c $ROOT/gui/gtk/gtk_window.c $ROOT/gui/gtk/gtk_main.c \
+            $ROOT/gui/gtk/panel_common.c $ROOT/gui/gtk/panel_model.c $ROOT/gui/gtk/panel_explorer.c \
+            $ROOT/gui/gtk/panel_output.c $ROOT/gui/gtk/panel_inspector.c $ROOT/gui/gtk/panel_opcodes.c \
+            $ROOT/gui/gtk/preview_panel.c $ROOT/gui/gtk/settings_dialog.c"
+        GUI_OBJECTS="$OBJ/gui/gui_commands.o"
+        for source in $GTK_SOURCES; do
+            name=$(basename "$source" .c)
+            "$CPLUS" --legacy-c --no-werror -c "$source" $GUI_INCLUDES $GTK_CFLAGS \
+                $GTK_DEFINE -o "$OBJ/gui/$name.o" -- $CORE_CODE
+            GUI_OBJECTS="$GUI_OBJECTS $OBJ/gui/$name.o"
+        done
+        echo "== linking igi1vm-gui"
+        "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm-gui" $GUI_OBJECTS \
+            $RUNTIME_INPUTS -- $GTK_LIBS -framework CoreFoundation -lm $UNICORN_LIBS
+    fi
 
     echo "== building the tests"
     "$CPLUS" $CORE_FLAGS -c "$ROOT/tests/test_igi1vm.c" $CORE_INCLUDES \
@@ -287,6 +302,26 @@ if true; then
         "$OBJ/tests/gui_tests.o" "$OBJ/gui/model.o" "$OBJ/gui/editor.o" "$OBJ/gui/explorer.o" "$OBJ/gui/syntax.o" $RUNTIME_INPUTS -- \
         -framework CoreFoundation -lm $UNICORN_LIBS
 
+    "$CPLUS" $CORE_FLAGS -c "$ROOT/tests/test_gui_commands.c" \
+        $CORE_INCLUDES -I"$ROOT/gui" -o "$OBJ/tests/test_gui_commands.o" -- $CORE_CODE
+    "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_gui_command_tests" \
+        "$OBJ/tests/test_gui_commands.o" "$OBJ/gui/gui_commands.o" $RUNTIME_INPUTS -- \
+        -framework CoreFoundation -lm $UNICORN_LIBS
+
+    echo "== building the GTK4 editor document tests"
+    "$CPLUS" --legacy-c --no-werror -c "$ROOT/tests/test_gtk_editor.c" $GUI_INCLUDES \
+        -o "$OBJ/tests/test_gtk_editor.o" -- $CORE_CODE
+    "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_gtk_editor_tests" \
+        "$OBJ/tests/test_gtk_editor.o" "$OBJ/gui/gtk_document.o" $RUNTIME_INPUTS -- \
+        -framework CoreFoundation -lm $UNICORN_LIBS
+
+    echo "== building the GTK4 panel model tests"
+    "$CPLUS" --legacy-c --no-werror -c "$ROOT/tests/test_gtk_panels.c" $GUI_INCLUDES \
+        -o "$OBJ/tests/test_gtk_panels.o" -- $CORE_CODE
+    "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_gtk_panel_tests" \
+        "$OBJ/tests/test_gtk_panels.o" "$OBJ/gui/panel_model.o" $RUNTIME_INPUTS -- \
+        -framework CoreFoundation -lm $UNICORN_LIBS
+
     echo "== built: $BUILD/igi1vm $BUILD/igi1vm-gui $BUILD/igi1vm_tests"
 fi
 
@@ -297,8 +332,12 @@ if [ "${1:-}" = "test" ]; then
     "$BUILD/igi1vm_negative_tests"
     echo "== igi1vm_qsc_tests"
     "$BUILD/igi1vm_qsc_tests"
+    echo "== igi1vm_gui_command_tests"
+    "$BUILD/igi1vm_gui_command_tests"
     echo "== igi1vm_gui_tests"
     "$BUILD/igi1vm_gui_tests"
+    echo "== igi1vm_gtk_editor_tests"
+    "$BUILD/igi1vm_gtk_editor_tests"
     if [ "${IGI_GAME_PATH:-$HOME/Downloads/IGI}" != "" ] && [ -d "${IGI_GAME_PATH:-$HOME/Downloads/IGI}" ]; then
         echo "== igi1vm_game_tests"
         "$BUILD/igi1vm_game_tests"
