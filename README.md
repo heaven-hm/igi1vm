@@ -58,12 +58,16 @@ runtime through libunicorn.
 ## 🔧 Install and Build
 
 Requirements: the **C-Plus 0.5.0** compiler, libunicorn for the hybrid runtime
-(`brew install unicorn`), and, for the GUI, SDL3 (`brew install sdl3`). All three parts — the recovered VM runtime, the CLI and
-the C-Plus GUI — are compiled with that compiler. On macOS/arm64 the recovered
-sources compile at `-O0` to preserve the decompiled frame layout.
+(`brew install unicorn`), and, for the GUI, SDL3 (`brew install sdl3`). The one
+`igi1vm` binary also carries the Game Runtime: the engine submodule
+(`extern/igi-engine` → `heaven-hm/project-igi-reversed`) needs SDL2
+(`brew install sdl2`) and the system C compiler. All of the toolchain's own code
+— the recovered VM runtime, the CLI and the C-Plus GUI — is compiled with
+C-Plus. On macOS/arm64 the recovered sources compile at `-O0` to preserve the
+decompiled frame layout.
 
 ```sh
-git clone https://github.com/heaven-hm/igi1vm.git
+git clone --recurse-submodules https://github.com/heaven-hm/igi1vm.git
 cd igi1vm
 
 CPLUS_SDK=/path/to/cplus-sdk-0.5.0 ./build.sh   # builds build/igi1vm and build/igi1vm-gui
@@ -79,6 +83,15 @@ other than 0.5.0 the build stops — it never falls back to the system compiler.
 The recovered natives are decompiled C and compile in C-Plus's legacy-C mode
 with the code-generation flags the recovery was written for; the GUI
 (`gui/app.cp`, `gui/model.cp`, `gui/model.hp`) is C-Plus.
+
+The Game Runtime engine at `extern/igi-engine` is built alongside the toolchain
+and linked into the same `igi1vm` executable. It is upstream C11 and is
+compiled with the system C compiler (`ENGINE_CC`, default `cc`): a few of its
+files use pointer arithmetic that the C-Plus 0.5.0 compiler rejects, and the
+submodule is upstream and unmodified. Its generators run on a staged copy under
+`build/igi-engine`, so the submodule checkout stays clean, and
+`tools/engine_symbol_prefix.h` renames the engine's copy of the recovered
+routines both sides share (`Qvm_*`, `Script_*`, ...).
 
 The build also generates two source units into `build/gen/`: the recovered
 symbol dispatch table (`tools/generate_dispatch.py`) and the static guest data
@@ -136,6 +149,38 @@ reading. `--qsc` (or the `qsc` subcommand) writes QSC source; without `-o` the
 input's extension is replaced with `.qsc`. The same conversions are available
 to C callers as `igi1vm_decompile_qsc` and `igi1vm_compile_qsc` in
 `include/igi1vm.h`.
+
+<a id="game-runtime"></a>
+
+## 🎬 Game Runtime (the linked engine)
+
+The same binary runs the Game Runtime viewer — a visual runtime that shows the
+one thing a section names (a model, a sound or a status message) in the game's
+own renderer; it never boots a level or starts a mission. The sections live in
+the same `igi1vm.ini`: a block with a `kind`, an `asset` and its render grid,
+with `[runtime] active` naming the default.
+
+```sh
+# Start the viewer's section detached; --logs follows the runtime log
+igi1vm start runtime-game model --frames 30 --logs --game-dir ~/Downloads/IGI
+
+# Lifecycle of a running instance
+igi1vm ps
+igi1vm pause   runtime-game model
+igi1vm resume  runtime-game model
+igi1vm stop    runtime-game model
+igi1vm restart runtime-game model
+
+# List the viewer sections in igi1vm.ini
+igi1vm runtime list
+
+# Run the viewer in this process and save the last presented frame
+igi1vm --viewer model --frames 30 --capture shot.png --game-dir ~/Downloads/IGI
+```
+
+The shipped `[model]` section shows the mission control room's `mapcomputer`
+model (`asset = mapcomputer`, `model_dir = LOCAL:MISSIONS/location0/COMMON/`,
+`model_file = location0`, `width = 1280`, `height = 960`).
 
 <a id="sandbox"></a>
 

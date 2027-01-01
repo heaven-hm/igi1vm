@@ -121,6 +121,90 @@ if true; then
             -o "$OBJ/core/$name.o" -- $CORE_CODE
     done
 
+    # ---- Game Runtime engine (extern/igi-engine submodule) -----------------
+    # The one igi1vm binary carries the QVM toolchain and the Game Runtime: the
+    # engine submodule is built here and linked into the same executable.  Its
+    # `main` is renamed (igi_engine_main) so src/main.c routes the Game Runtime
+    # commands to it, and tools/engine_symbol_prefix.h renames the engine's copy
+    # of the recovered routines the two sides share (Qvm_*, Script_*, ...).
+    #
+    # The engine is upstream C11 decompiled code and is compiled with the system
+    # C compiler: a few of its files use pointer arithmetic that the C-Plus
+    # 0.5.0 compiler rejects (CPLUS-BOUNDS) and the submodule is not ours to
+    # edit.  The toolchain's own C and the GUI stay on C-Plus.
+    ENGINE_SRC="$ROOT/extern/igi-engine"
+    ENGINE="$BUILD/igi-engine"
+    ENGINE_GEN="$BUILD/engine-gen"
+    ENGINE_OBJ="$OBJ/engine"
+    if [ ! -f "$ENGINE_SRC/runtime/src/main.c" ]; then
+        echo "error: the Game Runtime engine submodule is missing; run: git submodule update --init extern/igi-engine" >&2
+        exit 1
+    fi
+    if ! pkg-config --exists sdl2 2>/dev/null; then
+        echo "error: SDL2 is required for the Game Runtime engine (macOS: brew install sdl2)" >&2
+        exit 1
+    fi
+    ENGINE_CC="${ENGINE_CC:-cc}"
+    ENGINE_HEAD=$(git -C "$ENGINE_SRC" rev-parse HEAD 2>/dev/null || echo unknown)
+    ENGINE_STAMP="$BUILD/engine.stamp"
+    mkdir -p "$ENGINE" "$ENGINE_GEN" "$ENGINE_OBJ/core" "$ENGINE_OBJ/src"
+    # The engine's generators write into the tree they run in (src/ C11 bridge
+    # rewrites), so they run on a staged copy and never touch the submodule.
+    if [ ! -f "$ENGINE_STAMP" ] || [ "$(cat "$ENGINE_STAMP")" != "$ENGINE_HEAD" ] || [ ! -f "$ENGINE_GEN/src_dispatch.c" ]; then
+        echo "== staging and generating the Game Runtime engine ($ENGINE_HEAD)"
+        rsync -a --delete --exclude .git "$ENGINE_SRC/" "$ENGINE/"
+        python3 "$ENGINE/tools/gen_src_bridge.py" "$RETAIL_EXE" "$ENGINE_GEN" > "$ENGINE_GEN/bridge.log" 2>&1 || {
+            tail -20 "$ENGINE_GEN/bridge.log"; exit 1; }
+        python3 "$ENGINE/tools/recomp/gen.py" "$RETAIL_EXE" "$ENGINE_GEN" "$ENGINE_GEN/src_native_hooks.json" > "$ENGINE_GEN/recomp.log" 2>&1 || {
+            tail -20 "$ENGINE_GEN/recomp.log"; exit 1; }
+        printf '%s\n' "$ENGINE_HEAD" > "$ENGINE_STAMP"
+    fi
+    echo "== compiling the Game Runtime engine ($ENGINE_CC)"
+    ENGINE_CFLAGS=$(pkg-config --cflags sdl2)
+    ENGINE_LIBS=$(pkg-config --libs sdl2)
+    ENGINE_INCLUDES="-I$ENGINE/runtime/include -I$ENGINE/shim/include -I$ENGINE/src -I$ENGINE -I$ENGINE_GEN $ENGINE_CFLAGS"
+    ENGINE_PREFIX="-include $ROOT/tools/engine_symbol_prefix.h"
+    ENGINE_CODE="-O2 -fwrapv -fno-strict-aliasing -fsigned-char -w -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types -Wno-return-type -Wno-deprecated-non-prototype -Wno-unused-variable -Wno-parentheses-equality -Dmain=igi_engine_main -DIGI_PORT_VERSION=\"$(cat "$ROOT/VERSION")\""
+    : > "$ENGINE_OBJ/list.txt"
+    for source in "$ENGINE"/runtime/src/*.c "$ENGINE"/shim/src/*.c "$ENGINE_GEN/src_dispatch.c"; do
+        printf '%s|%s|core\n' "$source" "$ENGINE_OBJ/core/$(basename "$source" .c).o" >> "$ENGINE_OBJ/list.txt"
+    done
+    while IFS= read -r relative; do
+        case "$relative" in *.c) ;; *) continue ;; esac
+        printf '%s|%s|core\n' "$ENGINE_GEN/$relative" "$ENGINE_OBJ/core/recomp_$(basename "$relative" .c).o" >> "$ENGINE_OBJ/list.txt"
+    done < "$ENGINE_GEN/files.txt"
+    for bucket in active catalog; do
+        while IFS= read -r relative; do
+            name=$(printf '%s' "$relative" | tr '/.' '__')
+            printf '%s|%s|src\n' "$ENGINE/$relative" "$ENGINE_OBJ/src/$name.o" >> "$ENGINE_OBJ/list.txt"
+        done < "$ENGINE_GEN/${bucket}_src_files.txt"
+    done
+    : > "$ENGINE_OBJ/todo.txt"
+    while IFS='|' read -r source object bucket; do
+        [ -f "$object" ] && [ "$object" -nt "$source" ] && continue
+        printf '%s|%s\n' "$source" "$object" >> "$ENGINE_OBJ/todo.txt"
+    done < "$ENGINE_OBJ/list.txt"
+    export ENGINE_CC ENGINE_INCLUDES ENGINE_PREFIX ENGINE_CODE
+    tr '|' '\t' < "$ENGINE_OBJ/todo.txt" | xargs -P "$JOBS" -n 2 sh -c '
+        "$ENGINE_CC" $ENGINE_PREFIX $ENGINE_CODE -c "$0" $ENGINE_INCLUDES -o "$1"
+    '
+    # The engine links the active natives and the type-checked catalog as
+    # archives: a catalog file that shadows an active site is never pulled in.
+    for bucket in active catalog; do
+        if [ "$bucket" = "active" ]; then
+            archive="$ENGINE_OBJ/libengine_active.a"
+        else
+            archive="$ENGINE_OBJ/libengine_catalog.a"
+        fi
+        rm -f "$archive"
+        while IFS= read -r relative; do
+            name=$(printf '%s' "$relative" | tr '/.' '__')
+            printf '%s\n' "$ENGINE_OBJ/src/$name.o"
+        done < "$ENGINE_GEN/${bucket}_src_files.txt" | xargs ar rcs "$archive"
+    done
+    rm -f "$ENGINE_OBJ/libengine_recomp.a"
+    ls "$ENGINE_OBJ"/core/recomp_*.o | xargs ar rcs "$ENGINE_OBJ/libengine_recomp.a"
+
     echo "== linking igi1vm"
     LINK_INPUTS="$OBJ/core/src_main.c.o"
     for object in "$OBJ"/core/*.o; do
@@ -130,8 +214,13 @@ if true; then
     for object in "$OBJ"/recovered/*.o; do
         LINK_INPUTS="$LINK_INPUTS $object"
     done
+    for object in "$ENGINE_OBJ"/core/*.o; do
+        case "$object" in */recomp_*) continue ;; esac
+        LINK_INPUTS="$LINK_INPUTS $object"
+    done
+    LINK_INPUTS="$LINK_INPUTS $ENGINE_OBJ/libengine_recomp.a $ENGINE_OBJ/libengine_active.a $ENGINE_OBJ/libengine_catalog.a"
     "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm" $LINK_INPUTS -- \
-        -framework CoreFoundation -lm $UNICORN_LIBS
+        -framework CoreFoundation -framework OpenGL -lm $UNICORN_LIBS $ENGINE_LIBS
 
     echo "== building the C-Plus GUI (SDL3 + Nuklear)"
     if ! pkg-config --exists sdl3 2>/dev/null; then
@@ -158,6 +247,9 @@ if true; then
     RUNTIME_INPUTS=""
     for object in "$OBJ"/core/*.o; do
         [ "$object" = "$OBJ/core/src_main.c.o" ] && continue
+        # The Game Runtime command router belongs to igi1vm only; the editor
+        # window and the tests do not link the engine.
+        [ "$object" = "$OBJ/core/src_engine.c.o" ] && continue
         RUNTIME_INPUTS="$RUNTIME_INPUTS $object"
     done
     for object in "$OBJ"/recovered/*.o; do
