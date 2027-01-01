@@ -1,18 +1,22 @@
 /*
- * igi1vm GTK4 editor window implementation.
+ * Project IGI - VM: the GTK4 virtual machine window.
  *
- * The window is a tabbed GtkSourceView editor for QSC sources and QVM
- * assembly: each tab owns a document (open / save / compile / decompile through
- * the public C API in include/igi1vm.h), and the window adds find/replace via
- * GtkSourceSearch, an OUTPUT log, an image inspector and a dark/light theme
- * persisted in igi1vm.ini.  No VM logic lives here or in gtk_document.c.
+ * The window loads the original recovered source in a tabbed GtkSourceView
+ * script view and runs it through the game's own code: each tab owns a
+ * document (open / save / compile / decompile through the public C API in
+ * include/igi1vm.h), and the window adds find/replace via GtkSourceSearch, an
+ * OUTPUT log, a VM inspector, the live Game Runtime screen, and a dark/light
+ * theme persisted in igi1vm.ini.
  */
 #include <gtk/gtk.h>
 #include <gtksourceview/gtksource.h>
 
+#include <fcntl.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "igi1vm.h"
@@ -23,7 +27,8 @@
 #include "panel_inspector.h"
 #include "panel_opcodes.h"
 #include "panel_output.h"
-#include "preview_panel.h"
+#include "screen_panel.h"
+#include "runtime_view.h"
 #include "settings_dialog.h"
 
 #ifndef IGI_GTK_LANGUAGE_DIR
@@ -66,8 +71,19 @@ struct IgiGtkWindow {
     int last_outcome;
 
     GtkWidget *vm_state_label;
-    GtkWidget *preview_panel;
-    char preview_path[IGI_GTK_PATH_CHARS];
+    GtkWidget *screen_panel;
+    char screen_frame_path[IGI_GTK_PATH_CHARS];
+    char screen_log_path[IGI_GTK_PATH_CHARS];
+    char runtime_program[IGI_GTK_PATH_CHARS];
+    char runtime_shadow_dir[IGI_GTK_PATH_CHARS];
+    char runtime_section[64];
+    char runtime_status[256];
+    int runtime_active;
+    int runtime_refresh;
+    int runtime_error;
+    int runtime_noted;
+    GPid runtime_pid;
+    guint runtime_poll_timer;
     GtkWindow *settings_window;
 
     igi1vm_vm *vm_session;
@@ -186,14 +202,12 @@ static void update_title(IgiGtkWindow *self)
 {
     IgiGtkTab *tab = active_tab(self);
     if (tab == NULL) {
-        gtk_window_set_title(self->window, "IGI QVM - Q-Virtual Machine");
+        gtk_window_set_title(self->window, "Project IGI - VM");
         return;
     }
     gboolean modified = gtk_text_buffer_get_modified(GTK_TEXT_BUFFER(tab->buffer));
-    char title[IGI_GTK_PATH_CHARS + 64];
-    snprintf(title, sizeof(title), "%s%s - IGI QVM - Q-Virtual Machine", tab_title(tab),
-             modified ? "*" : "");
-    gtk_window_set_title(self->window, title);
+    (void)modified;
+    gtk_window_set_title(self->window, "Project IGI - VM");
     update_tab_label(tab);
 }
 
@@ -231,6 +245,14 @@ static void vm_invalidate(IgiGtkWindow *self);
 static int vm_refresh_from_session(IgiGtkWindow *self);
 static int vm_ensure_session(IgiGtkWindow *self);
 static void vm_refresh_preview(IgiGtkWindow *self);
+static int runtime_screen_start(IgiGtkWindow *self);
+static void runtime_screen_stop(IgiGtkWindow *self);
+static void runtime_screen_pause(IgiGtkWindow *self);
+static void runtime_screen_resume(IgiGtkWindow *self);
+static void runtime_screen_status(IgiGtkWindow *self, const char *status);
+static void runtime_screen_kill_child(IgiGtkWindow *self);
+static void runtime_screen_spawn(IgiGtkWindow *self);
+static gboolean runtime_poll_tick(gpointer user_data);
 
 static void update_inspector(IgiGtkWindow *self)
 {
@@ -775,10 +797,13 @@ static void action_run(GSimpleAction *action, GVariant *parameter, gpointer user
         vm_cancel_timer(self);
         self->vm_state = IGI_VM_STATE_PAUSED;
     }
-    if (self->vm_session == NULL || self->vm_state == IGI_VM_STATE_STOPPED)
-        vm_close_session(self);
-    if (!vm_ensure_session(self))
+    vm_close_session(self);
+    if (!runtime_screen_start(self))
         return;
+    if (!vm_ensure_session(self)) {
+        runtime_screen_stop(self);
+        return;
+    }
     self->vm_state = IGI_VM_STATE_RUNNING;
     update_vm_strip(self);
     igi1vm_vm_snapshot snapshot;
@@ -838,14 +863,21 @@ static void update_vm_strip(IgiGtkWindow *self)
 {
     if (self == NULL || self->vm_state_label == NULL)
         return;
-    char text[256];
+    char text[384];
+    int used;
     if (self->has_snapshot) {
-        snprintf(text, sizeof(text),
-                 "VM: %s   PC %d   Instructions %d   Stack depth %d",
-                 vm_state_name(self->vm_state), (int)self->last_snapshot.pc,
-                 self->last_instructions, (int)self->last_snapshot.stack_depth);
+        used = snprintf(text, sizeof(text),
+                        "VM: %s   PC %d   Instructions %d   Stack depth %d",
+                        vm_state_name(self->vm_state), (int)self->last_snapshot.pc,
+                        self->last_instructions,
+                        (int)self->last_snapshot.stack_depth);
     } else {
-        snprintf(text, sizeof(text), "VM: %s", vm_state_name(self->vm_state));
+        used = snprintf(text, sizeof(text), "VM: %s",
+                        vm_state_name(self->vm_state));
+    }
+    if (used > 0 && (size_t)used < sizeof(text) && self->runtime_status[0] != '\0') {
+        snprintf(text + used, sizeof(text) - (size_t)used, "   | %s",
+                 self->runtime_status);
     }
     gtk_label_set_text(GTK_LABEL(self->vm_state_label), text);
 }
@@ -872,6 +904,7 @@ static void vm_close_session(IgiGtkWindow *self)
 /* Any command that resets the guest heap invalidates a live VM session. */
 static void vm_invalidate(IgiGtkWindow *self)
 {
+    runtime_screen_stop(self);
     if (self->vm_session != NULL || self->vm_timer != 0) {
         vm_close_session(self);
         update_vm_strip(self);
@@ -923,8 +956,331 @@ static int vm_ensure_session(IgiGtkWindow *self)
 
 static void vm_refresh_preview(IgiGtkWindow *self)
 {
-    if (self->preview_panel != NULL)
-        igi_preview_panel_refresh(self->preview_panel);
+    if (self->screen_panel != NULL && self->screen_frame_path[0] != '\0' &&
+        access(self->screen_frame_path, R_OK) == 0)
+        igi_screen_panel_show_file(self->screen_panel, self->screen_frame_path);
+}
+
+/* ---- Game Runtime live screen ------------------------------------------- */
+
+static int runtime_line_is_error(const char *line)
+{
+    return strstr(line, "ERROR") != NULL || strstr(line, "error") != NULL ||
+           strstr(line, "Error") != NULL || strstr(line, "failed") != NULL ||
+           strstr(line, "Failed") != NULL || strstr(line, "refused") != NULL ||
+           strstr(line, "fatal") != NULL || strstr(line, "not found") != NULL;
+}
+
+static void runtime_screen_status(IgiGtkWindow *self, const char *status)
+{
+    snprintf(self->runtime_status, sizeof(self->runtime_status), "%s",
+             status != NULL ? status : "");
+    if (self->screen_panel != NULL)
+        igi_screen_panel_set_status(self->screen_panel, self->runtime_status);
+    update_vm_strip(self);
+}
+
+static void runtime_screen_kill_child(IgiGtkWindow *self)
+{
+    if (self->runtime_poll_timer != 0) {
+        g_source_remove(self->runtime_poll_timer);
+        self->runtime_poll_timer = 0;
+    }
+    if (self->runtime_pid > 0) {
+        kill(self->runtime_pid, SIGTERM);
+        for (int attempt = 0; attempt < 20; attempt++) {
+            int status = 0;
+            pid_t done = waitpid(self->runtime_pid, &status, WNOHANG);
+            if (done == self->runtime_pid || done < 0)
+                break;
+            g_usleep(20000);
+        }
+        int status = 0;
+        if (waitpid(self->runtime_pid, &status, WNOHANG) == 0) {
+            kill(self->runtime_pid, SIGKILL);
+            waitpid(self->runtime_pid, &status, 0);
+        }
+        self->runtime_pid = 0;
+    }
+}
+
+/* Route the viewer's log lines into OUTPUT: errors always, the informative
+ * viewer lines once per session. */
+static int runtime_drain_log(IgiGtkWindow *self)
+{
+    if (self->screen_log_path[0] == '\0')
+        return 0;
+    FILE *stream = fopen(self->screen_log_path, "rb");
+    if (stream == NULL)
+        return 0;
+    int had_error = 0;
+    char line[2048];
+    while (fgets(line, sizeof(line), stream) != NULL) {
+        size_t length = strlen(line);
+        while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r'))
+            line[--length] = '\0';
+        if (line[0] == '\0')
+            continue;
+        int is_error = runtime_line_is_error(line);
+        if (is_error) {
+            had_error = 1;
+            char message[IGI_GTK_MESSAGE_CHARS + 32];
+            snprintf(message, sizeof(message), "runtime: %s", line);
+            log_level(self, IGI_OUTPUT_ERROR, message);
+            continue;
+        }
+        if (line[0] == '[')
+            continue;
+        int informative = strncmp(line, "viewer", 6) == 0 ||
+                          strncmp(line, "runtime", 7) == 0 ||
+                          strncmp(line, "shadow", 6) == 0;
+        if (informative && !self->runtime_noted) {
+            char message[IGI_GTK_MESSAGE_CHARS + 32];
+            snprintf(message, sizeof(message), "runtime: %s", line);
+            log_message(self, message);
+        }
+    }
+    fclose(stream);
+    self->runtime_noted = 1;
+    return had_error;
+}
+
+static int runtime_program_path(IgiGtkWindow *self, char *path, size_t size)
+{
+    const char *configured = getenv("IGI1VM_RUNTIME");
+    if (configured != NULL && configured[0] != '\0' && access(configured, X_OK) == 0) {
+        snprintf(path, size, "%s", configured);
+        return 1;
+    }
+    if (self->runtime_program[0] != '\0') {
+        snprintf(path, size, "%s", self->runtime_program);
+        if (strlen(path) > 10) {
+            char *tail = strstr(path, "igi1vm-gui");
+            if (tail != NULL && strcmp(tail, "igi1vm-gui") == 0)
+                snprintf(tail, size - (size_t)(tail - path), "igi1vm");
+        }
+        if (access(path, X_OK) == 0)
+            return 1;
+    }
+    snprintf(path, size, "igi1vm");
+    return 1;
+}
+
+static void runtime_screen_spawn(IgiGtkWindow *self)
+{
+    if (self->runtime_pid > 0 || self->runtime_section[0] == '\0')
+        return;
+    char program[IGI_GTK_PATH_CHARS];
+    runtime_program_path(self, program, sizeof(program));
+
+    char ini_path[IGI_GTK_PATH_CHARS];
+    igi_gtk_settings_path(ini_path, sizeof(ini_path));
+    char game_dir[IGI_GTK_PATH_CHARS];
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (!igi_runtime_game_dir(ini_path, game_dir, sizeof(game_dir), message,
+                              sizeof(message))) {
+        log_level(self, IGI_OUTPUT_WARN, message);
+        runtime_screen_status(self, "runtime: no game folder");
+        self->runtime_error = 1;
+        return;
+    }
+    if (self->screen_frame_path[0] == '\0' || self->screen_log_path[0] == '\0') {
+        const char *temp = getenv("TMPDIR");
+        if (temp == NULL || temp[0] == '\0')
+            temp = "/tmp";
+        snprintf(self->screen_frame_path, sizeof(self->screen_frame_path),
+                 "%s/igi1vm-screen-%ld.png", temp, (long)getpid());
+        snprintf(self->screen_log_path, sizeof(self->screen_log_path),
+                 "%s/igi1vm-runtime-%ld.log", temp, (long)getpid());
+    }
+
+    const char *argv[24];
+    int count = 0;
+    argv[count++] = program;
+    argv[count++] = "--viewer";
+    argv[count++] = self->runtime_section;
+    argv[count++] = "--ini";
+    argv[count++] = ini_path;
+    argv[count++] = "--game-dir";
+    argv[count++] = game_dir;
+    if (self->runtime_shadow_dir[0] != '\0') {
+        argv[count++] = "--shadow";
+        argv[count++] = self->runtime_shadow_dir;
+    }
+    argv[count++] = "--frames";
+    argv[count++] = "2";
+    argv[count++] = "--capture";
+    argv[count++] = self->screen_frame_path;
+    argv[count++] = "--logs";
+    argv[count] = NULL;
+
+    int log_fd = open(self->screen_log_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (log_fd < 0) {
+        log_level(self, IGI_OUTPUT_ERROR, "runtime: cannot create the runtime log file");
+        self->runtime_error = 1;
+        return;
+    }
+    GPid pid = 0;
+    GError *error = NULL;
+    gboolean spawned = g_spawn_async_with_fds(NULL, (char **)argv, NULL,
+                                              G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL,
+                                              &pid, -1, log_fd, log_fd, &error);
+    close(log_fd);
+    if (!spawned) {
+        log_level(self, IGI_OUTPUT_ERROR,
+                  error != NULL ? error->message : "runtime: cannot start the Game Runtime");
+        if (error != NULL)
+            g_error_free(error);
+        self->runtime_error = 1;
+        runtime_screen_status(self, "VM: ERROR   runtime could not start");
+        return;
+    }
+    self->runtime_pid = pid;
+    if (self->runtime_poll_timer == 0)
+        self->runtime_poll_timer = g_timeout_add(120, runtime_poll_tick, self);
+}
+
+static gboolean runtime_poll_tick(gpointer user_data)
+{
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->runtime_pid <= 0) {
+        self->runtime_poll_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    int status = 0;
+    pid_t done = waitpid(self->runtime_pid, &status, WNOHANG);
+    if (done == 0)
+        return G_SOURCE_CONTINUE;
+    self->runtime_pid = 0;
+    int had_error = runtime_drain_log(self);
+    int exit_ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    if (!exit_ok) {
+        char line[160];
+        if (WIFSIGNALED(status))
+            snprintf(line, sizeof(line), "runtime: viewer killed by signal %d",
+                     WTERMSIG(status));
+        else
+            snprintf(line, sizeof(line), "runtime: viewer exited with status %d",
+                     WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+        log_level(self, IGI_OUTPUT_ERROR, line);
+        had_error = 1;
+    }
+    if (had_error || !exit_ok) {
+        self->runtime_error = 1;
+        self->runtime_refresh = 0;
+        runtime_screen_status(self, "VM: ERROR   runtime failed - see OUTPUT");
+        self->runtime_poll_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    if (igi_screen_panel_show_file(self->screen_panel, self->screen_frame_path))
+        vm_refresh_preview(self);
+    if (self->runtime_refresh && self->runtime_active &&
+        self->vm_state == IGI_VM_STATE_RUNNING && !self->runtime_error) {
+        runtime_screen_spawn(self);
+        return G_SOURCE_CONTINUE;
+    }
+    runtime_screen_status(self, "runtime: screen shown");
+    self->runtime_poll_timer = 0;
+    return G_SOURCE_REMOVE;
+}
+
+static int runtime_screen_start(IgiGtkWindow *self)
+{
+    IgiGtkTab *tab = active_tab(self);
+    char ini_path[IGI_GTK_PATH_CHARS];
+    igi_gtk_settings_path(ini_path, sizeof(ini_path));
+    if (tab == NULL || tab->document.text == NULL) {
+        log_level(self, IGI_OUTPUT_WARN, "Open a script or an image before starting the VM");
+        return 0;
+    }
+    runtime_screen_kill_child(self);
+    self->runtime_active = 0;
+    self->runtime_refresh = 0;
+    self->runtime_error = 0;
+    self->runtime_noted = 0;
+
+    sync_document_from_buffer(tab);
+    char compile_message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (!igi_gtk_document_compile(&tab->document, NULL, compile_message,
+                                  sizeof(compile_message))) {
+        char line[IGI_GTK_MESSAGE_CHARS + 32];
+        snprintf(line, sizeof(line), "runtime: %s",
+                 compile_message[0] != '\0' ? compile_message : "Compile failed");
+        log_level(self, IGI_OUTPUT_ERROR, line);
+        runtime_screen_status(self, "VM: ERROR   compile failed - see OUTPUT");
+        return 0;
+    }
+
+    if (!igi_runtime_find_section_kind(ini_path, "hud", self->runtime_section,
+                                       sizeof(self->runtime_section))) {
+        log_level(self, IGI_OUTPUT_WARN,
+                  "runtime: no kind = hud section in igi1vm.ini");
+        runtime_screen_status(self, "runtime: no HUD section in igi1vm.ini");
+        return 1;
+    }
+
+    char game_dir[IGI_GTK_PATH_CHARS];
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (!igi_runtime_game_dir(ini_path, game_dir, sizeof(game_dir), message,
+                              sizeof(message))) {
+        log_level(self, IGI_OUTPUT_WARN, message);
+        runtime_screen_status(self, "runtime: no game folder");
+        return 1;
+    }
+    if (!igi_runtime_make_shadow(self->runtime_shadow_dir,
+                                 sizeof(self->runtime_shadow_dir))) {
+        self->runtime_shadow_dir[0] = '\0';
+    }
+    char relative[IGI_GTK_PATH_CHARS] = "";
+    if (self->runtime_shadow_dir[0] != '\0') {
+        if (!igi_runtime_prepare_shadow(game_dir, tab->document.origin_path,
+                                        tab->document.image_path,
+                                        self->runtime_shadow_dir, relative,
+                                        sizeof(relative), message, sizeof(message))) {
+            log_level(self, IGI_OUTPUT_WARN, message);
+        } else {
+            char line[IGI_GTK_MESSAGE_CHARS];
+            snprintf(line, sizeof(line), "runtime: shadowed %s with the compiled image",
+                     relative);
+            log_message(self, line);
+        }
+    }
+
+    self->runtime_active = 1;
+    self->runtime_refresh = 1;
+    self->runtime_error = 0;
+    self->runtime_pid = 0;
+    runtime_screen_status(self, "VM: RUNNING   runtime: HUD screen");
+    runtime_screen_spawn(self);
+    return 1;
+}
+
+static void runtime_screen_stop(IgiGtkWindow *self)
+{
+    runtime_screen_kill_child(self);
+    self->runtime_active = 0;
+    self->runtime_refresh = 0;
+    self->runtime_error = 0;
+    if (self->runtime_status[0] == '\0' ||
+        strncmp(self->runtime_status, "VM: ERROR", 9) == 0)
+        runtime_screen_status(self, "");
+}
+
+static void runtime_screen_pause(IgiGtkWindow *self)
+{
+    runtime_screen_kill_child(self);
+    self->runtime_refresh = 0;
+    if (self->runtime_active)
+        runtime_screen_status(self, "runtime: paused");
+}
+
+static void runtime_screen_resume(IgiGtkWindow *self)
+{
+    if (!self->runtime_active || self->runtime_error)
+        return;
+    self->runtime_refresh = 1;
+    runtime_screen_status(self, "VM: RUNNING   runtime: HUD screen");
+    runtime_screen_spawn(self);
 }
 
 static gboolean vm_tick(gpointer user_data)
@@ -996,11 +1352,16 @@ static void action_vm_start(GSimpleAction *action, GVariant *parameter,
         return;
     if (self->vm_state != IGI_VM_STATE_PAUSED || self->vm_session == NULL) {
         vm_close_session(self);
-        if (!vm_ensure_session(self))
+        if (!runtime_screen_start(self))
             return;
+        if (!vm_ensure_session(self)) {
+            runtime_screen_stop(self);
+            return;
+        }
+    } else {
+        runtime_screen_resume(self);
     }
     vm_start_timer(self);
-    vm_refresh_preview(self);
     update_vm_strip(self);
     log_message(self, "VM started");
 }
@@ -1015,6 +1376,7 @@ static void action_vm_pause(GSimpleAction *action, GVariant *parameter,
         return;
     vm_cancel_timer(self);
     self->vm_state = IGI_VM_STATE_PAUSED;
+    runtime_screen_pause(self);
     vm_refresh_from_session(self);
     update_inspector(self);
     log_message(self, "VM paused");
@@ -1029,6 +1391,7 @@ static void action_vm_resume(GSimpleAction *action, GVariant *parameter,
     if (self->vm_state != IGI_VM_STATE_PAUSED || self->vm_session == NULL)
         return;
     vm_start_timer(self);
+    runtime_screen_resume(self);
     update_vm_strip(self);
     log_message(self, "VM resumed");
 }
@@ -1039,6 +1402,7 @@ static void action_vm_stop(GSimpleAction *action, GVariant *parameter,
     (void)action;
     (void)parameter;
     IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    runtime_screen_stop(self);
     if (self->vm_session != NULL) {
         vm_refresh_from_session(self);
         vm_close_session(self);
@@ -1055,6 +1419,9 @@ static void action_vm_reset(GSimpleAction *action, GVariant *parameter,
     (void)action;
     (void)parameter;
     IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    runtime_screen_stop(self);
+    if (self->screen_panel != NULL)
+        igi_screen_panel_clear(self->screen_panel);
     vm_close_session(self);
     self->has_snapshot = 0;
     update_inspector(self);
@@ -1251,6 +1618,16 @@ static void action_list_sections(GSimpleAction *action, GVariant *parameter,
     log_message(self, summary);
 }
 
+static void action_show_screen(GSimpleAction *action, GVariant *parameter,
+                               gpointer user_data)
+{
+    (void)action;
+    (void)parameter;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->panel_area != NULL)
+        gtk_notebook_set_current_page(GTK_NOTEBOOK(self->panel_area), 2);
+}
+
 static void action_clear_output(GSimpleAction *action, GVariant *parameter,
                                 gpointer user_data)
 {
@@ -1381,10 +1758,11 @@ static void action_about(GSimpleAction *action, GVariant *parameter, gpointer us
     IgiGtkWindow *self = (IgiGtkWindow *)user_data;
     GtkWidget *dialog = gtk_about_dialog_new();
     gtk_about_dialog_set_program_name(GTK_ABOUT_DIALOG(dialog),
-                                   "IGI QVM - Q-Virtual Machine");
+                                   "Project IGI - VM");
     gtk_about_dialog_set_version(GTK_ABOUT_DIALOG(dialog), igi1vm_version());
     gtk_about_dialog_set_comments(GTK_ABOUT_DIALOG(dialog),
-        "QSC and QVM editor for Project I.G.I. (2000).\n"
+        "The IGI virtual machine for Project I.G.I. (2000): loads and runs the "
+        "original recovered source through the game's own code.\n"
         "Written in the C-Plus language (C+) with the C-Plus 0.5.0 compiler, "
         "and a GTK 4 + GtkSourceView GUI.\n"
         "The IGI VM is built from the original recovered source by HeavenHM.");
@@ -1399,18 +1777,6 @@ static void action_quit(GSimpleAction *action, GVariant *parameter, gpointer use
     (void)parameter;
     IgiGtkWindow *self = (IgiGtkWindow *)user_data;
     gtk_window_destroy(self->window);
-}
-
-static void on_preview_frame_chosen(const char *path, gpointer user_data)
-{
-    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
-    if (self == NULL || self->preview_panel == NULL)
-        return;
-    igi_preview_panel_set_frame(self->preview_panel, path);
-    snprintf(self->preview_path, sizeof(self->preview_path), "%s", path);
-    char ini_path[IGI_GTK_PATH_CHARS];
-    igi_gtk_settings_path(ini_path, sizeof(ini_path));
-    igi_gtk_settings_write_value(ini_path, "gui", "frame", path);
 }
 
 static void action_settings(GSimpleAction *action, GVariant *parameter,
@@ -1440,6 +1806,7 @@ static const GActionEntry window_actions[] = {
     { "inspect", action_inspect, NULL, NULL, NULL },
     { "list-sections", action_list_sections, NULL, NULL, NULL },
     { "clear-output", action_clear_output, NULL, NULL, NULL },
+    { "show-screen", action_show_screen, NULL, NULL, NULL },
     { "version", action_version, NULL, NULL, NULL },
     { "save", action_save, NULL, NULL, NULL },
     { "save-as", action_save_as, NULL, NULL, NULL },
@@ -1506,6 +1873,7 @@ static GMenuModel *build_menu_model(void)
     GMenu *view = g_menu_new();
     g_menu_append(view, "Dark Theme", "win.theme-dark");
     g_menu_append(view, "Light Theme", "win.theme-light");
+    g_menu_append(view, "VM Screen", "win.show-screen");
     g_menu_append(view, "Clear Output", "win.clear-output");
     g_menu_append(view, "Inspect Image", "win.inspect");
     g_menu_append(view, "List Sections", "win.list-sections");
@@ -1530,7 +1898,7 @@ static GMenuModel *build_menu_model(void)
     g_object_unref(settings);
 
     GMenu *help = g_menu_new();
-    g_menu_append(help, "About IGI QVM", "win.about");
+    g_menu_append(help, "About Project IGI - VM", "win.about");
     g_menu_append_submenu(menu, "Help", G_MENU_MODEL(help));
     g_object_unref(help);
 
@@ -1609,7 +1977,7 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
                                     G_N_ELEMENTS(window_actions), self);
 
     GtkWidget *header = gtk_header_bar_new();
-    self->title_label = gtk_label_new("IGI QVM - Q-Virtual Machine");
+    self->title_label = gtk_label_new("Project IGI - VM");
     gtk_header_bar_set_title_widget(GTK_HEADER_BAR(header), self->title_label);
     /* Three primary controls in the header; every other command lives in the
      * menu button and keeps its keyboard accelerator. */
@@ -1692,10 +2060,8 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     self->opcodes_panel = igi_opcodes_panel_new();
     gtk_notebook_append_page(GTK_NOTEBOOK(self->panel_area), self->opcodes_panel,
                              gtk_label_new("Opcodes"));
-    self->preview_panel = igi_preview_panel_new();
-    igi_preview_panel_set_frame_handler(self->preview_panel,
-                                        on_preview_frame_chosen, self);
-    gtk_notebook_append_page(GTK_NOTEBOOK(self->panel_area), self->preview_panel,
+    self->screen_panel = igi_screen_panel_new();
+    gtk_notebook_append_page(GTK_NOTEBOOK(self->panel_area), self->screen_panel,
                              gtk_label_new("Screen"));
     gtk_paned_set_end_child(GTK_PANED(workspace), self->panel_area);
     gtk_paned_set_resize_end_child(GTK_PANED(workspace), FALSE);
@@ -1723,22 +2089,19 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     apply_style_scheme(self);
     create_tab(self);
     update_status(self);
-    {
-        char ini_path[IGI_GTK_PATH_CHARS];
-        char frame_path[IGI_GTK_PATH_CHARS];
-        igi_gtk_settings_path(ini_path, sizeof(ini_path));
-        if (igi_gtk_settings_read_value(ini_path, "gui", "frame", frame_path,
-                                        sizeof(frame_path)) == 1 &&
-            frame_path[0] != '\0') {
-            snprintf(self->preview_path, sizeof(self->preview_path), "%s", frame_path);
-            igi_preview_panel_set_frame(self->preview_panel, frame_path);
-        }
-    }
     update_inspector(self);
-    log_message(self, "Ready. Open a .qsc source or a .qvm image.");
+    log_message(self, "Ready. Open a script (.qsc, .qas) or an image (.qvm), then press Start.");
 
     gtk_window_present(self->window);
     return self;
+}
+
+void igi_gtk_window_set_program_path(IgiGtkWindow *window, const char *path)
+{
+    if (window == NULL)
+        return;
+    snprintf(window->runtime_program, sizeof(window->runtime_program), "%s",
+             path != NULL ? path : "");
 }
 
 GtkWindow *igi_gtk_window_widget(IgiGtkWindow *window)
@@ -1844,6 +2207,7 @@ void igi_gtk_window_destroy(IgiGtkWindow *window)
 {
     if (window == NULL)
         return;
+    runtime_screen_kill_child(window);
     vm_close_session(window);
     if (window->settings_window != NULL) {
         g_object_remove_weak_pointer(G_OBJECT(window->settings_window),

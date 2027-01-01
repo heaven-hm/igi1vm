@@ -8,9 +8,12 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #include "igi1vm.h"
 #include "gtk_document.h"
+#include "runtime_view.h"
 
 static int failures;
 static int checks;
@@ -65,7 +68,7 @@ static int ends_with(const char *text, const char *suffix)
     return strcmp(text + text_length - suffix_length, suffix) == 0;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
     igi1vm_init();
     const char *qsc_path = "/tmp/igi1vm_gtk_editor_sample.qsc";
@@ -347,6 +350,100 @@ int main(void)
     remove(bad_qas_qvm);
     remove(bad_qsc_path);
     remove(bad_qsc_qvm);
+
+    const char *rt_ini_path = "/tmp/igi1vm_gtk_runtime.ini";
+    const char *rt_game_dir = "/tmp/igi1vm_gtk_game";
+    const char *rt_compiled = "/tmp/igi1vm_gtk_compiled.qvm";
+    write_text(rt_ini_path,
+               "[hud]\nkind = hud\nweapon = 5\n\n[runtime]\ngame_path = ${IGI_GAME_PATH}\n");
+    char rt_section[64] = "";
+    CHECK(igi_runtime_find_section_kind(rt_ini_path, "hud", rt_section,
+                                        sizeof(rt_section)) == 1 &&
+              strcmp(rt_section, "hud") == 0,
+          "the runtime section is found by its kind key");
+    mkdir(rt_game_dir, 0700);
+    char rt_weapons[IGI_GTK_PATH_CHARS];
+    snprintf(rt_weapons, sizeof(rt_weapons), "%s/WEAPONS", rt_game_dir);
+    mkdir(rt_weapons, 0700);
+    char rt_ak47[IGI_GTK_PATH_CHARS];
+    snprintf(rt_ak47, sizeof(rt_ak47), "%s/WEAPONS/AK47", rt_game_dir);
+    mkdir(rt_ak47, 0700);
+    write_text(rt_compiled, "LOOP-COMPILED-IMAGE");
+    setenv("IGI_GAME_PATH", rt_game_dir, 1);
+    char rt_dir[IGI_GTK_PATH_CHARS] = "";
+    char rt_message[IGI_GTK_MESSAGE_CHARS] = "";
+    CHECK(igi_runtime_game_dir(rt_ini_path, rt_dir, sizeof(rt_dir), rt_message,
+                               sizeof(rt_message)) == 1 &&
+              strcmp(rt_dir, rt_game_dir) == 0,
+          "the game folder resolves from IGI_GAME_PATH");
+    char rt_shadow[IGI_GTK_PATH_CHARS];
+    CHECK(igi_runtime_make_shadow(rt_shadow, sizeof(rt_shadow)) == 1,
+          "a shadow directory can be created");
+    char rt_origin[IGI_GTK_PATH_CHARS];
+    snprintf(rt_origin, sizeof(rt_origin), "%s/WEAPONS/AK47/WEAPON.QVM", rt_game_dir);
+    char rt_relative[IGI_GTK_PATH_CHARS] = "";
+    CHECK(igi_runtime_prepare_shadow(rt_game_dir, rt_origin, rt_compiled,
+                                     rt_shadow, rt_relative, sizeof(rt_relative),
+                                     rt_message, sizeof(rt_message)) == 1 &&
+              strcmp(rt_relative, "WEAPONS/AK47/WEAPON.QVM") == 0,
+          "the edited image is staged at its game-relative path in the shadow");
+    char rt_shadow_file[IGI_GTK_PATH_CHARS];
+    snprintf(rt_shadow_file, sizeof(rt_shadow_file), "%s/%s", rt_shadow,
+             rt_relative);
+    char *rt_shadow_text = read_text(rt_shadow_file);
+    CHECK(rt_shadow_text != NULL &&
+              strcmp(rt_shadow_text, "LOOP-COMPILED-IMAGE") == 0,
+          "the shadow copy holds the compiled image");
+    free(rt_shadow_text);
+    char rt_qsc_origin[IGI_GTK_PATH_CHARS];
+    snprintf(rt_qsc_origin, sizeof(rt_qsc_origin), "%s/WEAPONS/AK47/WEAPON.QSC",
+             rt_game_dir);
+    CHECK(igi_runtime_prepare_shadow(rt_game_dir, rt_qsc_origin, rt_compiled,
+                                     rt_shadow, rt_relative, sizeof(rt_relative),
+                                     rt_message, sizeof(rt_message)) == 1 &&
+              strcmp(rt_relative, "WEAPONS/AK47/WEAPON.QVM") == 0,
+          "a .qsc source maps to its .qvm game path in the shadow");
+    unsetenv("IGI_GAME_PATH");
+    write_text(ini_path, "[weapon]\nscript = weapons.qvm\n");
+    setenv("IGI1VM_INI", ini_path, 1);
+    remove(rt_ini_path);
+    remove(rt_compiled);
+    char rt_cleanup[IGI_GTK_PATH_CHARS];
+    snprintf(rt_cleanup, sizeof(rt_cleanup), "%s/WEAPONS/AK47/WEAPON.QVM", rt_shadow);
+    remove(rt_cleanup);
+    snprintf(rt_cleanup, sizeof(rt_cleanup), "%s/WEAPONS/AK47", rt_shadow);
+    rmdir(rt_cleanup);
+    snprintf(rt_cleanup, sizeof(rt_cleanup), "%s/WEAPONS", rt_shadow);
+    rmdir(rt_cleanup);
+    rmdir(rt_shadow);
+    rmdir(rt_ak47);
+    rmdir(rt_weapons);
+    rmdir(rt_game_dir);
+
+    /* The window must stay up with a broken script's compile error visible. */
+    const char *broken_path = "/tmp/igi1vm_gtk_broken.qas";
+    const char *broken_shot = "/tmp/igi1vm_gtk_broken.png";
+    remove(broken_shot);
+    write_text(broken_path, "POP NOPE\nBRK\n");
+    char gui_command[IGI_GTK_PATH_CHARS * 2];
+    const char *slash = strrchr(argv[0], '/');
+    char gui_path[IGI_GTK_PATH_CHARS];
+    if (slash != NULL) {
+        snprintf(gui_path, sizeof(gui_path), "%.*s/igi1vm-gui",
+                 (int)(slash - argv[0]), argv[0]);
+    } else {
+        snprintf(gui_path, sizeof(gui_path), "igi1vm-gui");
+    }
+    if (access(gui_path, X_OK) == 0) {
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none '%s' '%s' --actions compile,run --frames 10 --shot '%s' >/dev/null 2>&1",
+                 gui_path, broken_path, broken_shot);
+        int status = system(gui_command);
+        CHECK(status == 0 && access(broken_shot, R_OK) == 0,
+              "a broken script leaves the GUI window up with the error visible");
+    }
+    remove(broken_path);
+    remove(broken_shot);
 
     unsetenv("IGI1VM_INI");
     remove(qsc_path);

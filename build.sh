@@ -262,7 +262,7 @@ if true; then
         GTK_SOURCES="$ROOT/gui/gtk/gtk_document.c $ROOT/gui/gtk/gtk_window.c $ROOT/gui/gtk/gtk_main.c \
             $ROOT/gui/gtk/panel_common.c $ROOT/gui/gtk/panel_model.c $ROOT/gui/gtk/panel_explorer.c \
             $ROOT/gui/gtk/panel_output.c $ROOT/gui/gtk/panel_inspector.c $ROOT/gui/gtk/panel_opcodes.c \
-            $ROOT/gui/gtk/preview_panel.c $ROOT/gui/gtk/settings_dialog.c"
+            $ROOT/gui/gtk/screen_panel.c $ROOT/gui/gtk/runtime_view.c $ROOT/gui/gtk/settings_dialog.c"
         GUI_OBJECTS="$OBJ/gui/gui_commands.o"
         for source in $GTK_SOURCES; do
             name=$(basename "$source" .c)
@@ -311,9 +311,11 @@ if true; then
     echo "== building the GTK4 editor document tests"
     "$CPLUS" --legacy-c --no-werror -c "$ROOT/tests/test_gtk_editor.c" $GUI_INCLUDES \
         -o "$OBJ/tests/test_gtk_editor.o" -- $CORE_CODE
+    "$CPLUS" $CORE_FLAGS -c "$ROOT/gui/gtk/runtime_view.c" $CORE_INCLUDES \
+        -I"$ROOT/gui/gtk" -o "$OBJ/tests/runtime_view.o" -- $CORE_CODE
     "$CPLUS" --legacy-c --no-werror -o "$BUILD/igi1vm_gtk_editor_tests" \
-        "$OBJ/tests/test_gtk_editor.o" "$OBJ/gui/gtk_document.o" $RUNTIME_INPUTS -- \
-        -framework CoreFoundation -lm $UNICORN_LIBS
+        "$OBJ/tests/test_gtk_editor.o" "$OBJ/gui/gtk_document.o" "$OBJ/tests/runtime_view.o" \
+        $RUNTIME_INPUTS -- -framework CoreFoundation -lm $UNICORN_LIBS
 
     echo "== building the GTK4 panel model tests"
     "$CPLUS" --legacy-c --no-werror -c "$ROOT/tests/test_gtk_panels.c" $GUI_INCLUDES \

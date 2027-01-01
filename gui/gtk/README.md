@@ -1,6 +1,6 @@
-# igi1vm GTK4 panels
+# Project IGI - VM GTK4 panels
 
-The panes of the GTK4 `igi1vm` front end, kept as self-contained widgets so
+The panes of the GTK4 **Project IGI - VM** window, kept as self-contained widgets so
 the window shell (`gui/gtk/gtk_window.c`) only wires them to the public C API
 in `include/igi1vm.h`:
 
@@ -10,7 +10,8 @@ in `include/igi1vm.h`:
 | Output log | `panel_output.c` | `igi_output_panel_new()`, `append(level, text)`, `clear` |
 | VM inspector | `panel_inspector.c` | `igi_inspector_panel_new()`, `set_snapshot(snapshot, instructions, outcome)`, `clear` |
 | Opcode reference | `panel_opcodes.c` | `igi_opcodes_panel_new()`, `set_filter(text)` |
-| Mini screen | `preview_panel.c` | `igi_preview_panel_new()`, `set_frame(path)`, `refresh()`, `set_frame_handler()` |
+| Live VM screen | `screen_panel.c` | `igi_screen_panel_new()`, `show_file(path)`, `set_status(text)`, `clear()` |
+| Runtime bridge | `runtime_view.c` | HUD section lookup, game folder resolution, shadow copy of the compiled image |
 | Settings dialog | `settings_dialog.c` | `igi_settings_dialog_new(parent)` — edits `igi1vm.ini` rows in place |
 
 `panel_model.c` holds the GTK-free model behind the panels (opcode table
