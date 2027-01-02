@@ -613,6 +613,10 @@ int main(int argc, char **argv)
               igi_runtime_kind_is_playable("hud") == 0 &&
               igi_runtime_kind_is_playable(NULL) == 0,
           "the playable kind runs without a frame budget, viewer kinds capture");
+    CHECK(igi_runtime_viewer_frames_for_kind("status") == 120 &&
+              igi_runtime_viewer_frames_for_kind("hud") == 2 &&
+              igi_runtime_viewer_frames_for_kind("model") == 2,
+          "the status kind captures enough frames for its message to show");
     CHECK(igi_runtime_kind_at(-1) == NULL &&
               igi_runtime_kind_at(igi_runtime_kind_count()) == NULL,
           "out-of-range kind indexes return NULL");
@@ -885,6 +889,24 @@ int main(int argc, char **argv)
                                               run_value, sizeof(run_value)) == 1 &&
                   strcmp(run_value, "CAMERASOFFLINE_1MIN") == 0,
               "a status run shows the message id its task names");
+
+        /* a resource id before the first StatusMessage task is not its message */
+        const char *status_weapon_text =
+            "Task_New(-1, \"Gun\", \"\", \"WEAPON_ID_AK47\", 0);\n"
+            "Task_DeclareParameters(\"StatusMessage\", \"Position\", \"ObjectPos\");\n"
+            "Task_New(998, \"StatusMessage\", \"\", 1.0, \"nTick > 1\", "
+            "\"M2_CUT_01\", \"\", \"\", TRUE, TRUE, 3.5);\n";
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "status",
+                  "MISSIONS/location0/LEVEL2/OBJECTS.QVM",
+                  "/games/IGI/MISSIONS/location0/LEVEL2/OBJECTS.QVM",
+                  status_weapon_text, identity_summary,
+                  sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "M2_CUT_01") == 0,
+              "a status run reads the message id from its StatusMessage task, "
+              "not a weapon id before it");
 
         /* a human mission script names the skeleton it shows */
         const char *human_soldier_text =
