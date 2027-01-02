@@ -1240,6 +1240,19 @@ def matrix_runtime_cli(m: Matrix) -> None:
           f"rc={rc}", rc == 0,
           "igi1vm --viewer model --frames 1 --shadow <dir> --game-dir <corpus> --ini kinds.ini")
 
+    # The CLI resolves a compiled weapon image's identity from the image itself
+    # (DefineWeaponType's id and model key), never from a default.
+    weapon_image = m.game_root / "WEAPONS" / "M16A2" / "WEAPON.QVM"
+    rc, out, err = m.cli(["weapon", str(weapon_image)], cwd=empty, timeout=60)
+    weapon_text = out + err
+    weapon_ok = "id=4" in weapon_text and "key=108_01_1" in weapon_text
+    m.add(g, "weapon image identity comes from the compiled file",
+          "id=4 key=108_01_1 resolved from the M16A2 image, not a default",
+          f"rc={rc}, identity_ok={weapon_ok}, "
+          f"out={weapon_text.strip().splitlines()[-1][:80] if weapon_text.strip() else ''}",
+          rc == 0 and weapon_ok,
+          f"igi1vm weapon {weapon_image}")
+
     # A run started from a supplied compiled file takes its identity from that
     # file: the section's hardcoded `weapon = 5` (AK47) must not decide the HUD
     # when the supplied image is M16A2 (weapon id 4).
