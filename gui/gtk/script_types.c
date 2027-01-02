@@ -22,12 +22,13 @@ static const IgiScriptType script_types[] = {
     { "Game", "game", "Playable mode (level boot)" },
     { "Status", "status", "Status message view" },
     { "Vehicle", "vehicle", "Vehicle placement view (a level's placed vehicle)" },
+    { "Menu", "menu", "Menu screen view (menu script)" },
     { "Script/misc", "script", "Script view" },
 };
 
 static const char *const script_kinds[] = {
-    "model", "hud", "human", "sound", "script", "level", "game", "status",
-    "vehicle",
+    "model", "hud", "human", "sound", "script", "level", "menu", "game",
+    "status", "vehicle",
 };
 
 int igi_script_type_count(void)
@@ -116,8 +117,10 @@ int igi_script_type_for_path(const char *path)
         return 4; /* Human */
     if (starts_with_ci(base, "config"))
         return 7; /* Config */
-    if (starts_with_ci(base, "hud") || contains_ci(path, "/menusystem/") ||
-        contains_ci(base, "ingamemenu"))
+    if (contains_ci(path, "/menusystem/") || contains_ci(base, "ingamemenu") ||
+        contains_ci(base, "mainmenu"))
+        return 11; /* Menu */
+    if (starts_with_ci(base, "hud"))
         return 5; /* HUD */
     if (contains_ci(base, "model") || contains_ci(path, "/models/"))
         return 3; /* Model */

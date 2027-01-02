@@ -466,7 +466,7 @@ int main(int argc, char **argv)
           "an AI script is auto-detected as AI");
     CHECK(igi_script_type_for_path("/tmp/unknown.qvm") == igi_script_type_count() - 1,
           "an unknown script falls back to Script/misc");
-    CHECK(igi_script_kind_count() == 9 &&
+    CHECK(igi_script_kind_count() == 10 &&
               igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
           "the Settings kind list carries the section kinds");
     CHECK(igi_script_type_for_kind("status") >= 0 &&
@@ -689,6 +689,7 @@ int main(int argc, char **argv)
     int saw_script = 0;
     int saw_game = 0;
     int saw_status = 0;
+    int saw_menu = 0;
     int labels_present = 1;
     for (int index = 0; index < igi_runtime_kind_count(); index++) {
         const IgiRuntimeKind *kind = igi_runtime_kind_at(index);
@@ -711,9 +712,11 @@ int main(int argc, char **argv)
             saw_game = 1;
         else if (strcmp(kind->kind, "status") == 0)
             saw_status = 1;
+        else if (strcmp(kind->kind, "menu") == 0)
+            saw_menu = 1;
     }
     CHECK(saw_model && saw_human && saw_hud && saw_sound && saw_script &&
-              saw_game && saw_status,
+              saw_game && saw_status && saw_menu,
           "the catalog carries every kind the runtime dispatches");
     CHECK(labels_present, "every section kind has a non-empty label");
     CHECK(igi_runtime_kind_find("nonsense") == NULL &&
