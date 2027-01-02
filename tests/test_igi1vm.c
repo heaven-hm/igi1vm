@@ -3,11 +3,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #include <sys/stat.h>
 #include "igi1vm.h"
 #include "igi1vm_ini.h"
 #include "igi1vm_internal.h"
+#include "igi1vm_safe_mode.h"
 
 static void write_text(const char *path, const char *text)
 {
@@ -270,6 +272,52 @@ int main(void)
                           error, sizeof error) != IGI1VM_OK);
     write_text(source_path, "NOT_AN_OPCODE\n");
     assert(igi1vm_compile(source_path, binary_path, error, sizeof error) != IGI1VM_OK);
+
+    /* Safe Mode: on when the ini leaves the key out, read from [runtime],
+     * and a run folder copies the changed files at their relative layout and
+     * is removed at the end. */
+    {
+        const char *safe_ini = "/tmp/igi1vm_test_safe_mode.ini";
+        write_text(safe_ini, "[runtime]\nmode = stub\ngame_path = /tmp/game\n");
+        assert(igi1vm_safe_mode_read(safe_ini) == 1);
+        assert(igi1vm_safe_mode_read("/tmp/igi1vm_test_no_such.ini") == 1);
+        write_text(safe_ini, "[runtime]\nsafe_mode = false\n");
+        assert(igi1vm_safe_mode_read(safe_ini) == 0);
+        write_text(safe_ini, "[runtime]\nsafe_mode = TRUE\n");
+        assert(igi1vm_safe_mode_read(safe_ini) == 1);
+        assert(igi1vm_safe_mode_parse("on") == 1 &&
+               igi1vm_safe_mode_parse("off") == 0 &&
+               igi1vm_safe_mode_parse("nonsense") == -1 &&
+               igi1vm_safe_mode_parse(NULL) == -1);
+        assert(strcmp(igi1vm_safe_mode_text(1), "on") == 0 &&
+               strcmp(igi1vm_safe_mode_text(0), "off") == 0);
+        remove(safe_ini);
+
+        const char *changed_root = "/tmp/igi1vm_test_changed";
+        const char *changed_weapons = "/tmp/igi1vm_test_changed/WEAPONS";
+        const char *changed_ak47 = "/tmp/igi1vm_test_changed/WEAPONS/AK47";
+        const char *changed_script = "/tmp/igi1vm_test_changed/WEAPONS/AK47/WEAPON.QVM";
+        mkdir(changed_root, 0700);
+        mkdir(changed_weapons, 0700);
+        mkdir(changed_ak47, 0700);
+        write_text(changed_script, "EDITED-AK47");
+        char run_folder[1024];
+        assert(igi1vm_safe_run_folder_create(run_folder, sizeof(run_folder)) == 1);
+        assert(igi1vm_safe_run_folder_copy_tree(run_folder, changed_root) == 1);
+        char staged[1200];
+        snprintf(staged, sizeof(staged), "%s/WEAPONS/AK47/WEAPON.QVM", run_folder);
+        size_t staged_length = 0;
+        unsigned char *staged_bytes = read_bytes(staged, &staged_length);
+        assert(staged_length == strlen("EDITED-AK47") &&
+               memcmp(staged_bytes, "EDITED-AK47", staged_length) == 0);
+        free(staged_bytes);
+        igi1vm_safe_run_folder_remove(run_folder);
+        assert(access(run_folder, F_OK) != 0);
+        remove(changed_script);
+        rmdir(changed_ak47);
+        rmdir(changed_weapons);
+        rmdir(changed_root);
+    }
 
     /* The [runtime] game_path setting: validation, ini persistence and
      * precedence over the environment. */

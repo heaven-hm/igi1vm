@@ -14,6 +14,7 @@
 
 #include "igi1vm.h"
 #include "igi1vm_ini.h"
+#include "igi1vm_safe_mode.h"
 #include "gtk_document.h"
 
 /* The section kinds the VM Runtime dispatches on.  The Settings dialog
@@ -217,6 +218,24 @@ int igi_runtime_game_dir(const char *ini_path, char *directory,
         return 0;
     }
     return 1;
+}
+
+int igi_runtime_safe_mode(const char *ini_path)
+{
+    return igi1vm_safe_mode_read(ini_path);
+}
+
+int igi_runtime_set_safe_mode(const char *ini_path, int safe_mode)
+{
+    if (ini_path == NULL || ini_path[0] == '\0')
+        return 0;
+    return igi_gtk_settings_write_value(ini_path, "runtime", "safe_mode",
+                                        safe_mode ? "true" : "false");
+}
+
+void igi_runtime_remove_shadow(const char *directory)
+{
+    igi1vm_safe_run_folder_remove(directory);
 }
 
 int igi_runtime_make_shadow(char *directory, size_t directory_size)

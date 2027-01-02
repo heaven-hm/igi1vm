@@ -32,7 +32,7 @@ sound, status message, level, weapon or the playable game.
 
 - **VM tool** — assemble, disassemble, decompile a QVM to QSC, compile QSC back, inspect an image, list sections and run a script
 - **Editor window** — script view, Script Type selector, VM menu with state and live screen, Settings reading `igi1vm.ini`, and the console pane
-- **VM Runtime** — section kinds `model`, `human`, `hud`, `sound`, `status`, `script`, `level`, `weapon` and `game`; a shadow directory makes the edited file the one that loads
+- **VM Runtime** — section kinds `model`, `human`, `hud`, `sound`, `status`, `script`, `level`, `weapon` and `game`; a shadow directory makes the edited file the one that loads, and **Safe Mode** (on by default) runs from a temporary copy so the game folder is never written
 - **Recovered VM** — executes scripts through the game's own recovered code, standalone with test stubs or with your retail `IGI.EXE`
 
 ## Downloads

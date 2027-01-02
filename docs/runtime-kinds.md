@@ -47,6 +47,10 @@ Section keys shared by every kind:
 | `shadow` | script shadow directory, relative to the game folder |
 
 `--shadow DIR` makes the edited copy of a game file the one the run loads.
+With Safe Mode on (`[runtime] safe_mode`, the default) the changed files are
+copied into a temporary run folder and loaded from there, and the folder is
+removed when the run ends; `--safe-mode` / `--no-safe-mode` override the
+setting for one run.
 `--script FILE` runs a compiled script before the frame loop; `--level N`
 overrides a `game` section's mission. An unknown or missing `kind` falls back
 to the `model` presentation. `player` is an alias for `human`, `message` for

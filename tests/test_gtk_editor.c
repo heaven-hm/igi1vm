@@ -622,6 +622,40 @@ int main(int argc, char **argv)
                                      rt_message, sizeof(rt_message)) == 1 &&
               strcmp(rt_relative, "WEAPONS/AK47/WEAPON.QVM") == 0,
           "a .qsc source maps to its .qvm game path in the shadow");
+    /* Safe Mode: on when [runtime] leaves the key out, written to the same ini
+     * as true/false, and the staged copy of the changed files is removed when
+     * the run ends. */
+    {
+        const char *safe_ini = "/tmp/igi1vm_gtk_safe_mode.ini";
+        write_text(safe_ini, "[runtime]\nmode = stub\ngame_path = ${IGI_GAME_PATH}\n");
+        CHECK(igi_runtime_safe_mode(safe_ini) == 1,
+              "Safe Mode is on when the ini sets no safe_mode key");
+        CHECK(igi_runtime_set_safe_mode(safe_ini, 0) == 1 &&
+                  igi_runtime_safe_mode(safe_ini) == 0,
+              "Safe Mode off is written to [runtime] safe_mode");
+        char *safe_text = read_text(safe_ini);
+        CHECK(safe_text != NULL && strstr(safe_text, "safe_mode = false") != NULL &&
+                  strstr(safe_text, "game_path = ${IGI_GAME_PATH}") != NULL,
+              "the Safe Mode write keeps the other [runtime] keys");
+        free(safe_text);
+        CHECK(igi_runtime_set_safe_mode(safe_ini, 1) == 1 &&
+                  igi_runtime_safe_mode(safe_ini) == 1,
+              "Safe Mode on is written to [runtime] safe_mode");
+        char safe_stage[IGI_GTK_PATH_CHARS];
+        CHECK(igi_runtime_make_shadow(safe_stage, sizeof(safe_stage)) == 1,
+              "the changed-file staging folder is created for the run");
+        char safe_relative[IGI_GTK_PATH_CHARS] = "";
+        CHECK(igi_runtime_prepare_shadow(rt_game_dir, rt_origin, rt_compiled,
+                                         safe_stage, safe_relative,
+                                         sizeof(safe_relative), rt_message,
+                                         sizeof(rt_message)) == 1,
+              "the changed file is copied into the staging folder at its game-relative path");
+        igi_runtime_remove_shadow(safe_stage);
+        CHECK(access(safe_stage, F_OK) != 0,
+              "the staging folder is removed when the run ends");
+        remove(safe_ini);
+    }
+
     unsetenv("IGI_GAME_PATH");
     write_text(ini_path, "[weapon]\nscript = weapons.qvm\n");
     setenv("IGI1VM_INI", ini_path, 1);

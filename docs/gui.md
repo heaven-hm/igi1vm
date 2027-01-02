@@ -41,7 +41,10 @@ live frames and VM status, refreshed as the session runs, with **Open
 larger**). The runtime reads the compiled image through a **script shadow
 directory** (`--shadow`): the edited QVM is staged at the same relative path
 under the game folder, so the runtime runs the edited script instead of the
-game install's stale copy. The run's `[viewer]` section is built from that
+game install's stale copy. With **Safe Mode** on (the default) that staged copy
+is loaded from a temporary per-run folder the runtime removes when the run
+ends — the game folder is never written; off, the run loads the game folder
+directly. The VM strip names the mode and the folder the run loaded from. The run's `[viewer]` section is built from that
 compiled file — its `kind`, its `script` (only for the `script` kind) and the
 keys the kind needs, with the values the file names: the `weapon` its compiled
 image's `DefineWeaponType(...)` call declares (hud), a human's skeleton and
@@ -93,6 +96,11 @@ section also shows the keys its kind needs (`asset`/`view` for a human, the
 the HUD `weapon`, the `script` path, the mission `level`) as rows to fill in;
 each section's `kind` row is a dropdown, so a section's kind can be switched
 too; every write goes to the same `igi1vm.ini` and keeps its other keys.
+
+The **Safe Mode** checkbox at the top of the dialog writes `[runtime]
+safe_mode = true|false`: on, every run copies the changed files into a
+temporary run folder and loads from there; off, a run loads the game folder
+directly.
 
 ## Launching
 

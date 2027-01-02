@@ -78,6 +78,34 @@ MODELINI
     --game-dir /path/to/game-copy --capture model.png
 ```
 
+## Safe Mode
+
+Safe Mode keeps a run away from the game folder. It is on by default and is
+the `[runtime] safe_mode = true|false` key of `igi1vm.ini`:
+
+- **on** — every file the user changed (`--shadow DIR`, and a `--script` image
+  inside the game folder) is copied into a temporary run folder under the
+  system temp directory, laid out like the game folder, and the VM Runtime
+  loads from there. The folder is removed when the run ends; the game folder is
+  never written. The run logs the folder and the mode, for example
+  `safe-mode: on; loading from /tmp/igi1vm-run-Xy12ab (game folder ~/Downloads/IGI)`.
+- **off** — the run loads the game folder directly, as the game itself does.
+
+`--safe-mode` and `--no-safe-mode` override the setting for one run:
+
+```sh
+# Changed files in shadow/ are copied to a temporary run folder and loaded from there
+./build/igi1vm --viewer hud --ini hud.ini --game-dir ~/Downloads/IGI \
+    --shadow shadow --capture hud.png --logs
+
+# Load the game folder directly (no temporary run folder)
+./build/igi1vm --viewer hud --ini hud.ini --game-dir ~/Downloads/IGI --no-safe-mode
+```
+
+The folder a run loaded from and whether it was Safe Mode are in the run log;
+the GUI shows them in the VM strip and in the Settings dialog's **Safe Mode**
+checkbox.
+
 ## Editing a script and seeing it in the game
 
 Compile an edited script into a shadow directory, then run the viewer against

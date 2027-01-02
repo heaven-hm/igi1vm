@@ -27,7 +27,7 @@ VIEWER_VALUE_KEYS = {
     "shadow", "shadow_dir", "script",
 }
 VIEWER_ALLOWED_KEYS = {"kind", "description"}
-RUNTIME_ALLOWED_KEYS = {"mode", "game_path"}
+RUNTIME_ALLOWED_KEYS = {"mode", "game_path", "safe_mode"}
 SCRIPT_ALLOWED_KEYS = {"mode", "script", "description"}
 RUNTIME_KINDS = {
     "model", "human", "player", "hud", "sound", "script", "level", "status",

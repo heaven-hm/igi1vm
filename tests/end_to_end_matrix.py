@@ -627,6 +627,75 @@ def matrix_ini(m: Matrix) -> None:
           f"rc={rc}, shadow_ran={shadow_ran}", shadow_ran,
           "igi1vm --viewer script-shadowed --frames 2 --shadow <dir> --game-dir <corpus> --ini kinds.ini")
 
+    # Safe Mode (on by default): the changed files are copied into a per-run
+    # temp folder the run loads from, the log names the folder, the folder is
+    # removed when the run ends and the game file is untouched.
+    probe = shadow_dir / "MATRIX" / "shadow_probe.qvm"
+    checksum_before = sha256(probe)
+    safe_tmp = m.temp / "safe-mode-on"
+    if safe_tmp.exists():
+        shutil.rmtree(safe_tmp)
+    safe_tmp.mkdir(parents=True, exist_ok=True)
+    rc, out, err = m.cli(["--viewer", "script-shadowed", "--frames", "2",
+                          "--game-dir", str(m.game_root), "--ini", str(kinds_ini),
+                          "--shadow", str(shadow_dir)], cwd=empty,
+                         env={"TMPDIR": str(safe_tmp)}, timeout=60)
+    safe_text = out + err
+    run_match = re.search(r"safe-mode: on; loading from (\S+)", safe_text)
+    run_folder = run_match.group(1) if run_match else ""
+    loaded_from_run = bool(run_folder) and run_folder.startswith(str(safe_tmp))
+    ran_from_copy = "script 'LOCAL:MATRIX/shadow_probe.qvm' ran" in safe_text
+    cleaned_up = bool(run_folder) and not Path(run_folder).exists()
+    untouched = sha256(probe) == checksum_before
+    m.add(g, "Safe Mode on: changed files run from a temporary run folder",
+          "safe-mode log names a temp run folder, the changed script runs, "
+          "the folder is removed at the end, the game file is unchanged",
+          f"rc={rc}, run_folder={run_folder}, ran={ran_from_copy}, "
+          f"cleaned={cleaned_up}, untouched={untouched}",
+          rc == 0 and loaded_from_run and ran_from_copy and cleaned_up and untouched,
+          "igi1vm --viewer script-shadowed --shadow <dir> --game-dir <corpus> "
+          "--ini kinds.ini (TMPDIR=<temp>)")
+
+    # Safe Mode off: the run loads the game folder directly, no temporary
+    # folder is created and the edited shadow copy is not loaded.
+    off_tmp = m.temp / "safe-mode-off"
+    if off_tmp.exists():
+        shutil.rmtree(off_tmp)
+    off_tmp.mkdir(parents=True, exist_ok=True)
+    rc, out, err = m.cli(["--viewer", "script-shadowed", "--frames", "2",
+                          "--game-dir", str(m.game_root), "--ini", str(kinds_ini),
+                          "--no-safe-mode"], cwd=empty,
+                         env={"TMPDIR": str(off_tmp)}, timeout=60)
+    off_text = out + err
+    off_log = f"safe-mode: off; loading from {m.game_root}" in off_text
+    no_run_folder = list(off_tmp.iterdir()) == []
+    not_shadowed = "cannot resolve" in off_text
+    m.add(g, "Safe Mode off: the run loads the game folder directly",
+          "safe-mode off log names the game folder, no temp folder is created, "
+          "the edited shadow file is not loaded",
+          f"rc={rc}, off_log={off_log}, no_run_folder={no_run_folder}, "
+          f"not_shadowed={not_shadowed}",
+          rc == 0 and off_log and no_run_folder and not_shadowed,
+          "igi1vm --viewer script-shadowed --no-safe-mode --game-dir <corpus> "
+          "--ini kinds.ini")
+
+    # The --safe-mode flag overrides safe_mode = false in the ini.
+    off_ini = m.work / "safe-mode-off.ini"
+    off_ini.write_text(kinds_ini.read_text().replace(
+        "[runtime]\n", "[runtime]\nsafe_mode = false\n"))
+    rc, out, err = m.cli(["--viewer", "script-shadowed", "--frames", "2",
+                          "--game-dir", str(m.game_root), "--ini", str(off_ini),
+                          "--shadow", str(shadow_dir), "--safe-mode"],
+                         cwd=empty, env={"TMPDIR": str(safe_tmp)}, timeout=60)
+    flag_text = out + err
+    flag_on = "safe-mode: on; loading from " in flag_text
+    flag_ran = "script 'LOCAL:MATRIX/shadow_probe.qvm' ran" in flag_text
+    m.add(g, "--safe-mode flag overrides an ini that turns Safe Mode off",
+          "safe-mode on log, the changed script runs from the temp run folder",
+          f"rc={rc}, on={flag_on}, ran={flag_ran}",
+          rc == 0 and flag_on and flag_ran,
+          "igi1vm --viewer script-shadowed --shadow <dir> --safe-mode --ini <safe_mode=false ini>")
+
     rc, out, err = viewer("unknown-kind")
     m.add(g, "unknown kind falls back to the model section",
           "rc=0, model path taken (kind is a hint; model is the default)",

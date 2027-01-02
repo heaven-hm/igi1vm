@@ -64,6 +64,15 @@ int igi_runtime_game_dir(const char *ini_path, char *directory,
                          size_t directory_size, char *message,
                          size_t message_size);
 
+/* Safe Mode: the [runtime] safe_mode setting of igi1vm.ini, on when the key
+ * is absent.  On, a run copies the changed files into a temporary run folder
+ * and the VM Runtime loads from there; off, it loads the game folder. */
+int igi_runtime_safe_mode(const char *ini_path);
+int igi_runtime_set_safe_mode(const char *ini_path, int safe_mode);
+
+/* Remove a staged shadow / temporary run folder and everything under it. */
+void igi_runtime_remove_shadow(const char *directory);
+
 /* Create a fresh scratch shadow directory (TMPDIR/igi1vm-shadow-XXXXXX). */
 int igi_runtime_make_shadow(char *directory, size_t directory_size);
 
