@@ -141,8 +141,10 @@ def check_sources(errors: list[str]) -> None:
                     errors.append(f"{relative}: carries demo/placeholder token '{token}'")
             if "panels_demo" in text:
                 errors.append(f"{relative}: references the removed panels_demo program")
+            # A viewer value written as a literal default is banned; a value
+            # derived from the compiled file (a variable) is what the run is.
             for match in re.finditer(
-                    r'write_value\([^;]*?"(health|mag|ammo|asset)"', text):
+                    r'write_value\([^;]*?"(health|mag|ammo|asset)"\s*,\s*"', text):
                 errors.append(
                     f"{relative}: writes a default '{match.group(1)}' viewer value to the ini")
 

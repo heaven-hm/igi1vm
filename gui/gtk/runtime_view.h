@@ -28,6 +28,12 @@ int igi_runtime_kind_is_playable(const char *kind);
  * playable game mode), 0 for captured viewer frames. */
 int igi_runtime_kind_is_playable(const char *kind);
 
+/* The section keys `kind` needs for the runtime to show it (asset/model_dir/
+ * model_file for model and human, view/anim for human, weapon/ammo/mag/health
+ * for hud, asset for sound and status, script for script, level for game),
+ * NULL-terminated; NULL for a kind the runtime does not dispatch. */
+const char *const *igi_runtime_kind_keys(const char *kind);
+
 /* The first section whose `kind` key equals `kind` (e.g. "hud"). */
 int igi_runtime_find_section_kind(const char *ini_path, const char *kind,
                                   char *section, size_t section_size);

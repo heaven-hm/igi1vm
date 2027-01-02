@@ -21,6 +21,7 @@ typedef struct LaunchOptions {
     const char *actions;
     const char *console_command;
     const char *runtime_mode;
+    const char *script_type;
     char program_path[1024];
     int frames;
     int dump_output_at;
@@ -37,8 +38,9 @@ static void print_usage(void)
 {
     printf("Project IGI - VM (GTK4 + GtkSourceView)\n"
            "usage: igi1vm-gui [FILE ...] [--run] [--theme dark|light]\n"
-           "                  [--actions NAME,...] [--shot FILE.png] [--frames N]\n"
-           "                  [--output FILE] [--version] [--help]\n");
+           "                  [--script-type KIND] [--actions NAME,...]\n"
+           "                  [--shot FILE.png] [--frames N] [--output FILE]\n"
+           "                  [--version] [--help]\n");
 }
 
 static int parse_arguments(int argc, char **argv, LaunchOptions *options)
@@ -75,6 +77,10 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
         }
         if (strcmp(argument, "--run") == 0) {
             options->run_after_open = 1;
+            continue;
+        }
+        if (strcmp(argument, "--script-type") == 0 && index + 1 < argc) {
+            options->script_type = argv[++index];
             continue;
         }
         if (strcmp(argument, "--actions") == 0 && index + 1 < argc) {
@@ -144,6 +150,13 @@ static void on_activate(GtkApplication *application, gpointer user_data)
     for (guint index = 0; index < state->options.open_paths->len; index++) {
         const char *path = g_ptr_array_index(state->options.open_paths, index);
         igi_gtk_window_open_path(state->window, path);
+    }
+    if (state->options.script_type != NULL &&
+        !igi_gtk_window_set_script_type(state->window, state->options.script_type)) {
+        fprintf(stderr, "igi1vm-gui: unknown script type '%s'\n",
+                state->options.script_type);
+        g_application_quit(G_APPLICATION(state->application));
+        return;
     }
     if (state->options.run_after_open) {
         GtkWindow *window = igi_gtk_window_widget(state->window);

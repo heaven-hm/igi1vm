@@ -54,6 +54,45 @@ int igi_runtime_kind_is_playable(const char *kind)
     return kind != NULL && strcmp(kind, "game") == 0;
 }
 
+/* The section keys each kind needs for the runtime to show it: a human model
+ * and view, a sound asset, a status message id, the script path, a model and
+ * its container, the HUD weapon, or the playable mission level. */
+const char *const *igi_runtime_kind_keys(const char *kind)
+{
+    static const char *const model_keys[] = {
+        "asset", "model_dir", "model_file", NULL
+    };
+    static const char *const human_keys[] = {
+        "asset", "model_dir", "model_file", "view", "anim", NULL
+    };
+    static const char *const hud_keys[] = {
+        "weapon", "ammo", "mag", "health", NULL
+    };
+    static const char *const sound_keys[] = { "asset", NULL };
+    static const char *const script_keys[] = {
+        "script", "asset", "model_dir", "model_file", NULL
+    };
+    static const char *const status_keys[] = { "asset", NULL };
+    static const char *const game_keys[] = { "level", NULL };
+    if (kind == NULL)
+        return NULL;
+    if (strcmp(kind, "model") == 0)
+        return model_keys;
+    if (strcmp(kind, "human") == 0)
+        return human_keys;
+    if (strcmp(kind, "hud") == 0)
+        return hud_keys;
+    if (strcmp(kind, "sound") == 0)
+        return sound_keys;
+    if (strcmp(kind, "script") == 0)
+        return script_keys;
+    if (strcmp(kind, "status") == 0)
+        return status_keys;
+    if (strcmp(kind, "game") == 0)
+        return game_keys;
+    return NULL;
+}
+
 static void set_message(char *message, size_t size, const char *text)
 {
     if (message != NULL && size > 0)
@@ -601,6 +640,167 @@ int igi_runtime_model_pack_identity(const char *file_path,
     return have_asset ? 1 : 0;
 }
 
+/* The game's own human body skeleton: the model the third-person player
+ * object is built on.  Its container is the game's LEVEL1 container (the
+ * skeleton is not in location0.MTP). */
+#define HUMAN_DEFAULT_SKELETON "000_01_1"
+#define HUMAN_DEFAULT_DIR "LOCAL:MISSIONS/location0/LEVEL1/"
+#define HUMAN_DEFAULT_FILE "LEVEL1"
+
+static int is_kind_word_character(unsigned char character)
+{
+    return (character >= 'a' && character <= 'z') ||
+           (character >= 'A' && character <= 'Z') ||
+           (character >= '0' && character <= '9') || character == '_';
+}
+
+/* 1 for a model key token: letters, digits and underscores with at least one
+ * underscore (e.g. 000_01_1, 108_04_1). */
+static int is_script_model_token(const char *token, size_t length)
+{
+    if (length < 3)
+        return 0;
+    int has_underscore = 0;
+    for (size_t index = 0; index < length; index++) {
+        if (!is_kind_word_character((unsigned char)token[index]))
+            return 0;
+        if (token[index] == '_')
+            has_underscore = 1;
+    }
+    return has_underscore;
+}
+
+/* 1 for a status message resource id: uppercase letters, digits and
+ * underscores, at least one underscore and one letter (e.g.
+ * SECURITYBUILDING_TITLE, CAMERASOFFLINE_1MIN). */
+static int is_message_id_token(const char *token, size_t length)
+{
+    if (length < 4)
+        return 0;
+    int has_underscore = 0;
+    int has_letter = 0;
+    for (size_t index = 0; index < length; index++) {
+        unsigned char character = (unsigned char)token[index];
+        if (character == '_') {
+            has_underscore = 1;
+            continue;
+        }
+        if (character >= '0' && character <= '9')
+            continue;
+        if (character >= 'A' && character <= 'Z') {
+            has_letter = 1;
+            continue;
+        }
+        return 0;
+    }
+    return has_underscore && has_letter;
+}
+
+/* The first quoted token after `anchor` in `script_text` that `accept`s. */
+static int quoted_token_after(const char *script_text, const char *anchor,
+                              int (*accept)(const char *, size_t), char *value,
+                              size_t value_size)
+{
+    if (value != NULL && value_size > 0)
+        value[0] = '\0';
+    if (script_text == NULL || anchor == NULL || anchor[0] == '\0')
+        return 0;
+    const char *cursor = strstr(script_text, anchor);
+    if (cursor == NULL)
+        return 0;
+    cursor += strlen(anchor);
+    for (;;) {
+        cursor = strchr(cursor, '"');
+        if (cursor == NULL)
+            return 0;
+        cursor++;
+        const char *end = strchr(cursor, '"');
+        if (end == NULL)
+            return 0;
+        size_t length = (size_t)(end - cursor);
+        if (accept(cursor, length)) {
+            if (value != NULL && value_size > 0) {
+                if (length >= value_size)
+                    length = value_size - 1;
+                memcpy(value, cursor, length);
+                value[length] = '\0';
+            }
+            return 1;
+        }
+        cursor = end + 1;
+    }
+}
+
+/* The model a human task in the script names (HumanSoldier / HumanPlayer). */
+static int script_human_model(const char *script_text, char *asset,
+                              size_t asset_size)
+{
+    if (asset != NULL && asset_size > 0)
+        asset[0] = '\0';
+    if (script_text == NULL)
+        return 0;
+    if (quoted_token_after(script_text, "\"HumanSoldier\"",
+                           is_script_model_token, asset, asset_size))
+        return 1;
+    return quoted_token_after(script_text, "\"HumanPlayer\"",
+                              is_script_model_token, asset, asset_size);
+}
+
+/* The message id a StatusMessage task in the script names. */
+static int script_message_id(const char *script_text, char *message,
+                             size_t message_size)
+{
+    if (message != NULL && message_size > 0)
+        message[0] = '\0';
+    if (script_text == NULL || strstr(script_text, "\"StatusMessage\"") == NULL)
+        return 0;
+    return quoted_token_after(script_text, "\"StatusMessage\"",
+                              is_message_id_token, message, message_size);
+}
+
+/* 1 when the relative path runs through a LEVELn folder or is a model pack:
+ * only then does the path name the container the model lives in. */
+static int path_level_container(const char *relative_path, char *directory,
+                                size_t directory_size, char *container,
+                                size_t container_size)
+{
+    if (directory != NULL && directory_size > 0)
+        directory[0] = '\0';
+    if (container != NULL && container_size > 0)
+        container[0] = '\0';
+    if (relative_path == NULL || relative_path[0] == '\0')
+        return 0;
+    const char *level = NULL;
+    for (const char *cursor = relative_path; *cursor != '\0'; cursor++) {
+        if ((cursor[0] == 'L' || cursor[0] == 'l') &&
+            (cursor[1] == 'E' || cursor[1] == 'e') &&
+            (cursor[2] == 'V' || cursor[2] == 'v') &&
+            (cursor[3] == 'E' || cursor[3] == 'e') &&
+            (cursor[4] == 'L' || cursor[4] == 'l') &&
+            cursor[5] >= '0' && cursor[5] <= '9') {
+            level = cursor;
+            break;
+        }
+    }
+    if (level == NULL && !(ends_with_ci(relative_path, ".mtp") ||
+                           ends_with_ci(relative_path, ".res")))
+        return 0;
+    relative_model_dir(relative_path, directory, directory_size);
+    if (level != NULL) {
+        const char *end = level + 5;
+        while (*end >= '0' && *end <= '9')
+            end++;
+        size_t length = (size_t)(end - level);
+        if (length >= container_size)
+            length = container_size - 1;
+        memcpy(container, level, length);
+        container[length] = '\0';
+    } else {
+        file_stem(relative_path, container, container_size);
+    }
+    return 1;
+}
+
 static int write_section_value(const char *ini_path, const char *section,
                                const char *key, const char *value)
 {
@@ -623,32 +823,93 @@ int igi_runtime_section_prepare_identity(const char *ini_path,
      * default; refuse it instead of letting the default decide the run. */
     if (igi_runtime_kind_find(kind) == NULL)
         return 0;
+    char previous_kind[64];
+    previous_kind[0] = '\0';
+    if (!igi_gtk_settings_read_value(ini_path, section, "kind", previous_kind,
+                                     sizeof(previous_kind)))
+        previous_kind[0] = '\0';
     if (!igi_runtime_section_switch(ini_path, section, kind))
         return 0;
 
+    /* Only the script kind runs the compiled image as a viewer script: the
+     * other kinds drive their own natives from the values below, and a
+     * definition script (a human or weapon script) is not a viewer script. */
     char script_value[IGI_GTK_PATH_CHARS + 16];
-    if (relative_script != NULL && relative_script[0] != '\0')
+    if (strcmp(kind, "script") == 0 && relative_script != NULL &&
+        relative_script[0] != '\0')
         snprintf(script_value, sizeof(script_value), "LOCAL:%s", relative_script);
     else
         script_value[0] = '\0';
     if (!write_section_value(ini_path, section, "script", script_value))
         return 0;
-    /* Clear every presentation key before the file supplies its own, so a
-     * previous run or an ini default cannot decide what the run shows. */
-    if (!write_section_value(ini_path, section, "asset", ""))
-        return 0;
-    if (!write_section_value(ini_path, section, "model_dir", ""))
-        return 0;
-    if (!write_section_value(ini_path, section, "model_file", ""))
-        return 0;
-    if (!write_section_value(ini_path, section, "level", ""))
-        return 0;
+    /* A kind change clears the previous kind's presentation keys, so a
+     * previous run or an ini default cannot decide what this run shows.  When
+     * the kind stays, the section's own values are kept (the Settings form
+     * writes them) and only a value the file names overrides them. */
+    if (strcmp(previous_kind, kind) != 0) {
+        if (!write_section_value(ini_path, section, "asset", "") ||
+            !write_section_value(ini_path, section, "model_dir", "") ||
+            !write_section_value(ini_path, section, "model_file", "") ||
+            !write_section_value(ini_path, section, "view", "") ||
+            !write_section_value(ini_path, section, "anim", "") ||
+            !write_section_value(ini_path, section, "level", ""))
+            return 0;
+    }
 
     char asset[IGI_GTK_INI_VALUE_CHARS] = "";
     char model_dir[IGI_GTK_PATH_CHARS + 16] = "";
     char model_file[IGI_GTK_INI_VALUE_CHARS] = "";
     char level[24] = "";
-    if (strcmp(kind, "sound") == 0) {
+    if (strcmp(kind, "human") == 0) {
+        char existing_asset[IGI_GTK_INI_VALUE_CHARS] = "";
+        int has_asset = script_human_model(script_text, asset, sizeof(asset));
+        if (!has_asset) {
+            has_asset = igi_gtk_settings_read_value(ini_path, section, "asset",
+                                                    existing_asset,
+                                                    sizeof(existing_asset)) &&
+                        existing_asset[0] != '\0';
+            if (has_asset)
+                snprintf(asset, sizeof(asset), "%s", existing_asset);
+        }
+        if (!has_asset)
+            snprintf(asset, sizeof(asset), "%s", HUMAN_DEFAULT_SKELETON);
+        if (!write_section_value(ini_path, section, "asset", asset))
+            return 0;
+        char view[32] = "";
+        int has_view = igi_gtk_settings_read_value(ini_path, section, "view",
+                                                   view, sizeof(view));
+        if (!has_view || (strcmp(view, "first") != 0 &&
+                          strcmp(view, "third") != 0)) {
+            if (!write_section_value(ini_path, section, "view", "third"))
+                return 0;
+        }
+        char anim[16] = "";
+        if (!igi_gtk_settings_read_value(ini_path, section, "anim", anim,
+                                         sizeof(anim)) ||
+            anim[0] == '\0') {
+            if (!write_section_value(ini_path, section, "anim", "2"))
+                return 0;
+        }
+        if (!path_level_container(relative_script, model_dir, sizeof(model_dir),
+                                  model_file, sizeof(model_file))) {
+            char existing_dir[IGI_GTK_INI_VALUE_CHARS] = "";
+            if (!igi_gtk_settings_read_value(ini_path, section, "model_dir",
+                                             existing_dir,
+                                             sizeof(existing_dir)) ||
+                existing_dir[0] == '\0') {
+                snprintf(model_dir, sizeof(model_dir), "%s", HUMAN_DEFAULT_DIR);
+                snprintf(model_file, sizeof(model_file), "%s", HUMAN_DEFAULT_FILE);
+            }
+        }
+        if (model_dir[0] != '\0' &&
+            (!write_section_value(ini_path, section, "model_dir", model_dir) ||
+             !write_section_value(ini_path, section, "model_file", model_file)))
+            return 0;
+    } else if (strcmp(kind, "status") == 0) {
+        if (script_message_id(script_text, asset, sizeof(asset)) &&
+            !write_section_value(ini_path, section, "asset", asset))
+            return 0;
+    } else if (strcmp(kind, "sound") == 0) {
         if (!igi_runtime_string_argument_from_script(script_text, "DefineSound",
                                                      asset, sizeof(asset)))
             igi_runtime_string_argument_from_script(script_text, "Sound_PlayName",
@@ -668,17 +929,19 @@ int igi_runtime_section_prepare_identity(const char *ini_path,
                 return 0;
             if (!write_section_value(ini_path, section, "model_file", model_file))
                 return 0;
-        } else if (relative_script != NULL && relative_script[0] != '\0') {
+        } else if (relative_script != NULL && relative_script[0] != '\0' &&
+                   path_level_container(relative_script, model_dir,
+                                        sizeof(model_dir), model_file,
+                                        sizeof(model_file))) {
             /* A model script names its model by the file itself. */
             file_stem(relative_script, asset, sizeof(asset));
-            relative_model_dir(relative_script, model_dir, sizeof(model_dir));
             if (asset[0] != '\0' &&
                 !write_section_value(ini_path, section, "asset", asset))
                 return 0;
             if (model_dir[0] != '\0' &&
                 !write_section_value(ini_path, section, "model_dir", model_dir))
                 return 0;
-            if (!write_section_value(ini_path, section, "model_file", asset))
+            if (!write_section_value(ini_path, section, "model_file", model_file))
                 return 0;
         }
     } else if (strcmp(kind, "game") == 0) {

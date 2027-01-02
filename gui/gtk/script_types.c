@@ -20,6 +20,7 @@ static const IgiScriptType script_types[] = {
     { "Map/Level", "script", "Level script view (script asset)" },
     { "Config", "script", "Config script view" },
     { "Game", "game", "Playable mode (level boot)" },
+    { "Status", "status", "Status message view" },
     { "Script/misc", "script", "Script view" },
 };
 

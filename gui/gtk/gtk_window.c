@@ -631,6 +631,38 @@ static void script_type_apply(IgiGtkWindow *self, int index, int write_ini)
     }
 }
 
+static int text_matches_ci(const char *left, const char *right)
+{
+    if (left == NULL || right == NULL)
+        return 0;
+    while (*left != '\0' && *right != '\0') {
+        char a = *left >= 'A' && *left <= 'Z' ? (char)(*left + 32) : *left;
+        char b = *right >= 'A' && *right <= 'Z' ? (char)(*right + 32) : *right;
+        if (a != b)
+            return 0;
+        left++;
+        right++;
+    }
+    return *left == '\0' && *right == '\0';
+}
+
+int igi_gtk_window_set_script_type(IgiGtkWindow *window, const char *name)
+{
+    if (window == NULL || name == NULL || name[0] == '\0')
+        return 0;
+    for (int index = 0; index < igi_script_type_count(); index++) {
+        const IgiScriptType *type = igi_script_type_at(index);
+        if (type == NULL)
+            continue;
+        if (text_matches_ci(type->kind, name) ||
+            text_matches_ci(type->label, name)) {
+            script_type_apply(window, index, 1);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* The weapon image's DefineWeaponType arguments name the weapon the game's
  * WeaponType_Find / WeaponType_FindByKey look up.  Point the active viewer
  * section's weapon at that weapon so the Weapon section presents this image's
@@ -1481,10 +1513,11 @@ static int runtime_screen_start(IgiGtkWindow *self)
         return 0;
     }
     char weapon[16] = "";
-    igi_runtime_section_prepare_run(ini_path, self->runtime_section,
-                                    self->script_kind, relative,
-                                    tab->document.image_path, weapon,
-                                    sizeof(weapon));
+    if (strcmp(self->script_kind, "hud") == 0)
+        igi_runtime_section_prepare_run(ini_path, self->runtime_section,
+                                        self->script_kind, relative,
+                                        tab->document.image_path, weapon,
+                                        sizeof(weapon));
     if (weapon[0] != '\0')
         snprintf(self->runtime_summary, sizeof(self->runtime_summary),
                  "[%s] %s   weapon %s   %s", self->runtime_section,

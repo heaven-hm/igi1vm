@@ -461,9 +461,28 @@ int main(int argc, char **argv)
           "an AI script is auto-detected as AI");
     CHECK(igi_script_type_for_path("/tmp/unknown.qvm") == igi_script_type_count() - 1,
           "an unknown script falls back to Script/misc");
-    CHECK(igi_script_kind_count() >= 6 &&
+    CHECK(igi_script_kind_count() == 7 &&
               igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
           "the Settings kind list carries the section kinds");
+    CHECK(igi_script_type_for_kind("status") >= 0 &&
+              strcmp(igi_script_type_at(igi_script_type_for_kind("status"))->kind,
+                     "status") == 0,
+          "a Status script type selects the status message kind");
+    {
+        int all_kinds_listed = 1;
+        for (int index = 0; index < igi_script_kind_count(); index++) {
+            const char *kind = igi_script_kind_at(index);
+            if (kind == NULL || igi_runtime_kind_find(kind) == NULL)
+                all_kinds_listed = 0;
+        }
+        CHECK(all_kinds_listed,
+              "the script type kinds are the runtime's kind catalog");
+        CHECK(igi_runtime_kind_keys("human") != NULL &&
+                  igi_runtime_kind_keys("human")[0] != NULL &&
+                  igi_runtime_kind_keys("status") != NULL &&
+                  igi_runtime_kind_keys("nonsense") == NULL,
+              "a kind names the keys it needs");
+    }
     {
         int types_dispatch = 1;
         for (int index = 0; index < igi_script_type_count(); index++) {
@@ -808,8 +827,8 @@ int main(int argc, char **argv)
               "a sound script's sound is the one its DefineSound names");
         CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "script",
                                           run_value, sizeof(run_value)) == 1 &&
-                  strcmp(run_value, "LOCAL:COMMON/SOUNDS/SOUNDS.QVM") == 0,
-              "the sound run runs the sound script");
+                  run_value[0] == '\0',
+              "the sound run runs no viewer script; it plays the named sound");
         CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "model_dir",
                                           run_value, sizeof(run_value)) == 1 &&
                   run_value[0] == '\0',
@@ -832,7 +851,7 @@ int main(int argc, char **argv)
                   run_value[0] == '\0',
               "a level script runs itself and leaves the model default cleared");
 
-        /* a human script selects the human view and clears the model default */
+        /* a human script selects the human view with the skeleton and view */
         const char *human_text =
             "DefineHumanPlayerGeneral(1.75, 17.5, 27, 0.5, 0.85, 0.85, 0.25, 3.0);\n";
         CHECK(igi_runtime_section_prepare_identity(
@@ -844,8 +863,45 @@ int main(int argc, char **argv)
                   strcmp(run_value, "human") == 0 &&
                   igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
                                               run_value, sizeof(run_value)) == 1 &&
-                  run_value[0] == '\0',
-              "a human script selects the human view without a model default");
+                  strcmp(run_value, "000_01_1") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "view",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "third") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "model_dir",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "LOCAL:MISSIONS/location0/LEVEL1/") == 0,
+              "a human script selects the human view with the skeleton and view");
+
+        /* a mission script names the status message a task shows */
+        const char *status_text =
+            "Task_New(4010, \"StatusMessage\", \"\", 1.0, \"nTick == 60\", "
+            "\"CAMERASOFFLINE_1MIN\", \"\", \"message\", FALSE);\n";
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "status",
+                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM",
+                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM", status_text,
+                  identity_summary, sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "CAMERASOFFLINE_1MIN") == 0,
+              "a status run shows the message id its task names");
+
+        /* a human mission script names the skeleton it shows */
+        const char *human_soldier_text =
+            "Task_New(1505, \"HumanSoldier\", \"\", 0, \"000_01_1\", 1, 0);\n";
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "human",
+                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM",
+                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM",
+                  human_soldier_text, identity_summary,
+                  sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "000_01_1") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "model_dir",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "LOCAL:MISSIONS/location0/LEVEL1/") == 0,
+              "a human mission script names the skeleton and its container");
 
         /* a model pack names the model it contains, its directory and container */
         const char *pack_path = "/tmp/igi1vm_gtk_model_pack.mtp";
@@ -878,6 +934,20 @@ int main(int argc, char **argv)
                   strcmp(run_value, "location0") == 0,
               "a model pack's directory and container come from the pack");
         remove(pack_path);
+
+        /* a value the file does not name keeps the section's own (Settings) */
+        write_text(identity_ini,
+                   "[viewer]\nkind = model\nasset = switch\n"
+                   "model_dir = LOCAL:MISSIONS/location0/COMMON/\n"
+                   "model_file = location0\n");
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "model", "config.qvm",
+                  "/games/IGI/config.qvm", config_text, identity_summary,
+                  sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "switch") == 0,
+              "a value the file does not name keeps the section's own value");
 
         /* a kind the runtime does not dispatch is refused, not defaulted */
         CHECK(igi_runtime_section_prepare_identity(
