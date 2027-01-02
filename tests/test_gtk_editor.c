@@ -449,17 +449,43 @@ int main(int argc, char **argv)
           "a sounds script is auto-detected as Sound");
     CHECK(igi_script_type_for_path("/games/IGI/config.qvm") == 7,
           "config.qvm is auto-detected as Config");
-    CHECK(igi_script_type_for_path("/games/IGI/MISSIONS/location0/LEVEL12/MISSION.QVM") == 6,
-          "a level mission script is auto-detected as Map/Level");
+    CHECK(igi_script_type_for_path("/games/IGI/MISSIONS/location0/LEVEL12/MISSION.QVM") == 6 &&
+              strcmp(igi_script_type_at(6)->kind, "script") == 0,
+          "a level mission script is auto-detected as Map/Level (script view)");
     CHECK(igi_script_type_for_path("/games/IGI/humanplayer/humanplayer.qvm") == 4,
           "a human script is auto-detected as Human");
     CHECK(igi_script_type_for_path("/games/IGI/COMMON/AI/SETTINGS.QVM") == 2,
           "an AI script is auto-detected as AI");
     CHECK(igi_script_type_for_path("/tmp/unknown.qvm") == igi_script_type_count() - 1,
           "an unknown script falls back to Script/misc");
-    CHECK(igi_script_kind_count() >= 6 &&
+    CHECK(igi_script_kind_count() == 7 &&
               igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
           "the Settings kind list carries the section kinds");
+    {
+        /* Every Script Type selects a kind the runtime dispatches, and the
+         * kinds it lists are exactly the runtime's own. */
+        int types_dispatch = 1;
+        for (int index = 0; index < igi_script_type_count(); index++) {
+            const IgiScriptType *type = igi_script_type_at(index);
+            if (type == NULL || igi_runtime_kind_find(type->kind) == NULL)
+                types_dispatch = 0;
+        }
+        CHECK(types_dispatch,
+              "every script type selects a kind the runtime dispatches");
+        CHECK(igi_script_type_for_kind("status") >= 0 &&
+                  strcmp(igi_script_type_at(igi_script_type_for_kind("status"))->kind,
+                         "status") == 0,
+              "a Status script type selects the status message kind");
+        int status_in_types = igi_script_type_for_kind("status") >= 0;
+        int all_kinds_listed = 1;
+        for (int index = 0; index < igi_script_kind_count(); index++) {
+            const char *kind = igi_script_kind_at(index);
+            if (kind == NULL || igi_runtime_kind_find(kind) == NULL)
+                all_kinds_listed = 0;
+        }
+        CHECK(status_in_types && all_kinds_listed,
+              "the script type kinds are the runtime's kind catalog");
+    }
 
     const char *rt_ini_path = "/tmp/igi1vm_gtk_runtime.ini";
     const char *rt_game_dir = "/tmp/igi1vm_gtk_game";
@@ -542,7 +568,7 @@ int main(int argc, char **argv)
     int saw_sound = 0;
     int saw_script = 0;
     int saw_game = 0;
-    int saw_config = 0;
+    int saw_status = 0;
     int labels_present = 1;
     for (int index = 0; index < igi_runtime_kind_count(); index++) {
         const IgiRuntimeKind *kind = igi_runtime_kind_at(index);
@@ -563,16 +589,24 @@ int main(int argc, char **argv)
             saw_script = 1;
         else if (strcmp(kind->kind, "game") == 0)
             saw_game = 1;
-        else if (strcmp(kind->kind, "config") == 0)
-            saw_config = 1;
+        else if (strcmp(kind->kind, "status") == 0)
+            saw_status = 1;
     }
     CHECK(saw_model && saw_human && saw_hud && saw_sound && saw_script &&
-              saw_game && saw_config,
-          "the catalog carries model, human, hud, sound, script, game and config");
+              saw_game && saw_status,
+          "the catalog carries every kind the runtime dispatches");
     CHECK(labels_present, "every section kind has a non-empty label");
     CHECK(igi_runtime_kind_find("nonsense") == NULL &&
               igi_runtime_kind_find("hud") != NULL,
           "an unknown kind is not in the catalog");
+    CHECK(igi_runtime_kind_find("map") == NULL &&
+              igi_runtime_kind_find("config") == NULL,
+          "the catalog lists no kind the runtime does not dispatch");
+    CHECK(igi_runtime_kind_keys("human") != NULL &&
+              igi_runtime_kind_keys("human")[0] != NULL,
+          "a kind names the keys it needs");
+    CHECK(igi_runtime_kind_keys("nonsense") == NULL,
+          "an unknown kind needs no keys");
     CHECK(igi_runtime_kind_is_playable("game") == 1 &&
               igi_runtime_kind_is_playable("hud") == 0 &&
               igi_runtime_kind_is_playable(NULL) == 0,
@@ -730,6 +764,180 @@ int main(int argc, char **argv)
         remove(weapon_qvm);
         remove(plain_qsc);
         remove(plain_qvm);
+    }
+
+    /* Every kind's run section carries the values the kind needs, taken from
+     * the file being run; a value the file does not name keeps the section's. */
+    {
+        const char *kind_ini = "/tmp/igi1vm_gtk_kind_values.ini";
+        const char *kind_pack = "/tmp/igi1vm_gtk_pack.mtp";
+        const char *kind_weapon_qsc = "/tmp/igi1vm_gtk_kind_weapon.qsc";
+        const char *kind_weapon_qvm = "/tmp/igi1vm_gtk_kind_weapon.qvm";
+        char kind_summary[IGI_GTK_INI_VALUE_CHARS] = "";
+        char kind_weapon[16] = "";
+        char kind_value[IGI_GTK_INI_VALUE_CHARS] = "";
+        remove(kind_ini);
+        remove(kind_pack);
+        remove(kind_weapon_qsc);
+        remove(kind_weapon_qvm);
+        write_text(kind_ini,
+                   "[viewer]\nkind = script\n\n[runtime]\ngame_path = ${IGI_GAME_PATH}\n");
+
+        const char *human_script =
+            "Task_New(1505, \"HumanSoldier\", \"\", 22683652.0, 0, \"000_01_1\", 1, 0, -1);\n";
+        CHECK(igi_runtime_section_prepare_kind(
+                  kind_ini, "viewer", "human",
+                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM", NULL,
+                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM", human_script,
+                  kind_weapon, sizeof(kind_weapon), kind_summary,
+                  sizeof(kind_summary)) == 1,
+              "a human run prepares its section");
+        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
+                                          sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "000_01_1") == 0,
+              "the human section names the skeleton the script uses");
+        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "view", kind_value,
+                                          sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "third") == 0,
+              "the human section carries a view");
+        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "model_dir", kind_value,
+                                          sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "LOCAL:MISSIONS/location0/LEVEL1/") == 0 &&
+                  igi_gtk_settings_read_value(kind_ini, "viewer", "model_file",
+                                              kind_value,
+                                              sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "LEVEL1") == 0,
+              "the human section names the container the model lives in");
+
+        const char *sound_script =
+            "DefineGroup(\"GUN SHOTS\", DefineSound(\"ak47_loop\", \"AK47_LOOP\", 0));\n";
+        CHECK(igi_runtime_section_prepare_kind(
+                  kind_ini, "viewer", "sound", "COMMON/SOUNDS/SOUNDS.QVM", NULL,
+                  "/games/IGI/COMMON/SOUNDS/SOUNDS.QVM", sound_script,
+                  kind_weapon, sizeof(kind_weapon), kind_summary,
+                  sizeof(kind_summary)) == 1,
+              "a sound run prepares its section");
+        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
+                                          sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "ak47_loop") == 0 &&
+                  igi_gtk_settings_read_value(kind_ini, "viewer", "script",
+                                              kind_value,
+                                              sizeof(kind_value)) == 1 &&
+                  kind_value[0] == '\0',
+              "the sound section names the DefineSound asset and runs no script");
+
+        const char *status_script =
+            "Task_New(4010, \"StatusMessage\", \"\", 1.0, \"nTick == 60\", "
+            "\"CAMERASOFFLINE_1MIN\", \"\", \"message\", FALSE);\n";
+        CHECK(igi_runtime_section_prepare_kind(
+                  kind_ini, "viewer", "status",
+                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM", NULL,
+                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM", status_script,
+                  kind_weapon, sizeof(kind_weapon), kind_summary,
+                  sizeof(kind_summary)) == 1,
+              "a status run prepares its section");
+        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
+                                          sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "CAMERASOFFLINE_1MIN") == 0,
+              "the status section names the message id the task shows");
+
+        const char *model_script =
+            "Task_New(1, \"EditRigidObj\", \"Model\", \"108_04_1\");\n";
+        CHECK(igi_runtime_section_prepare_kind(
+                  kind_ini, "viewer", "model",
+                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM", NULL,
+                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM", model_script,
+                  kind_weapon, sizeof(kind_weapon), kind_summary,
+                  sizeof(kind_summary)) == 1,
+              "a model run prepares its section");
+        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
+                                          sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "108_04_1") == 0 &&
+                  igi_gtk_settings_read_value(kind_ini, "viewer", "model_file",
+                                              kind_value,
+                                              sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "LEVEL1") == 0,
+              "the model section names the model and its container");
+
+        FILE *kind_pack_stream = fopen(kind_pack, "wb");
+        if (kind_pack_stream != NULL) {
+            fwrite("MAP\0MODS\0\0mapcomputer\0", 1, 22, kind_pack_stream);
+            fclose(kind_pack_stream);
+        }
+        CHECK(igi_runtime_section_prepare_kind(
+                  kind_ini, "viewer", "model",
+                  "LOCAL:MISSIONS/location0/COMMON/location0.MTP", NULL, kind_pack,
+                  "Task_New(1);\n", kind_weapon, sizeof(kind_weapon), kind_summary,
+                  sizeof(kind_summary)) == 1,
+              "a model pack run prepares its section");
+        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
+                                          sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "mapcomputer") == 0,
+              "the model pack section names the model the container holds");
+        remove(kind_pack);
+
+        write_text(kind_weapon_qsc,
+                   "DefineWeaponType(3, \"WEAPON_ID_DESERTEAGLE\", \"DEagle\", "
+                   "0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
+                   "0, 0, 0, 0, 0, 0, \"106_01_1\");\n");
+        char kind_image_message[IGI_GTK_MESSAGE_CHARS] = "";
+        int kind_weapon_compiled =
+            igi1vm_compile_qsc(kind_weapon_qsc, kind_weapon_qvm, kind_image_message,
+                               sizeof(kind_image_message)) == IGI1VM_OK;
+        CHECK(igi_runtime_section_prepare_kind(
+                  kind_ini, "viewer", "hud", "WEAPONS/DESERTEAGLE/WEAPON.QVM",
+                  kind_weapon_qvm, kind_weapon_qsc, "DefineWeaponType(3);\n",
+                  kind_weapon, sizeof(kind_weapon), kind_summary,
+                  sizeof(kind_summary)) == 1 &&
+                  kind_weapon_compiled && strcmp(kind_weapon, "3") == 0,
+              "a hud run prepares its section with the weapon the image defines");
+        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "weapon", kind_value,
+                                          sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "3") == 0 &&
+                  igi_gtk_settings_read_value(kind_ini, "viewer", "script",
+                                              kind_value,
+                                              sizeof(kind_value)) == 1 &&
+                  kind_value[0] == '\0',
+              "the hud section names its weapon and no viewer script");
+
+        const char *mission_script =
+            "DefineMission(3, \"Mission 3 Name\", \"\", \"\", 2, "
+            "\"missions/location0/level3\");\n";
+        CHECK(igi_runtime_section_prepare_kind(
+                  kind_ini, "viewer", "game", "MISSIONS/location0/LEVEL3/MISSION.QVM",
+                  NULL, "/games/IGI/MISSIONS/location0/LEVEL3/MISSION.QVM",
+                  mission_script, kind_weapon, sizeof(kind_weapon), kind_summary,
+                  sizeof(kind_summary)) == 1,
+              "a game run prepares its section");
+        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "level", kind_value,
+                                          sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "3") == 0 &&
+                  igi_gtk_settings_read_value(kind_ini, "viewer", "script",
+                                              kind_value,
+                                              sizeof(kind_value)) == 1 &&
+                  kind_value[0] == '\0',
+              "the game section names its mission level and runs no viewer script");
+
+        CHECK(igi_runtime_section_prepare_kind(
+                  kind_ini, "viewer", "nonsense", NULL, NULL, NULL, NULL,
+                  kind_weapon, sizeof(kind_weapon), kind_summary,
+                  sizeof(kind_summary)) == 0,
+              "a kind the runtime does not dispatch prepares no section");
+
+        write_text(kind_ini,
+                   "[viewer]\nkind = sound\nasset = colt_shot_1\n\n[runtime]\n");
+        CHECK(igi_runtime_section_prepare_kind(
+                  kind_ini, "viewer", "sound", "config.qvm", NULL,
+                  "/games/IGI/config.qvm", "GOStart(0);\n", kind_weapon,
+                  sizeof(kind_weapon), kind_summary, sizeof(kind_summary)) == 1 &&
+                  igi_gtk_settings_read_value(kind_ini, "viewer", "asset",
+                                              kind_value,
+                                              sizeof(kind_value)) == 1 &&
+                  strcmp(kind_value, "colt_shot_1") == 0,
+              "a value the file does not name keeps the section's own value");
+        remove(kind_ini);
+        remove(kind_weapon_qsc);
+        remove(kind_weapon_qvm);
     }
 
     /* The window must stay up with a broken script's compile error visible. */

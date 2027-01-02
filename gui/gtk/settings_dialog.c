@@ -192,6 +192,45 @@ static void settings_build_kinds(IgiSettingsState *state, const IgiGtkIniRow *ro
     }
 }
 
+/* The keys the section's kind needs that the ini does not hold yet: shown as
+ * empty rows so the value the kind needs (a human's skeleton and view, a
+ * sound's asset, a status message id, a model and its container, the HUD
+ * weapon, a level) can be set here and reaches the run. */
+static void settings_add_kind_keys(IgiSettingsState *state,
+                                   const IgiGtkIniRow *rows, int count,
+                                   const char *section, const char *kind,
+                                   int *grid_row)
+{
+    const char *const *keys = igi_runtime_kind_keys(kind);
+    if (keys == NULL || section == NULL || section[0] == '\0')
+        return;
+    for (int key_index = 0; keys[key_index] != NULL; key_index++) {
+        int present = 0;
+        for (int row = 0; row < count; row++)
+            if (strcmp(rows[row].section, section) == 0 &&
+                strcmp(rows[row].key, keys[key_index]) == 0) {
+                present = 1;
+                break;
+            }
+        if (present || state->entry_count + 2 >= IGI_GTK_INI_MAX_ROWS)
+            continue;
+        GtkWidget *key_label = gtk_label_new(keys[key_index]);
+        gtk_label_set_xalign(GTK_LABEL(key_label), 0.0f);
+        gtk_widget_set_hexpand(key_label, FALSE);
+        gtk_grid_attach(GTK_GRID(state->grid), key_label, 0, *grid_row, 1, 1);
+        GtkWidget *entry = gtk_entry_new();
+        gtk_widget_set_hexpand(entry, TRUE);
+        gtk_grid_attach(GTK_GRID(state->grid), entry, 1, *grid_row, 1, 1);
+        IgiSettingsEntry *item = &state->entries[state->entry_count++];
+        item->entry = entry;
+        item->kind_dropdown = NULL;
+        snprintf(item->section, sizeof(item->section), "%s", section);
+        snprintf(item->key, sizeof(item->key), "%s", keys[key_index]);
+        item->original[0] = '\0';
+        (*grid_row)++;
+    }
+}
+
 static void settings_load_rows(IgiSettingsState *state)
 {
     settings_clear_grid(state);
@@ -211,6 +250,11 @@ static void settings_load_rows(IgiSettingsState *state)
     int grid_row = 0;
     for (int index = 0; index < count; index++) {
         if (strcmp(rows[index].section, previous_section) != 0) {
+            if (previous_section[0] != '\0')
+                settings_add_kind_keys(
+                    state, rows, count, previous_section,
+                    settings_existing_kind(rows, count, previous_section),
+                    &grid_row);
             char heading[128];
             snprintf(heading, sizeof(heading), "[%s]", rows[index].section);
             GtkWidget *title = gtk_label_new(heading);
@@ -262,6 +306,10 @@ static void settings_load_rows(IgiSettingsState *state)
         snprintf(item->original, sizeof(item->original), "%s", rows[index].value);
         grid_row++;
     }
+    if (previous_section[0] != '\0')
+        settings_add_kind_keys(
+            state, rows, count, previous_section,
+            settings_existing_kind(rows, count, previous_section), &grid_row);
     gtk_label_set_text(GTK_LABEL(state->status_label), "");
 }
 

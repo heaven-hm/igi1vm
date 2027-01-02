@@ -25,6 +25,11 @@ GtkWindow *igi_gtk_window_widget(IgiGtkWindow *window);
 /* Open a .qsc/.qas source or a .qvm image into the editor. */
 gboolean igi_gtk_window_open_path(IgiGtkWindow *window, const char *path);
 
+/* Select the Script Type by kind (e.g. "human") or label (e.g. "Human"):
+ * applies it and writes the kind into the active [viewer] section.  Returns 1
+ * when a script type matched. */
+int igi_gtk_window_set_script_type(IgiGtkWindow *window, const char *name);
+
 /* Apply and persist the dark/light theme. */
 void igi_gtk_window_set_theme(IgiGtkWindow *window, const char *theme);
 const char *igi_gtk_window_theme(IgiGtkWindow *window);

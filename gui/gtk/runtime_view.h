@@ -24,6 +24,12 @@ const IgiRuntimeKind *igi_runtime_kind_find(const char *kind);
  * window is closed or the VM is stopped). */
 int igi_runtime_kind_is_playable(const char *kind);
 
+/* The section keys `kind` needs for the runtime to show it (asset/model_dir/
+ * model_file for model and human, view/anim for human, weapon/ammo/mag/health
+ * for hud, asset for sound and status, script for script, level for game),
+ * NULL-terminated; NULL for a kind the runtime does not dispatch. */
+const char *const *igi_runtime_kind_keys(const char *kind);
+
 /* The first section whose `kind` key equals `kind` (e.g. "hud"). */
 int igi_runtime_find_section_kind(const char *ini_path, const char *kind,
                                   char *section, size_t section_size);
@@ -70,5 +76,20 @@ int igi_runtime_section_prepare_run(const char *ini_path, const char *section,
                                     const char *kind, const char *relative_script,
                                     const char *compiled_image, char *weapon,
                                     size_t weapon_size);
+
+/* Prepare the run's viewer `section` for `kind`, writing the keys the kind
+ * needs: the script path, the HUD weapon the compiled image declares, and the
+ * per-kind identity the file names (a human skeleton and view, a sound, a
+ * status message id, a model and its container, a mission level).  A value
+ * the file does not name keeps the section's own value.  Returns 1 when
+ * `kind` is a kind the runtime dispatches. */
+int igi_runtime_section_prepare_kind(const char *ini_path, const char *section,
+                                     const char *kind,
+                                     const char *relative_script,
+                                     const char *compiled_image,
+                                     const char *file_path,
+                                     const char *script_text,
+                                     char *weapon, size_t weapon_size,
+                                     char *summary, size_t summary_size);
 
 #endif

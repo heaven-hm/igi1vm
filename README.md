@@ -319,18 +319,18 @@ Output, List Sections, VM Screen, Version, themes, About — lives in the menu
 strip with its keyboard shortcut.
 
 * **Script Type** — a dropdown next to the script view with the categories
-  Weapon, Sound, AI, Model, Human, HUD, Map/Level, Config, Game and
+  Weapon, Sound, AI, Model, Human, HUD, Map/Level, Config, Game, Status and
   Script/misc. It is picked automatically from the file name (`weapons/...` →
   Weapon, `sounds*.qvm` → Sound, `config.qvm` → Config, a mission/level script
   → Map/Level, `human*` → Human, `model*` → Model, `hud`/menu → HUD, `ai*` →
-  AI, `game*` → Game) and can be changed by hand. The choice is written into
-  the `kind` of the app's active `[viewer]` section in `igi1vm.ini` and drives
-  the runtime presentation: `model` → 3D view with the free camera and no HUD,
-  `hud` → the weapon/health HUD view, `human` → the 3PP/1PP human model view,
-  `sound` → the sound view with no HUD, `script` → the script's asset, `map`
-  → the map/level 3D view and `game` → playable mode. **VM > Settings...**
+  AI, `game*` → Game) and can be changed by hand. Every category maps to a
+  kind the VM Runtime actually dispatches: `model`, `human`, `hud`, `sound`,
+  `script`, `status` and `game` (Weapon/HUD → the HUD view, a mission now
+  selects the script view instead of an undispatched `map`). The choice is
+  written into the `kind` of the app's active `[viewer]` section in
+  `igi1vm.ini` and drives the runtime presentation. **VM > Settings...**
   lists the runtime kinds next to every section so a section's `kind` can be
-  switched there as well.
+  switched there as well, and shows the keys each kind needs (see below).
 * **VM session and live screen** — **Start** compiles the active script and
   starts the VM; the Game Runtime draws the game's own screen for the running
   session (the **Screen** tab shows its live frames and VM status, refreshed as
@@ -339,11 +339,15 @@ strip with its keyboard shortcut.
   staged at the same relative path under the game folder, so the runtime runs
   the edited script instead of the game install's stale copy. The run's
   `[viewer]` section is built from that compiled script — its `kind`, its
-  `script` and, for a weapon script, the `weapon` its compiled image's
-  `DefineWeaponType(...)` call declares — so a `kind = hud` run draws the HUD
-  for the weapon that is open (never an ini default) and an edited clip size
-  shows. The VM strip names the section and weapon it is running. A
-  `kind = model` section draws the named model with the free camera.
+  `script` and the keys the kind needs, with the values the file names: the
+  `weapon` a compiled image's `DefineWeaponType(...)` call declares (hud), a
+  human's skeleton and `view` (human), a `DefineSound` name from a sound
+  script (sound), the message id a `StatusMessage` task shows (status), the
+  model and its container (model, from a `.mtp`/`.res` pack or the script),
+  and the level (`DefineMission` or the `LEVELn` folder, game). A value the
+  file does not name keeps what the section holds, so a value set in Settings
+  still decides the run. The VM strip names the section, kind and identity it
+  is running.
 * **Errors stay visible** — a script compile error (bad syntax, bad opcode,
   broken config) stops the start with `runtime: ...` in the red OUTPUT line and
   `VM: ERROR` in the status strip; a Game Runtime failure routes its log and
@@ -351,11 +355,14 @@ strip with its keyboard shortcut.
   up. It never crashes, hangs or leaves a blank screen.
 * **Settings lists every section kind** — **Settings** (Ctrl+,) lists every
   Game Runtime section kind (`model`, `human`, `hud`, `sound`, `script`,
-  `game`, `config`, `map`, `status`) with the section that carries it, and
-  **Switch to [section]** / **Add section** switches `[runtime] active` to that
-  section, adding `[<kind>]` with `kind = <kind>` when none exists. Each
-  section's `kind` row is a dropdown, so a section's kind can be switched too;
-  every write goes to the same `igi1vm.ini` and keeps its other keys.
+  `status`, `game`) with the section that carries it, and **Switch to
+  [section]** / **Add section** switches `[runtime] active` to that section,
+  adding `[<kind>]` with `kind = <kind>` when none exists. Each section also
+  shows the keys its kind needs (a human's `asset`/`view`, a sound's `asset`,
+  a status `asset` message id, a model's `asset`/container, the HUD `weapon`,
+  the script path, the mission `level`) as rows to fill in; each section's
+  `kind` row is a dropdown, so a section's kind can be switched too; every
+  write goes to the same `igi1vm.ini` and keeps its other keys.
 * **CLI equivalent** — the same chain without the window:
 
 ```sh
@@ -397,7 +404,8 @@ EOF
 ./build/igi1vm-gui script.qsc --shot frame.png        # capture the window, exit
 ```
 
-Options: `--qsc FILE` (alias `--qas FILE`), `--qvm FILE`, `--run` (run the
+Options: `--script-type KIND` (select a Script Type by kind or label, e.g.
+`human`), `--qsc FILE` (alias `--qas FILE`), `--qvm FILE`, `--run` (run the
 opened image), `--theme dark|light`, `--actions name[,name...]` (activate
 window actions such as `compile,run` or `vm-start,vm-step` after opening),
 `--shot FILE.png`, `--frames N`, `--version`, `--help`; each bare file

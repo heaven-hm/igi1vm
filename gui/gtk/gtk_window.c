@@ -576,6 +576,38 @@ static void script_type_apply(IgiGtkWindow *self, int index, int write_ini)
     }
 }
 
+static int text_matches_ci(const char *left, const char *right)
+{
+    if (left == NULL || right == NULL)
+        return 0;
+    while (*left != '\0' && *right != '\0') {
+        char a = *left >= 'A' && *left <= 'Z' ? (char)(*left + 32) : *left;
+        char b = *right >= 'A' && *right <= 'Z' ? (char)(*right + 32) : *right;
+        if (a != b)
+            return 0;
+        left++;
+        right++;
+    }
+    return *left == '\0' && *right == '\0';
+}
+
+int igi_gtk_window_set_script_type(IgiGtkWindow *window, const char *name)
+{
+    if (window == NULL || name == NULL || name[0] == '\0')
+        return 0;
+    for (int index = 0; index < igi_script_type_count(); index++) {
+        const IgiScriptType *type = igi_script_type_at(index);
+        if (type == NULL)
+            continue;
+        if (text_matches_ci(type->kind, name) ||
+            text_matches_ci(type->label, name)) {
+            script_type_apply(window, index, 1);
+            return 1;
+        }
+    }
+    return 0;
+}
+
 /* The weapon image's DefineWeaponType arguments name the weapon the game's
  * WeaponType_Find / WeaponType_FindByKey look up.  Point the active viewer
  * section's weapon at that weapon so the Weapon section presents this image's
@@ -1367,23 +1399,34 @@ static int runtime_screen_start(IgiGtkWindow *self)
         }
     }
 
-    /* The run's section comes from the compiled script, never from an ini
+    /* The run's section comes from the compiled file, never from an ini
      * default: the script the person compiled is the one that runs, and the
-     * weapon it defines is the weapon the HUD draws. */
+     * keys the kind needs carry the values the file names (the weapon the HUD
+     * draws, a human's skeleton and view, a sound, a status message id, a
+     * model and its container, a mission level). */
     char weapon[16] = "";
-    igi_runtime_section_prepare_run(ini_path, self->runtime_section,
-                                    self->script_kind, relative,
-                                    tab->document.image_path, weapon,
-                                    sizeof(weapon));
+    char identity[IGI_GTK_INI_VALUE_CHARS] = "";
+    if (!igi_runtime_section_prepare_kind(
+            ini_path, self->runtime_section, self->script_kind, relative,
+            tab->document.image_path, tab->document.origin_path,
+            tab->document.text, weapon, sizeof(weapon), identity,
+            sizeof(identity))) {
+        char line[IGI_GTK_MESSAGE_CHARS];
+        snprintf(line, sizeof(line),
+                 "runtime: kind %s is not one the runtime dispatches",
+                 self->script_kind[0] != '\0' ? self->script_kind : "(none)");
+        log_level(self, IGI_OUTPUT_ERROR, line);
+        runtime_screen_status(self, "VM: ERROR   runtime: unknown section kind");
+        return 0;
+    }
     if (weapon[0] != '\0')
         snprintf(self->runtime_summary, sizeof(self->runtime_summary),
                  "[%s] %s   weapon %s   %s", self->runtime_section,
-                 self->script_kind, weapon,
-                 relative[0] != '\0' ? relative : "(not in the game folder)");
+                 self->script_kind, weapon, identity);
     else
         snprintf(self->runtime_summary, sizeof(self->runtime_summary),
                  "[%s] %s   %s", self->runtime_section, self->script_kind,
-                 relative[0] != '\0' ? relative : "(not in the game folder)");
+                 identity);
     {
         char line[IGI_GTK_MESSAGE_CHARS];
         snprintf(line, sizeof(line), "runtime: running %s", self->runtime_summary);
