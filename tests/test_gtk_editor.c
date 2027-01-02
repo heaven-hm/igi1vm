@@ -654,6 +654,82 @@ int main(int argc, char **argv)
           "switching the active section keeps the other sections");
     remove(kinds_ini);
 
+    {
+        const char *weapon_qsc = "/tmp/igi1vm_gtk_run_weapon.qsc";
+        const char *weapon_qvm = "/tmp/igi1vm_gtk_run_weapon.qvm";
+        const char *plain_qsc = "/tmp/igi1vm_gtk_run_plain.qsc";
+        const char *plain_qvm = "/tmp/igi1vm_gtk_run_plain.qvm";
+        remove(weapon_qsc);
+        remove(weapon_qvm);
+        remove(plain_qsc);
+        remove(plain_qvm);
+        write_text(weapon_qsc,
+                   "DefineWeaponType(3, \"WEAPON_ID_DESERTEAGLE\", \"DEagle\", "
+                   "0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
+                   "0, 0, 0, 0, 0, 0, \"106_01_1\");\n");
+        write_text(plain_qsc, "Task_New(2001, \"AI\", FALSE, -1);\nGOStart(0);\n");
+        char image_message[IGI_GTK_MESSAGE_CHARS] = "";
+        int weapon_compiled =
+            igi1vm_compile_qsc(weapon_qsc, weapon_qvm, image_message,
+                               sizeof(image_message)) == IGI1VM_OK;
+        int plain_compiled =
+            igi1vm_compile_qsc(plain_qsc, plain_qvm, image_message,
+                               sizeof(image_message)) == IGI1VM_OK;
+        CHECK(weapon_compiled && plain_compiled,
+              "the run-section fixtures compile to QVM images");
+
+        const char *run_ini = "/tmp/igi1vm_gtk_run_section.ini";
+        remove(run_ini);
+        write_text(run_ini,
+                   "[viewer]\nkind = script\nweapon = 5\nmag = 120\n\n"
+                   "[weapon]\nmode = stub\n");
+        char run_weapon[16] = "";
+        CHECK(igi_runtime_section_prepare_run(
+                  run_ini, "viewer", "hud", "WEAPONS/DESERTEAGLE/WEAPON.QVM",
+                  weapon_qvm, run_weapon, sizeof(run_weapon)) == 1 &&
+                  strcmp(run_weapon, "3") == 0,
+              "the run section takes the weapon the compiled image defines");
+        char run_value[IGI_GTK_INI_VALUE_CHARS] = "";
+        CHECK(igi_gtk_settings_read_value(run_ini, "viewer", "kind", run_value,
+                                          sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "hud") == 0,
+              "the run section carries the script's runtime kind");
+        CHECK(igi_gtk_settings_read_value(run_ini, "viewer", "script", run_value,
+                                          sizeof(run_value)) == 1 &&
+                  run_value[0] == '\0',
+              "a hud run names no script: the HUD loads the weapon definitions itself");
+        CHECK(igi_gtk_settings_read_value(run_ini, "viewer", "weapon", run_value,
+                                          sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "3") == 0,
+              "the run section's weapon is the compiled image's, not the ini default");
+        CHECK(igi_gtk_settings_read_value(run_ini, "viewer", "mag", run_value,
+                                          sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "120") == 0,
+              "the run section keeps its other keys");
+        CHECK(igi_runtime_section_prepare_run(
+                  run_ini, "viewer", "script", "COMMON/AI/SETTINGS.QVM",
+                  plain_qvm, run_weapon, sizeof(run_weapon)) == 0 &&
+                  run_weapon[0] == '\0',
+              "a script that defines no weapon leaves the run section without one");
+        CHECK(igi_gtk_settings_read_value(run_ini, "viewer", "weapon", run_value,
+                                          sizeof(run_value)) == 1 &&
+                  run_value[0] == '\0',
+              "the previous run's weapon is cleared from the section");
+        CHECK(igi_gtk_settings_read_value(run_ini, "viewer", "script", run_value,
+                                          sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "LOCAL:COMMON/AI/SETTINGS.QVM") == 0,
+              "the run section runs the compiled script at its game-relative path");
+        CHECK(igi_gtk_settings_read_value(run_ini, "weapon", "mode", run_value,
+                                          sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "stub") == 0,
+              "preparing the run section keeps the other sections");
+        remove(run_ini);
+        remove(weapon_qsc);
+        remove(weapon_qvm);
+        remove(plain_qsc);
+        remove(plain_qvm);
+    }
+
     /* The window must stay up with a broken script's compile error visible. */
     const char *broken_path = "/tmp/igi1vm_gtk_broken.qas";
     const char *broken_shot = "/tmp/igi1vm_gtk_broken.png";

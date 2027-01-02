@@ -61,4 +61,15 @@ int igi_runtime_prepare_shadow(const char *game_dir, const char *origin_path,
                                size_t relative_size, char *message,
                                size_t message_size);
 
+/* Fill the run's viewer `section` from the compiled image: its `kind`, the
+ * `script` at the game-relative path (LOCAL:<relative_script>, left empty for
+ * a `hud` run whose weapon definitions the HUD loads itself) and the `weapon`
+ * the image's DefineWeaponType call declares (cleared when it declares none,
+ * so no previous or ini default decides the run).  Returns 1 when the image
+ * declares a weapon and writes its id into `weapon`. */
+int igi_runtime_section_prepare_run(const char *ini_path, const char *section,
+                                    const char *kind, const char *relative_script,
+                                    const char *compiled_image, char *weapon,
+                                    size_t weapon_size);
+
 #endif
