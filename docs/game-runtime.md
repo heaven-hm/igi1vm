@@ -16,16 +16,23 @@ pressed or the window closes. Only a viewer section is a bounded capture run.
 
 ## Command line
 
+The VM Runtime has two modes: `console` (no UI window, logs only) and `game`
+(the runtime with its game window). `start runtime` launches the runtime
+detached; `--logs` follows its log.
+
 ```sh
-# Start the viewer's section detached; --logs follows the runtime log
-igi1vm start runtime-game model --frames 30 --logs --game-dir ~/Downloads/IGI
+# Start the viewer's section in console mode; --logs follows the runtime log
+igi1vm start runtime model --mode console --frames 30 --logs --game-dir ~/Downloads/IGI
+
+# Start it with the game window instead
+igi1vm start runtime model --mode game --game-dir ~/Downloads/IGI
 
 # Lifecycle of a running instance
 igi1vm ps
-igi1vm pause   runtime-game model
-igi1vm resume  runtime-game model
-igi1vm stop    runtime-game model
-igi1vm restart runtime-game model
+igi1vm pause   runtime model
+igi1vm resume  runtime model
+igi1vm stop    runtime model
+igi1vm restart runtime model
 
 # List the viewer sections in igi1vm.ini
 igi1vm runtime list

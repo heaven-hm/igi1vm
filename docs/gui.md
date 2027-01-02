@@ -14,7 +14,8 @@ The header bar holds **Open**, **Save**, **Compile**, **Run** and the **VM**
 menu (Start, Pause, Resume, Stop, Step, Reset, Run to End, Settings);
 everything else — Decompile, Save As, Find, Inspect, Save Compiled QVM, Clear
 Output, List Sections, VM Screen, Version, themes, About — lives in the menu
-strip with its keyboard shortcut.
+strip with its keyboard shortcut. A console pane with an `igi1vm>` prompt sits
+below the OUTPUT panel and carries the same commands as the CLI.
 
 ## Script Type
 
