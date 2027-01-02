@@ -34,6 +34,35 @@ static int has_script_extension(const char *name)
     return 0;
 }
 
+/* The retail tree ships assembly source under a .QVM name
+ * (MISSIONS/location0/LEVEL12/AI/1888.QVM, COMMON/AI/ANYA.QVM), so the test
+ * dispatches on the file's content, not its extension: a LOOP magic is a
+ * compiled image, anything else is script source to assemble first. */
+static int is_qvm_image_file(const char *path)
+{
+    FILE *file = fopen(path, "rb");
+    if (file == NULL)
+        return 0;
+    unsigned char magic[4] = {0};
+    size_t got = fread(magic, 1, sizeof magic, file);
+    fclose(file);
+    return got == sizeof magic && memcmp(magic, "LOOP", 4) == 0;
+}
+
+static int is_qsc_source_name(const char *path)
+{
+    const char *dot = strrchr(path, '.');
+    return dot != NULL && strcasecmp(dot, ".qsc") == 0;
+}
+
+static int compile_script_source(const char *path, const char *output_path,
+                                 char *error, size_t error_size)
+{
+    if (is_qsc_source_name(path))
+        return igi1vm_compile_qsc(path, output_path, error, error_size) == IGI1VM_OK;
+    return igi1vm_compile(path, output_path, error, error_size) == IGI1VM_OK;
+}
+
 static int compare_files(const char *left_path, const char *right_path)
 {
     FILE *left = fopen(left_path, "rb");
@@ -140,7 +169,7 @@ static void check_text_script(const char *path, const char *scratch_dir)
     snprintf(first_qvm, sizeof first_qvm, "%s/first.qvm", scratch_dir);
     snprintf(first_qas, sizeof first_qas, "%s/first.qas", scratch_dir);
     snprintf(second_qvm, sizeof second_qvm, "%s/second.qvm", scratch_dir);
-    if (igi1vm_compile(path, first_qvm, error, sizeof error) != IGI1VM_OK) {
+    if (!compile_script_source(path, first_qvm, error, sizeof error)) {
         report_failure("%s: compile: %s", path, error);
         return;
     }
@@ -156,8 +185,25 @@ static void check_text_script(const char *path, const char *scratch_dir)
         report_failure("%s: compile/decompile round-trip differs", path);
         return;
     }
+    igi1vm_vm_snapshot snapshot;
+    igi1vm_status run_status =
+        igi1vm_run_snapshot(first_qvm, &snapshot, error, sizeof error);
+    if (snapshot.code_size == 0) {
+        report_failure("%s: VM did not load the assembled image", path);
+        return;
+    }
+    if (run_status == IGI1VM_OK) {
+        run_ok++;
+    } else if (snapshot.error == 7) {
+        run_native_errors++;
+    } else {
+        run_other_errors++;
+        report_failure("%s: VM error %d: %s", path, snapshot.error, error);
+        return;
+    }
     files_passed++;
-    printf("PASS %s\n", path);
+    printf("PASS %s (source round-trip byte-identical%s)\n", path,
+           run_status == IGI1VM_OK ? ", ran to BRK" : "");
 }
 
 static void walk(const char *directory, const char *scratch_dir)
@@ -180,7 +226,6 @@ static void walk(const char *directory, const char *scratch_dir)
             walk(path, scratch_dir);
         } else if (S_ISREG(info.st_mode) && has_script_extension(entry->d_name)) {
             files_scanned++;
-            const char *dot = strrchr(entry->d_name, '.');
             pid_t child = fork();
             if (child == 0) {
                 files_failed = 0;
@@ -190,7 +235,7 @@ static void walk(const char *directory, const char *scratch_dir)
                     fflush(stderr);
                     _exit(1);
                 }
-                if (strcasecmp(dot, ".qvm") == 0)
+                if (is_qvm_image_file(path))
                     check_qvm(path, scratch_dir);
                 else
                     check_text_script(path, scratch_dir);
