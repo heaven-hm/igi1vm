@@ -23,6 +23,7 @@ static const IgiRuntimeKind g_runtime_kinds[] = {
     { "hud", "Game HUD (weapon, ammo, health)" },
     { "sound", "Sound playback" },
     { "script", "Compiled script run" },
+    { "level", "Level geometry with its OBJECTS places" },
     { "game", "Playable game mode" },
     { "status", "Status message" },
 };
@@ -73,6 +74,7 @@ const char *const *igi_runtime_kind_keys(const char *kind)
         "script", "asset", "model_dir", "model_file", NULL
     };
     static const char *const status_keys[] = { "asset", NULL };
+    static const char *const level_keys[] = { "level", "script", NULL };
     static const char *const game_keys[] = { "level", NULL };
     if (kind == NULL)
         return NULL;
@@ -88,6 +90,8 @@ const char *const *igi_runtime_kind_keys(const char *kind)
         return script_keys;
     if (strcmp(kind, "status") == 0)
         return status_keys;
+    if (strcmp(kind, "level") == 0)
+        return level_keys;
     if (strcmp(kind, "game") == 0)
         return game_keys;
     return NULL;
@@ -835,8 +839,8 @@ int igi_runtime_section_prepare_identity(const char *ini_path,
      * other kinds drive their own natives from the values below, and a
      * definition script (a human or weapon script) is not a viewer script. */
     char script_value[IGI_GTK_PATH_CHARS + 16];
-    if (strcmp(kind, "script") == 0 && relative_script != NULL &&
-        relative_script[0] != '\0')
+    if ((strcmp(kind, "script") == 0 || strcmp(kind, "level") == 0) &&
+        relative_script != NULL && relative_script[0] != '\0')
         snprintf(script_value, sizeof(script_value), "LOCAL:%s", relative_script);
     else
         script_value[0] = '\0';
@@ -944,7 +948,7 @@ int igi_runtime_section_prepare_identity(const char *ini_path,
             if (!write_section_value(ini_path, section, "model_file", model_file))
                 return 0;
         }
-    } else if (strcmp(kind, "game") == 0) {
+    } else if (strcmp(kind, "level") == 0 || strcmp(kind, "game") == 0) {
         if (!igi_runtime_number_argument_from_script(script_text, "DefineMission",
                                                      level, sizeof(level))) {
             /* The level folder (LEVELn) is the mission's own identity. */

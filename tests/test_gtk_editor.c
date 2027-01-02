@@ -453,15 +453,15 @@ int main(int argc, char **argv)
     CHECK(igi_script_type_for_path("/games/IGI/config.qvm") == 7,
           "config.qvm is auto-detected as Config");
     CHECK(igi_script_type_for_path("/games/IGI/MISSIONS/location0/LEVEL12/MISSION.QVM") == 6 &&
-              strcmp(igi_script_type_at(6)->kind, "script") == 0,
-          "a level mission script is auto-detected as Map/Level (script view)");
+              strcmp(igi_script_type_at(6)->kind, "level") == 0,
+          "a level mission script is auto-detected as Map/Level (level view)");
     CHECK(igi_script_type_for_path("/games/IGI/humanplayer/humanplayer.qvm") == 4,
           "a human script is auto-detected as Human");
     CHECK(igi_script_type_for_path("/games/IGI/COMMON/AI/SETTINGS.QVM") == 2,
           "an AI script is auto-detected as AI");
     CHECK(igi_script_type_for_path("/tmp/unknown.qvm") == igi_script_type_count() - 1,
           "an unknown script falls back to Script/misc");
-    CHECK(igi_script_kind_count() == 7 &&
+    CHECK(igi_script_kind_count() == 8 &&
               igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
           "the Settings kind list carries the section kinds");
     CHECK(igi_script_type_for_kind("status") >= 0 &&
@@ -606,9 +606,9 @@ int main(int argc, char **argv)
     CHECK(igi_runtime_kind_find("nonsense") == NULL &&
               igi_runtime_kind_find("hud") != NULL,
           "an unknown kind is not in the catalog");
-    CHECK(igi_runtime_kind_find("map") == NULL &&
+    CHECK(igi_runtime_kind_find("level") != NULL &&
               igi_runtime_kind_find("config") == NULL,
-          "the catalog lists no kind the runtime would only present as its model default");
+          "the catalog lists the level kind and no kind the runtime would only present as its model default");
     CHECK(igi_runtime_kind_is_playable("game") == 1 &&
               igi_runtime_kind_is_playable("hud") == 0 &&
               igi_runtime_kind_is_playable(NULL) == 0,
@@ -951,7 +951,7 @@ int main(int argc, char **argv)
 
         /* a kind the runtime does not dispatch is refused, not defaulted */
         CHECK(igi_runtime_section_prepare_identity(
-                  identity_ini, "viewer", "map",
+                  identity_ini, "viewer", "nonsense",
                   "MISSIONS/location0/LEVEL3/MISSION.QVM", "/games/IGI/MISSION.QVM",
                   level_text, identity_summary, sizeof(identity_summary)) == 0,
               "a kind the runtime does not dispatch is refused");
