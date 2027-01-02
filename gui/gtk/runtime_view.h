@@ -68,4 +68,33 @@ int igi_runtime_section_prepare_run(const char *ini_path, const char *section,
                                     const char *compiled_image, char *weapon,
                                     size_t weapon_size);
 
+/* The first string / numeric argument of `call(...)` in a script's text (for
+ * example DefineSound("ak47_loop", ...) -> "ak47_loop"). */
+int igi_runtime_string_argument_from_script(const char *script_text,
+                                            const char *call, char *value,
+                                            size_t value_size);
+int igi_runtime_number_argument_from_script(const char *script_text,
+                                            const char *call, char *value,
+                                            size_t value_size);
+
+/* The identity a model pack (.mtp container or .res resource) carries: the
+ * model it names, its directory and its container name, all from the file. */
+int igi_runtime_model_pack_identity(const char *file_path,
+                                    const char *relative_path, char *asset,
+                                    size_t asset_size, char *model_dir,
+                                    size_t model_dir_size, char *model_file,
+                                    size_t model_file_size);
+
+/* Fill the run's viewer `section` identity from the file it runs for kinds
+ * beyond the weapon definition: a sound script's first DefineSound asset, a
+ * model pack's first model and container, a mission's DefineMission level.
+ * Every identity key the file does not supply (asset, model_dir, model_file,
+ * level) is cleared, so no previous run or ini default decides the run. */
+int igi_runtime_section_prepare_identity(const char *ini_path,
+                                         const char *section, const char *kind,
+                                         const char *relative_script,
+                                         const char *file_path,
+                                         const char *script_text, char *summary,
+                                         size_t summary_size);
+
 #endif
