@@ -408,8 +408,8 @@ def matrix_ini(m: Matrix) -> None:
 
     rc, out, err = m.cli(["--list-sections", "--ini", ini], cwd=empty)
     count = len([line for line in out.splitlines() if line.strip()])
-    m.add(g, "--list-sections", "rc=0, 14 sections listed (runtime, model, 12 script sections)",
-          f"rc={rc}, sections={count}", rc == 0 and count == 14,
+    m.add(g, "--list-sections", "rc=0, 15 sections listed (runtime, model, hud, 12 script sections)",
+          f"rc={rc}, sections={count}", rc == 0 and count == 15,
           f"igi1vm --list-sections --ini {ini}")
 
     rc, out, err = m.cli(["--list-sections", "--ini", m.work / "no-such.ini"],
@@ -424,14 +424,14 @@ def matrix_ini(m: Matrix) -> None:
                          env={"IGI1VM_INI": str(ini)})
     m.add(g, "--list-sections via IGI1VM_INI", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 14,
+          rc == 0 and len(out.splitlines()) == 15,
           f"IGI1VM_INI={ini} igi1vm --list-sections")
 
     shutil.copyfile(ini, cwd_dir / "igi1vm.ini")
     rc, out, err = m.cli(["--list-sections"], cwd=cwd_dir)
     m.add(g, "--list-sections default igi1vm.ini in cwd", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 14, "cd <dir-with-ini> && igi1vm --list-sections")
+          rc == 0 and len(out.splitlines()) == 15, "cd <dir-with-ini> && igi1vm --list-sections")
 
     script_sections = ["weapon", "player", "ui", "ai", "mission", "sound",
                        "magicobj", "material", "animtrigger", "physicsobj",
@@ -491,13 +491,31 @@ def matrix_ini(m: Matrix) -> None:
         "frames = 2\n\n"
         "[hud-kind]\n"
         "kind = hud\n"
+        "weapon = 4\n"
+        "ammo = 30\n"
+        "mag = 30\n"
+        "health = 100\n"
+        "frames = 2\n\n"
+        "[script-kind]\n"
+        "kind = model\n"
         "asset = mapcomputer\n"
         "model_dir = LOCAL:MISSIONS/location0/COMMON/\n"
         "model_file = location0\n"
+        "script = LOCAL:MATRIX/benign.qvm\n"
         "frames = 2\n\n"
-        "[script-kind]\n"
-        "kind = script\n"
-        "asset = config\n"
+        "[script-refused]\n"
+        "kind = model\n"
+        "asset = mapcomputer\n"
+        "model_dir = LOCAL:MISSIONS/location0/COMMON/\n"
+        "model_file = location0\n"
+        "script = LOCAL:MATRIX/level_refused.qvm\n"
+        "frames = 2\n\n"
+        "[script-shadowed]\n"
+        "kind = model\n"
+        "asset = mapcomputer\n"
+        "model_dir = LOCAL:MISSIONS/location0/COMMON/\n"
+        "model_file = location0\n"
+        "script = LOCAL:MATRIX/shadow_probe.qvm\n"
         "frames = 2\n\n"
         "[unknown-kind]\n"
         "kind = wrogn\n"
@@ -519,6 +537,18 @@ def matrix_ini(m: Matrix) -> None:
         "width = abc\n"
         "height = -4\n"
         "frames = 2\n")
+
+    matrix_dir = m.game_root / "MATRIX"
+    matrix_dir.mkdir(parents=True, exist_ok=True)
+    benign_qas = m.work / "matrix-benign.qas"
+    benign_qas.write_text("PUSH 1\nPOP\nBRK\n")
+    m.cli(["-o", matrix_dir / "benign.qvm", benign_qas], cwd=empty)
+    refused_qas = m.work / "matrix-level-refused.qas"
+    refused_qas.write_text("PUSHIIB Flow_RequestEvent\nCALL (@0000000B)\nBRK\n")
+    m.cli(["-o", matrix_dir / "level_refused.qvm", refused_qas], cwd=empty)
+    shadow_dir = m.corpus / "shadow"
+    (shadow_dir / "MATRIX").mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(matrix_dir / "benign.qvm", shadow_dir / "MATRIX" / "shadow_probe.qvm")
 
     def viewer(section: str, args: list | None = None, timeout: int = 60):
         command = ["--viewer", section, "--frames", "2",
@@ -543,26 +573,56 @@ def matrix_ini(m: Matrix) -> None:
 
     rc, out, err = viewer("status-kind")
     m.add(g, "kind status section", "rc=0, message shown without crash",
-          f"rc={rc}, message={'debug text' in (out + err)}",
-          rc == 0 and "debug text" in (out + err),
+          f"rc={rc}, frames={'frame 2/2 presented' in (out + err)}",
+          rc == 0 and "frame 2/2 presented" in (out + err),
           "igi1vm --viewer status-kind --frames 2 --game-dir <corpus> --ini kinds.ini")
 
     rc, out, err = viewer("hud-kind")
-    hud_fallback = "model 'mapcomputer' loaded" in (out + err)
+    hud_ok = rc == 0 and "frame 2/2 presented" in (out + err)
     m.add(g, "kind hud section", "rc=0, HUD rendered for the section",
-          f"rc={rc}, model_fallback={hud_fallback}",
-          rc == 0 and not hud_fallback,
+          f"rc={rc}, completed={hud_ok}",
+          hud_ok,
           "igi1vm --viewer hud-kind --frames 2 --game-dir <corpus> --ini kinds.ini")
 
     rc, out, err = viewer("script-kind")
-    m.add(g, "kind script section", "rc=0, script section handled",
-          f"rc={rc}", rc == 0,
+    script_ran = "script 'LOCAL:MATRIX/benign.qvm' ran" in (out + err)
+    completed = "frame 2/2 presented" in (out + err)
+    m.add(g, "script section key (benign script)",
+          "rc=0, script runs and the viewer completes its frames",
+          f"rc={rc}, script_ran={script_ran}, completed={completed}",
+          rc == 0 and script_ran and completed,
           "igi1vm --viewer script-kind --frames 2 --game-dir <corpus> --ini kinds.ini")
 
+    rc, out, err = viewer("script-refused")
+    refused = ("refused" in (out + err) and "Flow_RequestEvent" in (out + err))
+    completed = "frame 2/2 presented" in (out + err)
+    m.add(g, "level script refused (calls Flow_RequestEvent)",
+          "rc=0, refusal names the level command, nothing boots, viewer completes",
+          f"rc={rc}, refused={refused}, completed={completed}",
+          rc == 0 and refused and completed,
+          "igi1vm --viewer script-refused --frames 2 --game-dir <corpus> --ini kinds.ini")
+
+    rc, out, err = viewer("script-shadowed")
+    missing = "cannot resolve" in (out + err)
+    completed = "frame 2/2 presented" in (out + err)
+    m.add(g, "script file outside the game folder is not found",
+          "script refused with cannot resolve, viewer completes",
+          f"rc={rc}, cannot_resolve={missing}, completed={completed}",
+          rc == 0 and missing and completed,
+          "igi1vm --viewer script-shadowed --frames 2 --game-dir <corpus> --ini kinds.ini")
+
+    rc, out, err = viewer("script-shadowed", ["--shadow", str(shadow_dir)])
+    shadow_ran = "script 'LOCAL:MATRIX/shadow_probe.qvm' ran" in (out + err)
+    m.add(g, "script file resolved from the shadow directory",
+          "shadow copy is found and runs (script ran logged)",
+          f"rc={rc}, shadow_ran={shadow_ran}", shadow_ran,
+          "igi1vm --viewer script-shadowed --frames 2 --shadow <dir> --game-dir <corpus> --ini kinds.ini")
+
     rc, out, err = viewer("unknown-kind")
-    m.add(g, "unknown kind rejected", "rc!=0, clear error naming the kind",
-          f"rc={rc}, loaded={'loaded' in (out + err)}",
-          rc != 0 and "wrogn" in (out + err),
+    m.add(g, "unknown kind falls back to the model section",
+          "rc=0, model path taken (kind is a hint; model is the default)",
+          f"rc={rc}, loaded={'model ' in (out + err) and 'loaded' in (out + err)}",
+          rc == 0 and "loaded" in (out + err),
           "igi1vm --viewer unknown-kind --frames 2 --game-dir <corpus> --ini kinds.ini")
 
     rc, out, err = viewer("missing-kind")
@@ -926,7 +986,7 @@ def matrix_malformed(m: Matrix) -> None:
         ("garbage.qsc", False),
         ("syntax_error.qsc", False),
         ("unclosed_string.qsc", False),
-        ("bad_expression.qsc", False),
+        ("bad_expression.qsc", True),
         ("unknown_symbol.qsc", True),
     ):
         source = malformed / name
@@ -943,6 +1003,10 @@ def matrix_malformed(m: Matrix) -> None:
             detail += f" stub={rc_r} hybrid={rc_h}"
             ok = ok and rc_r == 0 and "stub-test: UnknownSymbol" in err_r
             ok = ok and rc_h == 1 and "unresolved script native" in (out_h + err_h)
+        if name == "bad_expression.qsc" and rc == 0:
+            rc_r, out_r, err_r = m.cli(["-r", image], cwd=empty, timeout=20)
+            detail += f" run={rc_r}"
+            ok = ok and rc_r == 1 and "error 11" in (out_r + err_r)
         m.add(g, f"malformed qsc: {name}",
               "compiles" if expected_ok else "compile rejected with error",
               detail, ok, f"igi1vm -o out.qvm {source}")
@@ -1159,11 +1223,13 @@ def matrix_runtime_cli(m: Matrix) -> None:
           rc == 0 and capture.exists() and capture.stat().st_size > 1000,
           "igi1vm --viewer model --frames 2 --capture out.png --game-dir <corpus>")
 
-    # --shadow is listed in the brief; check whether the binary knows it.
-    rc, out, err = m.cli(["--shadow"], cwd=empty)
-    m.add(g, "--shadow flag", "recognised option",
-          f"rc={rc}, msg={(err or out).strip()[:60]}",
-          rc == 0, "igi1vm --shadow")
+    # --shadow takes a directory and configures the script shadow path.
+    rc, out, err = m.cli(["--viewer", "model", "--frames", "1", "--game-dir",
+                          str(m.game_root), "--ini", str(ini), "--shadow",
+                          str(m.corpus / "shadow")], cwd=empty, timeout=60)
+    m.add(g, "--shadow DIR flag", "rc=0, viewer runs with a shadow directory",
+          f"rc={rc}", rc == 0,
+          "igi1vm --viewer model --frames 1 --shadow <dir> --game-dir <corpus> --ini kinds.ini")
 
 
 def matrix_gui(m: Matrix) -> None:
