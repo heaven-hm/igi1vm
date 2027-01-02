@@ -15,8 +15,8 @@
 The **IGI Virtual Machine** is the runtime system for Project I.G.I. (2000)
 QVM scripts. It opens QVM files so you can view them, manipulate them in the
 built-in editor, and run them on the recovered IGI VM. It also ships the
-**Game Runtime**, which shows your edits in the game quickly — a model, HUD,
-sound, status message or the playable game — without running the full game.
+**VM Runtime**, which shows your edits in the game quickly — a model, HUD,
+sound, status message, level, weapon or the playable game.
 
 ## Table of Contents
 
@@ -31,7 +31,7 @@ sound, status message or the playable game — without running the full game.
 
 - **VM tool** — assemble, disassemble, decompile a QVM to QSC, compile QSC back, inspect an image, list sections and run a script
 - **Editor window** — script view, Script Type selector, VM menu with state and live screen, Settings reading `igi1vm.ini`, and the console pane
-- **Game Runtime** — viewer kinds `model`, `human`, `hud`, `sound`, `status` and `script`, and `igi1vm start runtime --mode console|game`; a shadow directory makes the edited file the one that loads, and it never runs the full game
+- **VM Runtime** — section kinds `model`, `human`, `hud`, `sound`, `status`, `script`, `level`, `weapon` and `game`; a shadow directory makes the edited file the one that loads
 - **Recovered VM** — executes scripts through the game's own recovered code, standalone with test stubs or with your retail `IGI.EXE`
 
 ## Build
@@ -68,7 +68,8 @@ Other requirements and build options: [docs/build.md](docs/build.md).
 ## Docs
 
 - [docs/usage.md](docs/usage.md) — command line, configuration and script sections
-- [docs/game-runtime.md](docs/game-runtime.md) — the Game Runtime
+- [docs/game-runtime.md](docs/game-runtime.md) — the VM Runtime
+- [docs/runtime-kinds.md](docs/runtime-kinds.md) — every runtime kind: ini keys, command, what appears, limits
 - [docs/gui.md](docs/gui.md) — the editor window
 - [docs/build.md](docs/build.md) — build requirements and tests
 - [docs/vm-spec.md](docs/vm-spec.md) — QVM file format, opcodes and calling convention
