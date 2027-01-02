@@ -1353,7 +1353,7 @@ def matrix_gui(m: Matrix) -> None:
     m16_image = m.game_root / "WEAPONS" / "M16A2" / "WEAPON.QVM"
     command = [str(m.gui), "--qvm", str(m16_image),
                "--actions", "compile,vm-start", "--shot", str(shot_path),
-               "--output", str(output_path), "--frames", "40"]
+               "--output", str(output_path), "--frames", "140"]
     rc, out, err = m.run(command, cwd=m.work, timeout=150)
     log = output_path.read_text() if output_path.exists() else ""
     ini_text = gui_ini.read_text() if gui_ini.exists() else ""
