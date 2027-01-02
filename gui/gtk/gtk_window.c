@@ -1329,10 +1329,12 @@ static int runtime_screen_start(IgiGtkWindow *self)
     /* The HUD view shows the weapon the opened weapon definition declares, so
      * the section's `weapon` follows the script rather than the previous one. */
     if (strcmp(self->script_kind, "hud") == 0) {
-        int weapon_id = 0;
-        if (igi_script_weapon_id(tab->document.text, &weapon_id)) {
+        igi1vm_weapon_info weapon;
+        char weapon_message[IGI_GTK_MESSAGE_CHARS] = "";
+        if (igi1vm_resolve_weapon_id(tab->document.image_path, &weapon,
+                                     weapon_message, sizeof weapon_message) == IGI1VM_OK) {
             char weapon_value[32];
-            snprintf(weapon_value, sizeof(weapon_value), "%d", weapon_id);
+            snprintf(weapon_value, sizeof weapon_value, "%d", (int)weapon.id);
             igi_gtk_settings_write_value(ini_path, "viewer", "weapon", weapon_value);
         }
     }
