@@ -15,6 +15,8 @@
 #include "runtime.h"
 #include "viewer.h"
 #include "viewer_weapon.h"
+#include "globals.h"
+#include "typed_globals.h"
 #include "igi.h"
 #include "us_guest_types.h"
 
@@ -98,35 +100,134 @@ static void viewer_sound_load(void)
                        viewer_call("Sound_IsReady", 0, NULL));
 }
 
-/* One named sound through the game's sound path: hash the name, look its
- * definition up, then queue the play through Sound_PlayName. `role` names the
- * sound in the log ("sound", "weapon fire/loop sound", ...). Returns 1 when a
- * play was requested; a name the game has no definition for requests nothing
- * and is reported as the miss it is. */
+/* The sound definition task list at the game's recovered symbol gSoundDefs
+ * (retail 0x00A5E610): count then the registered definition task pointers,
+ * and the definition Find-handler table bound to the recovered
+ * globalData_00a96ae0 symbol, keyed by Sound_GetFindEvent() and the task's
+ * type id, as Sound_Play and Sound_PlayDefined dispatch it. */
+typedef struct GuestSoundDefinitionList {
+    int32_t count;
+    int32_t capacity;
+    uint32_t definitions[];
+} GuestSoundDefinitionList;
+
+typedef struct GuestSoundTaskHeader {
+    uint8_t prefix[0x1C];
+    uint16_t type_id;               /* 0x1C: task type id */
+} GuestSoundTaskHeader;
+
+/* SoundDefSound definition layout (0x130), the fields SoundDefSound_Create
+ * fills and SoundDefSound_Find compares: definition name (+0xDF), sample name
+ * (+0xFF) and the sample's Sound hashes (+0x128 bucket, +0x12C name). */
+typedef struct GuestSoundDefinitionRecord {
+    uint8_t prefix0[0x1C];
+    uint16_t type_id;               /* 0x1C: task type id */
+    uint8_t prefix1E[0xDF - 0x1E];
+    char name[0x20];                /* 0xDF */
+    char sample[0x20];              /* 0xFF */
+    uint8_t unk120[0x128 - 0x11F];
+    uint32_t sample_bucket;         /* 0x128 */
+    uint32_t sample_hash;           /* 0x12C */
+} GuestSoundDefinitionRecord;
+_Static_assert(sizeof(GuestSoundDefinitionRecord) == 0x130, "GuestSoundDefinitionRecord");
+_Static_assert(offsetof(GuestSoundDefinitionRecord, name) == 0xDF, "GuestSoundDefinitionRecord.name");
+_Static_assert(offsetof(GuestSoundDefinitionRecord, sample) == 0xFF, "GuestSoundDefinitionRecord.sample");
+_Static_assert(offsetof(GuestSoundDefinitionRecord, sample_bucket) == 0x128, "GuestSoundDefinitionRecord.sample_bucket");
+_Static_assert(offsetof(GuestSoundDefinitionRecord, sample_hash) == 0x12C, "GuestSoundDefinitionRecord.sample_hash");
+
+/* Resolve a sound definition name the way Sound_PlayDefined does: run every
+ * registered definition's Find handler against the name and return the found
+ * definition task (0 when no definition has that name). */
+static uint32_t viewer_sound_definition_task(const char *sound_name)
+{
+    uint32_t list_address = (uint32_t)(uintptr_t)gSoundDefs;
+    if (list_address == 0u)
+        return 0u;
+    const GuestSoundDefinitionList *list =
+        (const GuestSoundDefinitionList *)igi_ptr((uintptr_t)list_address);
+    GuestSoundFindArg *find_arg =
+        (GuestSoundFindArg *)igi_ptr((uintptr_t)scratch_alloc(sizeof(GuestSoundFindArg), 4u));
+    find_arg->name = scratch_strdup_permanent(sound_name);
+    find_arg->found = 0u;
+    const uint32_t *handler_table = (const uint32_t *)&globalData_00a96ae0;
+    uint32_t find_event = viewer_call("Sound_GetFindEvent", 0, NULL) & 0xffu;
+    for (int32_t index = 0; index < list->count; index++) {
+        uint32_t task = list->definitions[index];
+        if (task == 0u)
+            continue;
+        const GuestSoundTaskHeader *header =
+            (const GuestSoundTaskHeader *)igi_ptr((uintptr_t)task);
+        uint32_t handler = handler_table[find_event * 0x180u + header->type_id];
+        if (handler == 0u)
+            continue;
+        uint32_t handler_arguments[2] = { task, (uint32_t)igi_guest_addr(find_arg) };
+        (void)igi_call_guest(handler, 2u, handler_arguments);
+        if (find_arg->found != 0u)
+            return find_arg->found;
+    }
+    return 0u;
+}
+
+/* One named sound through the game's sound path: resolve the sound definition
+ * by name, then queue the play of the definition's sample through
+ * Sound_PlayName (the pair the game's Sound_PlayDefined performs, and the
+ * sample Sound_Play plays for the definition). `role` names the sound in the
+ * log ("sound", "weapon fire/loop sound", ...). A name that is not a
+ * definition but names a loaded sound file plays that sample, as before.
+ * Returns 1 when a play was requested; a name the game has neither a
+ * definition nor a sound file for requests nothing and is reported as the
+ * miss it is. */
 static int viewer_sound_play(const char *role, const char *sound_name)
 {
     if (!sound_name || !sound_name[0]) {
         viewer_feature_log("%s: the name is empty; no play requested", role);
         return 0;
     }
-    uint32_t name_address = scratch_strdup_permanent(sound_name);
+    uint32_t definition_task = viewer_sound_definition_task(sound_name);
+    uint16_t sound_definition_type = (uint16_t)viewer_call("SoundDefSound_GetType", 0, NULL);
+    int is_sound_definition = 0;
+    char sample_name[0x20] = "";
+    if (definition_task != 0u) {
+        const GuestSoundDefinitionRecord *definition =
+            (const GuestSoundDefinitionRecord *)igi_ptr((uintptr_t)definition_task);
+        if (definition->type_id == sound_definition_type) {
+            snprintf(sample_name, sizeof(sample_name), "%s", definition->sample);
+            is_sound_definition = 1;
+        }
+    }
+    const char *play_name = is_sound_definition ? sample_name : sound_name;
+    uint32_t name_address = scratch_strdup_permanent(play_name);
     uint32_t hash_bucket = viewer_call("Sound_HashBucket", 1, &name_address);
-    uint32_t hash_name = (uint32_t)viewer_call("Sound_HashName", 1, &name_address);
+    /* Sound_HashName folds lowercase letters to uppercase in place; hash a
+     * fresh copy so the definition's sample string is never modified. */
+    uint32_t hash_address = scratch_strdup_permanent(play_name);
+    uint32_t hash_name = (uint32_t)viewer_call("Sound_HashName", 1, &hash_address);
     uint32_t find_arguments[2] = { hash_bucket, hash_name };
     uint32_t loaded_sound = viewer_call("Sound_Find", 2, find_arguments);
-    viewer_feature_log("%s '%s' bucket %u name %u, loaded sound %08X", role, sound_name,
-                       hash_bucket, hash_name, loaded_sound);
-    if (loaded_sound == 0u) {
-        /* Sound_PlayName queues a request for any name, even one Sound_Find
-         * cannot resolve; do not request a play for a sound the game does not
-         * have, and report the miss instead. */
+    if (is_sound_definition) {
+        viewer_feature_log("%s '%s' definition sample '%s' bucket %u name %u, loaded sound %08X",
+                           role, sound_name, sample_name, hash_bucket, hash_name, loaded_sound);
+    } else {
+        viewer_feature_log("%s '%s' bucket %u name %u, loaded sound %08X", role, sound_name,
+                           hash_bucket, hash_name, loaded_sound);
+    }
+    if (definition_task == 0u && loaded_sound == 0u) {
         viewer_feature_log("%s '%s' not found in the game sound data; no play requested",
                            role, sound_name);
         return 0;
     }
 
-    uint32_t play_arguments[3] = { name_address, 0u, 0u };
-    uint32_t started = viewer_call("Sound_PlayName", 3, play_arguments);
+    uint32_t started;
+    if (definition_task != 0u && !is_sound_definition) {
+        /* A group, graph or trigger-once definition: the game's Sound_PlayDefined
+         * resolves the definition and queues its children. */
+        uint32_t defined_arguments[3] = { scratch_strdup_permanent(sound_name), 0u, 0u };
+        (void)viewer_call("Sound_PlayDefined", 3, defined_arguments);
+        started = 1u;
+    } else {
+        uint32_t play_arguments[3] = { name_address, 0u, 0u };
+        started = viewer_call("Sound_PlayName", 3, play_arguments);
+    }
     viewer_feature_log("%s '%s' play request -> %u", role, sound_name, started);
     return started != 0u;
 }
