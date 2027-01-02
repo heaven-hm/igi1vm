@@ -361,10 +361,11 @@ strip with its keyboard shortcut.
   the `kind` of the app's active `[viewer]` section in `igi1vm.ini` and drives
   the runtime presentation: `model` → 3D view with the free camera and no HUD,
   `hud` → the weapon/health HUD view, `human` → the 3PP/1PP human model view,
-  `sound` → the sound view with no HUD, `script` → the script's asset, `map`
-  → the map/level 3D view and `game` → playable mode. **VM > Settings...**
-  lists the runtime kinds next to every section so a section's `kind` can be
-  switched there as well.
+  `sound` → the sound view with no HUD, `script` → the script's asset and
+  `game` → playable mode. A level script selects the script view; a script
+  type never selects a kind the runtime does not dispatch, so no run falls
+  back to the default model view. **VM > Settings...** lists the runtime kinds
+  next to every section so a section's `kind` can be switched there as well.
 * **VM session and live screen** — **Start** compiles the active script and
   starts the VM; the Game Runtime draws the game's own screen for the running
   session (the **Screen** tab shows its live frames and VM status, refreshed as
@@ -372,12 +373,18 @@ strip with its keyboard shortcut.
   through a **script shadow directory** (`--shadow`, #522): the edited QVM is
   staged at the same relative path under the game folder, so the runtime runs
   the edited script instead of the game install's stale copy. The run's
-  `[viewer]` section is built from that compiled script — its `kind`, its
-  `script` and, for a weapon script, the `weapon` its compiled image's
-  `DefineWeaponType(...)` call declares — so a `kind = hud` run draws the HUD
-  for the weapon that is open (never an ini default) and an edited clip size
-  shows. The VM strip names the section and weapon it is running. A
-  `kind = model` section draws the named model with the free camera.
+  `[viewer]` section is built from that compiled file, never from an
+  `igi1vm.ini` default: its `kind`, its `script`, for a weapon script the
+  `weapon` its compiled image's `DefineWeaponType(...)` call declares, a sound
+  script's first `DefineSound` name, a model pack's first model with its
+  directory and container, and a mission's `DefineMission` level. Identity
+  keys the file does not supply are cleared, so a config script runs as a
+  script, a level script runs its mission script, and a human script selects
+  the human view without inheriting the model section's asset. A
+  `kind = hud` run draws the HUD for the weapon that is open (never an ini
+  default) and an edited clip size shows. The VM strip names the section and
+  weapon it is running. A `kind = model` section draws the named model with
+  the free camera.
 * **Errors stay visible** — a script compile error (bad syntax, bad opcode,
   broken config) stops the start with `runtime: ...` in the red OUTPUT line and
   `VM: ERROR` in the status strip; a Game Runtime failure routes its log and
@@ -385,7 +392,7 @@ strip with its keyboard shortcut.
   up. It never crashes, hangs or leaves a blank screen.
 * **Settings lists every section kind** — **Settings** (Ctrl+,) lists every
   Game Runtime section kind (`model`, `human`, `hud`, `sound`, `script`,
-  `game`, `config`, `map`, `status`) with the section that carries it, and
+  `game`, `status`) with the section that carries it, and
   **Switch to [section]** / **Add section** switches `[runtime] active` to that
   section, adding `[<kind>]` with `kind = <kind>` when none exists. Each
   section's `kind` row is a dropdown, so a section's kind can be switched too;
