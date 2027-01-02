@@ -26,6 +26,7 @@ static const IgiRuntimeKind g_runtime_kinds[] = {
     { "sound", "Sound playback" },
     { "script", "Compiled script run" },
     { "level", "Level geometry with its OBJECTS places" },
+    { "menu", "Menu screen (the game's menu built from its script)" },
     { "game", "Playable game mode" },
     { "status", "Status message" },
     { "vehicle", "A level's placed vehicle (its OBJECTS place and vehicle script)" },
@@ -88,6 +89,7 @@ const char *const *igi_runtime_kind_keys(const char *kind)
     };
     static const char *const status_keys[] = { "asset", NULL };
     static const char *const level_keys[] = { "level", "script", NULL };
+    static const char *const menu_keys[] = { "script", NULL };
     static const char *const game_keys[] = { "level", NULL };
     static const char *const vehicle_keys[] = {
         "level", "asset", "script", NULL
@@ -108,6 +110,8 @@ const char *const *igi_runtime_kind_keys(const char *kind)
         return status_keys;
     if (strcmp(kind, "level") == 0)
         return level_keys;
+    if (strcmp(kind, "menu") == 0)
+        return menu_keys;
     if (strcmp(kind, "game") == 0)
         return game_keys;
     if (strcmp(kind, "vehicle") == 0)
@@ -1096,7 +1100,8 @@ int igi_runtime_section_prepare_identity(const char *ini_path,
      * other kinds drive their own natives from the values below, and a
      * definition script (a human or weapon script) is not a viewer script. */
     char script_value[IGI_GTK_PATH_CHARS + 16];
-    if ((strcmp(kind, "script") == 0 || strcmp(kind, "level") == 0) &&
+    if ((strcmp(kind, "script") == 0 || strcmp(kind, "level") == 0 ||
+         strcmp(kind, "menu") == 0) &&
         relative_script != NULL && relative_script[0] != '\0')
         snprintf(script_value, sizeof(script_value), "LOCAL:%s", relative_script);
     else

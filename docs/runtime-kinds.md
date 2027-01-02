@@ -193,6 +193,32 @@ No HUD, no 3D view.
 **Limits:** the id must exist in the game's message resource; the text is the
 retail resource's, never a string the viewer supplies.
 
+## menu — the game's own menu screen built from its script
+
+| ini key | meaning |
+| --- | --- |
+| `kind = menu` | |
+| `script` | the menu script: `LOCAL:menusystem/ingamemenu.qsc` (the in-game menu) or `LOCAL:menusystem/mainmenu.qsc` (the main menu) |
+
+```ini
+[menu]
+kind   = menu
+script = LOCAL:menusystem/ingamemenu.qsc
+```
+
+**What appears:** the game's own menu screen, built by the game's menu code
+from the script — the game's `MenuManager_New` loads and runs the menu script,
+which creates the `MenuScreen` and every `MenuFrame`, `MenuText` and box item
+it declares — drawn through the game's menu run handler and draw pass every
+frame, with the menu's own fonts, sprites, pictures and text. Log:
+`viewer: menu 'LOCAL:menusystem/ingamemenu.qsc' built`. No human, no player,
+no HUD, no level.
+
+**Limits:** the menu's own script is the only content the run draws. With
+`--shadow DIR`, the compiled menu script in the shadow directory
+(`menusystem/ingamemenu.qvm`) is the one the menu builds the screen from, so
+an edited label, item position or invented entry appears in the drawn menu.
+
 ## script — run the section's script, then show its asset
 
 | ini key | meaning |
