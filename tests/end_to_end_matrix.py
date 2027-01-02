@@ -148,15 +148,22 @@ class Matrix:
             stale.unlink(missing_ok=True)
         command = [self.gui] + args + [
             "--shot", str(shot_path), "--output", str(output_path),
-            "--frames", "10",
+            "--frames", "30",
         ]
         rc, out, err = self.run(command, cwd=self.work, timeout=90)
         log = output_path.read_text() if output_path.exists() else ""
         matches = needle in log if needle else True
         shot_ok = shot_path.exists() and shot_path.stat().st_size > 1000
+        capture_error = ""
+        if not shot_ok:
+            # The window draws on its own timer; a cold start can snapshot
+            # before the widget has a size. The app says so on stderr.
+            capture_error = (err or out).strip().splitlines()[-1][:80] if (err or out).strip() else ""
         # window alive: the app exited on its own only after its frames, rc 0
         actual = (f"rc={rc} window_alive={'yes' if rc == 0 else 'no'} "
                   f"output={'yes' if matches else 'no'} shot={shot_ok}")
+        if capture_error:
+            actual += f" capture='{capture_error}'"
         repro = " ".join(str(c) for c in command)
         self.add(group, case, expected, actual,
                  rc == expected_rc and matches and shot_ok, repro, str(shot_path))
