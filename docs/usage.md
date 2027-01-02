@@ -64,7 +64,11 @@ description = Weapon configuration: weapon types, parameters and values.
 ```
 
 ```sh
-export IGI_GAME_PATH=~/Downloads/IGI
+# Set the game path once; it is saved in [runtime] game_path of igi1vm.ini
+igi1vm settings game-path ~/Downloads/IGI
+
+# Show the saved setting and the resolved folder
+igi1vm settings show
 
 # List the sections and run one of them against its real game script
 igi1vm --list-sections
@@ -73,6 +77,19 @@ igi1vm -r --ini igi1vm.ini --section weapon --state
 # Override the section's VM mode
 igi1vm -r --ini igi1vm.ini --section weapon --mode hybrid
 ```
+
+### Game path setting
+
+`igi1vm settings game-path <dir>` validates the folder (it must be a Project
+I.G.I. install: `IGI.EXE` plus the `WEAPONS`, `MISSIONS` and `COMMON` folders)
+and writes it to `[runtime] game_path`; a wrong folder is refused with the
+reason and the ini is left untouched. `igi1vm settings show` prints the
+configured value and the resolved folder. The runtime resolves the game path
+from the ini setting first and only then from `IGI_GAME_PATH`, so no
+environment variable is needed; an explicit `--game-dir` still wins on the
+command line. The GUI's Settings dialog edits the same setting with a folder
+browser. Scripts keep using `${IGI_GAME_PATH}`, which expands from the
+resolved setting.
 
 ### VM modes
 
@@ -85,8 +102,9 @@ through a sandbox host in `shim/script_runtime.c`:
   stub**. The stub is not a game native: it evaluates the argument records the
   script passed, logs the call and answers with zero. Identifiers the script
   uses as constants are registered as value stubs that answer zero.
-* **`mode = hybrid`** — with `IGI_GAME_PATH` (or `IGI_EXE`) set to the US
-  retail game folder, the runtime loads `IGI.EXE`, runs `Script_Init` and the
+* **`mode = hybrid`** — with the game path setting (or `IGI_GAME_PATH` /
+  `IGI_EXE`) pointing at the US retail game folder, the runtime loads `IGI.EXE`,
+  runs `Script_Init` and the
   game's script registration modules, registers any remaining script functions
   from the generated registration table, and preloads the WEAPONS/AMMO
   definition scripts. A CALL to a game native then executes the original x86

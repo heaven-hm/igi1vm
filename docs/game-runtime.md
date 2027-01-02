@@ -21,11 +21,15 @@ The VM Runtime has two modes: `console` (no UI window, logs only) and `game`
 detached; `--logs` follows its log.
 
 ```sh
+# Save the game path once (setting, not an environment variable)
+igi1vm settings game-path ~/Downloads/IGI
+igi1vm settings show
+
 # Start the viewer's section in console mode; --logs follows the runtime log
-igi1vm start runtime model --mode console --frames 30 --logs --game-dir ~/Downloads/IGI
+igi1vm start runtime model --mode console --frames 30 --logs
 
 # Start it with the game window instead
-igi1vm start runtime model --mode game --game-dir ~/Downloads/IGI
+igi1vm start runtime model --mode game
 
 # Lifecycle of a running instance
 igi1vm ps
@@ -43,6 +47,36 @@ igi1vm --viewer model --frames 30 --capture shot.png --game-dir ~/Downloads/IGI
 
 The shipped viewer sections carry only their `kind` (and a description); the
 game's own definitions supply the model, weapon and HUD values at run time.
+Every command resolves the game folder from the `[runtime] game_path` setting
+first and only then from `IGI_GAME_PATH`; an explicit `--game-dir` overrides
+both. A configured folder that is not an IGI install is reported instead of
+failing later.
+
+## Model packs (a `.mtp` and an edited copy)
+
+A `.mtp` file is the model pack the game's own model loader reads: its `MODS`
+chunk names the models the pack holds and `ModelFile_Load` loads their `.mef`
+meshes and `.tex` textures from the game folder. Open a pack in the GUI and
+the **Model pack** panel lists every model; pick one and the VM Runtime loads
+it through the game's own loader and draws it.
+
+The run is pointed at the game folder that holds the pack — a scratch copy of
+the game works the same — so a pack replaced with an edited one is the pack
+that is loaded: the edited mesh and its textures are the drawn result. The
+same run from the CLI (console logs, a bounded offscreen capture, no level and
+no playable window):
+
+```sh
+cat > model.ini <<'MODELINI'
+[viewer]
+kind = model
+asset = mapcomputer
+model_dir = LOCAL:MISSIONS/location0/COMMON/
+model_file = location0
+MODELINI
+./build/igi1vm --viewer viewer --ini model.ini --frames 2 --logs \
+    --game-dir /path/to/game-copy --capture model.png
+```
 
 ## Editing a script and seeing it in the game
 
@@ -79,3 +113,7 @@ EOF
 ```
 
 The GUI does the same for you — see [gui.md](gui.md).
+
+Every section kind — `model`, `human`, `hud`, `sound`, `status`, `script`,
+`level`, `weapon` and `game` — with its ini keys, command, what appears and its
+limits is in [runtime-kinds.md](runtime-kinds.md).
