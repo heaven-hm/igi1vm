@@ -93,6 +93,20 @@ def test_changing_the_sound_name_changes_the_loaded_sound(tmp_path: Path) -> Non
     )
 
 
+def test_a_definition_plays_its_sample_not_its_name(tmp_path: Path) -> None:
+    # SOUNDS.QSC has DefineSound("knife_2", "KNIFE_1"): the game's Sound_Play
+    # plays the definition's sample, so knife_2 and knife_1 must resolve to the
+    # same loaded sound rather than to a sound file named knife_2.
+    by_definition = _run_section(tmp_path / "definition", "sound", "kind = sound\nasset = knife_2")
+    by_sample = _run_section(tmp_path / "sample", "sound", "kind = sound\nasset = knife_1")
+    output = by_definition.stdout + by_definition.stderr
+    assert by_definition.returncode == 0, output[-2000:]
+    assert by_sample.returncode == 0, (by_sample.stdout + by_sample.stderr)[-2000:]
+    assert "sound 'knife_2' definition sample 'KNIFE_1'" in output, output[-2000:]
+    assert "sound 'knife_2' play request -> 1" in output, output[-2000:]
+    assert _loaded_sound(by_definition.stdout, "knife_2") == _loaded_sound(by_sample.stdout, "knife_1")
+
+
 def test_unknown_sound_name_fails_cleanly(tmp_path: Path) -> None:
     result = _run_section(tmp_path, "sound", f"kind = sound\nasset = {UNKNOWN_SOUND_NAME}")
     output = result.stdout + result.stderr
