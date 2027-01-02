@@ -30,7 +30,9 @@ void igi_gtk_document_release(IgiGtkDocument *document);
 
 /* Open a .qsc/.qas source or a .qvm image.  A LOOP image is decompiled to
  * QSC through the public API and remembered as the compiled image of the
- * buffer; every other file is opened as text.  Returns 1 on success. */
+ * buffer; every other text file is opened as source.  A binary resource is
+ * refused with a message and the document is left untouched.  Returns 1 on
+ * success. */
 int igi_gtk_document_open(IgiGtkDocument *document, const char *path,
                           char *message, size_t message_size);
 
@@ -57,6 +59,19 @@ const char *igi_gtk_document_language_name(const IgiGtkDocument *document);
 /* A .qvm image starts with the LOOP magic; retail trees also ship QSC text
  * under a .QVM name, so the decision is by content, not extension. */
 int igi_gtk_file_is_qvm_image(const char *path);
+
+/* True when the first bytes of the file are a binary resource: an IGI
+ * resource container magic (ILFF) or a sample full of NUL/control bytes.
+ * Used to refuse a resource such as LEVEL1.RES before it is read into the
+ * script view.  QVM images are binary too and are opened through
+ * igi_gtk_file_is_qvm_image(), so callers check that first. */
+int igi_gtk_file_is_binary(const char *path);
+
+/* Refuse `path` when it is a binary resource rather than QSC/QAS source or a
+ * QVM image: fills `message` with the refusal and returns 1.  Returns 0 for
+ * text files and QVM images. */
+int igi_gtk_document_refuse_binary(const char *path, char *message,
+                                   size_t message_size);
 
 /* Status-bar text: "Ln 4, Col 12   UTF-8 - QSC - 22 lines". */
 void igi_gtk_status_text(char *buffer, size_t size, int line, int column,

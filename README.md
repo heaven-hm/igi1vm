@@ -43,7 +43,7 @@ runtime through libunicorn.
 | --- | --- |
 | **Assembler** | `QvmAsm_Assemble` (`0x004BB270`) parses QVM assembly, resolves labels, strings and identifiers, and writes a complete `LOOP` image with its identifier and string tables. |
 | **Disassembler** | The recovered `QvmDis_*` handlers (`0x004C10E0`) walk a `.qvm` image and emit the same text dialect, so disassemble then assemble reproduces the input byte for byte. |
-| **QSC decompiler** | `igi1vm --qsc` lifts a `.qvm` image back into readable QSC script source (calls, arithmetic, `if`/`else`, `while`, strings, floats); `igi1vm_compile_qsc` compiles QSC back with the recovered `QscGen_Compile` (`0x004BBCB0`) and `QvmAsm_Assemble` (`0x004BB270`), so QVM to QSC to QVM round-trips byte for byte on the retail corpus. |
+| **QSC decompiler** | `igi1vm --qsc` lifts a `.qvm` image back into readable QSC script source (calls, arithmetic, `if`/`else`, `while`, strings, floats) from the image's instruction stream; `igi1vm_compile_qsc` compiles QSC back with the recovered `QscGen_Compile` (`0x004BBCB0`) and `QvmAsm_Assemble` (`0x004BB270`), so QVM to QSC to QVM round-trips byte for byte on the retail corpus. |
 | **Virtual machine** | `Qvm_Load`, `Qvm_Run` and `Qvm_Execute` (`0x004BD220`, `0x004BD080`, `0x004BCFD0`) execute bytecode on the original 32-bit stack machine with the original opcode handlers, symbol resolution and error paths. |
 | **Inspector** | Prints the `LOOP` header, identifier and string tables, and a decoded instruction count. |
 | **q3asm-style CLI** | Familiar `-o`, `-d`, `-r`, `-i` and `-L` flags, plus subcommands for scripts and automation. |
@@ -302,6 +302,19 @@ everything else — Decompile, Save As, Find, Inspect, Save Compiled QVM, Clear
 Output, List Sections, VM Screen, Version, themes, About — lives in the menu
 strip with its keyboard shortcut.
 
+* **Script Type** — a dropdown next to the script view with the categories
+  Weapon, Sound, AI, Model, Human, HUD, Map/Level, Config, Game and
+  Script/misc. It is picked automatically from the file name (`weapons/...` →
+  Weapon, `sounds*.qvm` → Sound, `config.qvm` → Config, a mission/level script
+  → Map/Level, `human*` → Human, `model*` → Model, `hud`/menu → HUD, `ai*` →
+  AI, `game*` → Game) and can be changed by hand. The choice is written into
+  the `kind` of the app's active `[viewer]` section in `igi1vm.ini` and drives
+  the runtime presentation: `model` → 3D view with the free camera and no HUD,
+  `hud` → the weapon/health HUD view, `human` → the 3PP/1PP human model view,
+  `sound` → the sound view with no HUD, `script` → the script's asset, `map`
+  → the map/level 3D view and `game` → playable mode. **VM > Settings...**
+  lists the runtime kinds next to every section so a section's `kind` can be
+  switched there as well.
 * **VM session and live screen** — **Start** compiles the active script and
   starts the VM; the Game Runtime draws the game's own screen for the running
   session (the **Screen** tab shows its live frames and VM status, refreshed as
@@ -309,13 +322,20 @@ strip with its keyboard shortcut.
   through a **script shadow directory** (`--shadow`, #522): the edited QVM is
   staged at the same relative path under the game folder, so the runtime runs
   the edited script instead of the game install's stale copy. A `kind = hud`
-  section in `igi1vm.ini` draws the game's HUD from the weapon definitions the
-  runtime loads.
+  viewer section draws the game's HUD from the weapon definitions the runtime
+  loads; a `kind = model` section draws the named model with the free camera.
 * **Errors stay visible** — a script compile error (bad syntax, bad opcode,
   broken config) stops the start with `runtime: ...` in the red OUTPUT line and
   `VM: ERROR` in the status strip; a Game Runtime failure routes its log and
   return code into OUTPUT with the same `runtime:` label and keeps the window
   up. It never crashes, hangs or leaves a blank screen.
+* **Settings lists every section kind** — **Settings** (Ctrl+,) lists every
+  Game Runtime section kind (`model`, `human`, `hud`, `sound`, `script`,
+  `game`, `config`, `map`, `status`) with the section that carries it, and
+  **Switch to [section]** / **Add section** switches `[runtime] active` to that
+  section, adding `[<kind>]` with `kind = <kind>` when none exists. Each
+  section's `kind` row is a dropdown, so a section's kind can be switched too;
+  every write goes to the same `igi1vm.ini` and keeps its other keys.
 * **CLI equivalent** — the same chain without the window:
 
 ```sh
@@ -417,13 +437,13 @@ through the recovered `Qvm_Run` / `Qvm_Execute` path.
 `IGI_GAME_PATH` and requires each image to disassemble, reassemble to a
 byte-identical image, decompile to QSC and run.
 
-`build/igi1vm_qsc_tests` covers the QSC decompiler and compiler: golden text
-equal to the web QSC/QVM editor's `qvm_native decompile` output, a byte-identical
-QVM to QSC to QVM round trip through the recovered `QscGen_Compile` and
-`QvmAsm_Assemble`, and rejection of truncated images, bad signatures, CALL blocks
-without their skip branch, unsupported opcodes and malformed QSC source. Across
-the retail corpus (995 of 997 images; two carry a non-IGI1 signature) every
-valid `.qvm` image decompiles and recompiles byte-identically.
+`build/igi1vm_qsc_tests` covers the QSC decompiler and compiler: the golden
+lift, a byte-identical QVM to QSC to QVM round trip through the recovered
+`QscGen_Compile` and `QvmAsm_Assemble`, and rejection of truncated images, bad
+signatures, CALL blocks without their skip branch, unsupported opcodes and
+malformed QSC source. Across the retail corpus (995 of 997 images; two carry a
+non-IGI1 signature) every valid `.qvm` image decompiles and recompiles
+byte-identically.
 
 `tests/fuzz_qvm.py` is the seeded differential harness. Its `arith`,
 `branch` and `float` suites generate integer, control-flow and float programs

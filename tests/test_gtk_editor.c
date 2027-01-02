@@ -14,6 +14,7 @@
 #include "igi1vm.h"
 #include "gtk_document.h"
 #include "runtime_view.h"
+#include "script_types.h"
 
 static int failures;
 static int checks;
@@ -171,6 +172,80 @@ int main(int argc, char **argv)
               message[0] != '\0',
           "opening a missing file fails with a message");
     igi_gtk_document_release(&missing);
+
+    const char *resource_path = "/tmp/igi1vm_gtk_editor_LEVEL1.RES";
+    const char *control_path = "/tmp/igi1vm_gtk_editor_control.bin";
+    remove(resource_path);
+    remove(control_path);
+    {
+        const unsigned char resource_header[] = {
+            'I', 'L', 'F', 'F', ' ', 0xaa, 0x65, 0x00, 0x04, 0x00, 0x00, 0x00,
+        };
+        FILE *stream = fopen(resource_path, "wb");
+        if (stream == NULL) {
+            fprintf(stderr, "cannot write %s\n", resource_path);
+            exit(2);
+        }
+        fwrite(resource_header, 1, sizeof(resource_header), stream);
+        fclose(stream);
+    }
+    CHECK(igi_gtk_file_is_binary(resource_path),
+          "an ILFF resource header marks a file as binary");
+    IgiGtkDocument resource;
+    igi_gtk_document_init(&resource);
+    message[0] = '\0';
+    CHECK(igi_gtk_document_open(&resource, resource_path, message,
+                                sizeof(message)) == 0 &&
+              resource.text == NULL && resource.text_length == 0 &&
+              resource.source_path[0] == '\0',
+          "a binary resource is refused and stays out of the script document");
+    CHECK(strstr(message, "binary resource") != NULL &&
+              strstr(message, "LEVEL1.RES") != NULL,
+          "the refusal message names the file as a binary resource");
+    igi_gtk_document_release(&resource);
+
+    {
+        const char nul_sample[] = "Task_New(1, 2);\0GOStart(0);\n";
+        FILE *stream = fopen(control_path, "wb");
+        if (stream == NULL) {
+            fprintf(stderr, "cannot write %s\n", control_path);
+            exit(2);
+        }
+        fwrite(nul_sample, 1, sizeof(nul_sample) - 1, stream);
+        fclose(stream);
+    }
+    CHECK(igi_gtk_file_is_binary(control_path),
+          "a NUL byte marks a file as binary without any container magic");
+    {
+        unsigned char control_sample[64];
+        for (size_t index = 0; index < sizeof(control_sample); index++)
+            control_sample[index] = 0x01;
+        FILE *stream = fopen(control_path, "wb");
+        if (stream == NULL) {
+            fprintf(stderr, "cannot write %s\n", control_path);
+            exit(2);
+        }
+        fwrite(control_sample, 1, sizeof(control_sample), stream);
+        fclose(stream);
+    }
+    CHECK(igi_gtk_file_is_binary(control_path),
+          "a sample that is mostly control bytes is treated as binary");
+
+    IgiGtkDocument prior;
+    igi_gtk_document_init(&prior);
+    CHECK(igi_gtk_document_open(&prior, qsc_path, message, sizeof(message)) == 1,
+          "a text document opens before the binary refusal");
+    CHECK(igi_gtk_document_open(&prior, resource_path, message,
+                                sizeof(message)) == 0 &&
+              prior.text != NULL && strcmp(prior.text, sample_source) == 0 &&
+              ends_with(prior.source_path, "igi1vm_gtk_editor_sample.qsc"),
+          "a refused binary keeps the open document's text and path");
+    igi_gtk_document_release(&prior);
+
+    CHECK(igi_gtk_document_refuse_binary(qvm_path, message, sizeof(message)) == 0,
+          "a LOOP QVM image is not refused by the binary guard");
+    remove(resource_path);
+    remove(control_path);
 
     IgiGtkDocument unnamed;
     igi_gtk_document_init(&unnamed);
@@ -364,6 +439,26 @@ int main(int argc, char **argv)
     remove(bad_qsc_path);
     remove(bad_qsc_qvm);
 
+    CHECK(igi_script_type_for_path("/games/IGI/WEAPONS/AK47/WEAPON.QVM") == 0 &&
+              strcmp(igi_script_type_at(0)->kind, "hud") == 0,
+          "a weapon script is auto-detected as Weapon (HUD view)");
+    CHECK(igi_script_type_for_path("/games/IGI/COMMON/SOUNDS/SOUNDS.QVM") == 1 &&
+              strcmp(igi_script_type_at(1)->kind, "sound") == 0,
+          "a sounds script is auto-detected as Sound");
+    CHECK(igi_script_type_for_path("/games/IGI/config.qvm") == 7,
+          "config.qvm is auto-detected as Config");
+    CHECK(igi_script_type_for_path("/games/IGI/MISSIONS/location0/LEVEL12/MISSION.QVM") == 6,
+          "a level mission script is auto-detected as Map/Level");
+    CHECK(igi_script_type_for_path("/games/IGI/humanplayer/humanplayer.qvm") == 4,
+          "a human script is auto-detected as Human");
+    CHECK(igi_script_type_for_path("/games/IGI/COMMON/AI/SETTINGS.QVM") == 2,
+          "an AI script is auto-detected as AI");
+    CHECK(igi_script_type_for_path("/tmp/unknown.qvm") == igi_script_type_count() - 1,
+          "an unknown script falls back to Script/misc");
+    CHECK(igi_script_kind_count() >= 6 &&
+              igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
+          "the Settings kind list carries the section kinds");
+
     const char *rt_ini_path = "/tmp/igi1vm_gtk_runtime.ini";
     const char *rt_game_dir = "/tmp/igi1vm_gtk_game";
     const char *rt_compiled = "/tmp/igi1vm_gtk_compiled.qvm";
@@ -432,6 +527,128 @@ int main(int argc, char **argv)
     rmdir(rt_ak47);
     rmdir(rt_weapons);
     rmdir(rt_game_dir);
+
+    /* Section kinds: the catalog lists every kind the runtime knows, and a
+     * section of any kind can be added or switched in the same igi1vm.ini. */
+    const char *kinds_ini = "/tmp/igi1vm_gtk_section_kinds.ini";
+    remove(kinds_ini);
+    CHECK(igi_runtime_kind_count() >= 7,
+          "the runtime catalog lists every section kind");
+    int saw_model = 0;
+    int saw_human = 0;
+    int saw_hud = 0;
+    int saw_sound = 0;
+    int saw_script = 0;
+    int saw_game = 0;
+    int saw_config = 0;
+    int labels_present = 1;
+    for (int index = 0; index < igi_runtime_kind_count(); index++) {
+        const IgiRuntimeKind *kind = igi_runtime_kind_at(index);
+        if (kind == NULL || kind->kind == NULL || kind->label == NULL ||
+            kind->label[0] == '\0') {
+            labels_present = 0;
+            continue;
+        }
+        if (strcmp(kind->kind, "model") == 0)
+            saw_model = 1;
+        else if (strcmp(kind->kind, "human") == 0)
+            saw_human = 1;
+        else if (strcmp(kind->kind, "hud") == 0)
+            saw_hud = 1;
+        else if (strcmp(kind->kind, "sound") == 0)
+            saw_sound = 1;
+        else if (strcmp(kind->kind, "script") == 0)
+            saw_script = 1;
+        else if (strcmp(kind->kind, "game") == 0)
+            saw_game = 1;
+        else if (strcmp(kind->kind, "config") == 0)
+            saw_config = 1;
+    }
+    CHECK(saw_model && saw_human && saw_hud && saw_sound && saw_script &&
+              saw_game && saw_config,
+          "the catalog carries model, human, hud, sound, script, game and config");
+    CHECK(labels_present, "every section kind has a non-empty label");
+    CHECK(igi_runtime_kind_find("nonsense") == NULL &&
+              igi_runtime_kind_find("hud") != NULL,
+          "an unknown kind is not in the catalog");
+    CHECK(igi_runtime_kind_at(-1) == NULL &&
+              igi_runtime_kind_at(igi_runtime_kind_count()) == NULL,
+          "out-of-range kind indexes return NULL");
+
+    write_text(kinds_ini,
+               "[weapon]\nmode = stub\nscript = weapons.qvm\n\n"
+               "[runtime]\nmode = stub\ngame_path = ${IGI_GAME_PATH}\n");
+    char ensured[IGI_GTK_INI_SECTION_CHARS] = "";
+    CHECK(igi_runtime_section_ensure(kinds_ini, "sound", ensured,
+                                     sizeof(ensured)) == 1 &&
+              strcmp(ensured, "sound") == 0,
+          "a missing section kind is added under its kind name");
+    char *kinds_text = read_text(kinds_ini);
+    CHECK(kinds_text != NULL && strstr(kinds_text, "[sound]") != NULL &&
+              strstr(kinds_text, "kind = sound") != NULL &&
+              strstr(kinds_text, "script = weapons.qvm") != NULL &&
+              strstr(kinds_text, "game_path = ${IGI_GAME_PATH}") != NULL,
+          "adding a section kind keeps the other sections and keys");
+    free(kinds_text);
+    CHECK(igi_runtime_section_ensure(kinds_ini, "sound", ensured,
+                                     sizeof(ensured)) == 1 &&
+              strcmp(ensured, "sound") == 0,
+          "ensuring an existing kind reuses its section");
+    kinds_text = read_text(kinds_ini);
+    int sound_sections = 0;
+    if (kinds_text != NULL) {
+        for (const char *scan = kinds_text;
+             (scan = strstr(scan, "[sound]")) != NULL; scan++)
+            sound_sections++;
+    }
+    CHECK(sound_sections == 1, "ensuring the same kind twice adds one section");
+    free(kinds_text);
+
+    write_text(kinds_ini,
+               "[sound]\nmode = stub\nscript = sounds.qvm\n\n[runtime]\nmode = stub\n");
+    CHECK(igi_runtime_section_ensure(kinds_ini, "sound", ensured,
+                                     sizeof(ensured)) == 1 &&
+              strcmp(ensured, "sound-viewer") == 0,
+          "a taken section name gets a viewer section instead");
+    kinds_text = read_text(kinds_ini);
+    CHECK(kinds_text != NULL && strstr(kinds_text, "script = sounds.qvm") != NULL &&
+              strstr(kinds_text, "[sound-viewer]") != NULL &&
+              strstr(kinds_text, "kind = sound") != NULL,
+          "the existing section of that name keeps its keys");
+    free(kinds_text);
+
+    write_text(kinds_ini,
+               "[hud]\nkind = hud\nweapon = 5\nmag = 120\n\ndescription = HUD.\n\n"
+               "[weapon]\nmode = stub\n");
+    CHECK(igi_runtime_section_switch(kinds_ini, "hud", "human") == 1,
+          "a section's kind switches to another kind the runtime knows");
+    char switched_kind[IGI_GTK_INI_VALUE_CHARS] = "";
+    kinds_text = read_text(kinds_ini);
+    CHECK(igi_gtk_settings_read_value(kinds_ini, "hud", "kind", switched_kind,
+                                      sizeof(switched_kind)) == 1 &&
+              strcmp(switched_kind, "human") == 0,
+          "the switched kind is written to the same ini");
+    CHECK(kinds_text != NULL && strstr(kinds_text, "weapon = 5") != NULL &&
+              strstr(kinds_text, "mag = 120") != NULL &&
+              strstr(kinds_text, "mode = stub") != NULL &&
+              strstr(kinds_text, "kind = human") != NULL &&
+              strstr(kinds_text, "kind = hud") == NULL,
+          "switching a kind keeps the section's other keys and the file's other sections");
+    free(kinds_text);
+    CHECK(igi_runtime_section_switch(kinds_ini, "hud", "nonsense") == 0,
+          "a kind the runtime does not know is refused");
+    CHECK(igi_runtime_section_activate(kinds_ini, "hud") == 1,
+          "a section is switched to active in [runtime]");
+    char active_value[IGI_GTK_INI_VALUE_CHARS] = "";
+    CHECK(igi_gtk_settings_read_value(kinds_ini, "runtime", "active", active_value,
+                                      sizeof(active_value)) == 1 &&
+              strcmp(active_value, "hud") == 0,
+          "the active section is written to the same ini");
+    CHECK(igi_gtk_settings_read_value(kinds_ini, "weapon", "mode", active_value,
+                                      sizeof(active_value)) == 1 &&
+              strcmp(active_value, "stub") == 0,
+          "switching the active section keeps the other sections");
+    remove(kinds_ini);
 
     /* The window must stay up with a broken script's compile error visible. */
     const char *broken_path = "/tmp/igi1vm_gtk_broken.qas";
