@@ -131,15 +131,6 @@ typedef struct igi1vm_weapon_info {
     char key[IGI1VM_WEAPON_KEY_CHARS];
 } igi1vm_weapon_info;
 
-/* Resolve the model key a compiled model script references (the game's
- * `NNN_NN_N` VirModel name).  Returns IGI1VM_ERROR_ARGUMENT when the image
- * references no model key. */
-igi1vm_status igi1vm_resolve_model_asset(const char *input_qvm_path,
-                                         char *model_asset,
-                                         size_t model_asset_size,
-                                         char *error_message,
-                                         size_t error_message_size);
-
 /* Resolve the weapon id and model key a compiled weapon QVM image defines.
  * Returns IGI1VM_ERROR_ARGUMENT when the image has no DefineWeaponType call
  * or its id/key arguments are not constants. */

@@ -102,8 +102,6 @@ typedef struct shadow_identity {
     char image_path[1200];
     int has_weapon;
     igi1vm_weapon_info weapon;
-    int has_model;
-    char model_asset[128];
 } shadow_identity;
 
 static void collect_image_identity(const char *path, shadow_identity *found)
@@ -115,13 +113,6 @@ static void collect_image_identity(const char *path, shadow_identity *found)
         found->has_weapon = 1;
         found->weapon = weapon;
         return;
-    }
-    char model_asset[128] = "";
-    if (igi1vm_resolve_model_asset(path, model_asset, sizeof model_asset, message,
-                                   sizeof message) == IGI1VM_OK) {
-        snprintf(found->image_path, sizeof found->image_path, "%s", path);
-        found->has_model = 1;
-        snprintf(found->model_asset, sizeof found->model_asset, "%s", model_asset);
     }
 }
 
@@ -155,7 +146,7 @@ static int scan_shadow_identity(const char *directory, shadow_identity *found,
         shadow_identity candidate;
         memset(&candidate, 0, sizeof candidate);
         collect_image_identity(path, &candidate);
-        if (!candidate.has_weapon && !candidate.has_model)
+        if (!candidate.has_weapon)
             continue;
         if (!result || (long)info.st_mtime >= *newest_time) {
             *found = candidate;
@@ -183,8 +174,8 @@ static void resolve_script_path(const char *value, const char *game_dir,
     snprintf(out, size, "%s/%s", game_dir, source);
 }
 
-/* Write the compiled script's identity into `section` so the runtime starts
- * on the file's own weapon (or model) instead of the section's old value. */
+/* Write the compiled weapon script's id into `section` so the runtime starts
+ * on the file's own weapon instead of the section's old value. */
 static int apply_identity(const char *ini_path, const char *section,
                           const char *image_path)
 {
@@ -192,22 +183,8 @@ static int apply_identity(const char *ini_path, const char *section,
         return 0;
     if (!igi1vm_ini_load(ini_path) || !igi1vm_ini_has_section(section))
         return 0;
-    const char *section_kind = igi1vm_ini_get(section, "kind");
     char message[256] = "";
     int applied = 0;
-    if (section_kind != NULL && strcmp(section_kind, "model") == 0) {
-        char model_asset[128] = "";
-        if (igi1vm_resolve_model_asset(image_path, model_asset,
-                                       sizeof model_asset, message,
-                                       sizeof message) == IGI1VM_OK) {
-            if (igi1vm_ini_write_value(ini_path, section, "asset", model_asset)) {
-                fprintf(stderr, "igi1vm: compiled script defines model '%s' (%s)\n",
-                        model_asset, image_path);
-                applied = 1;
-            }
-        }
-        return applied;
-    }
     igi1vm_weapon_info weapon;
     if (igi1vm_resolve_weapon_id(image_path, &weapon, message, sizeof message) !=
         IGI1VM_OK)
@@ -265,7 +242,7 @@ static void apply_viewer_identity(int argc, char **argv)
         resolve_script_path(script, game_dir, resolved, sizeof resolved);
         collect_image_identity(resolved, &identity);
     }
-    if (!identity.has_weapon && !identity.has_model) {
+    if (!identity.has_weapon) {
         const char *shadow = option_value(argc, argv, "--shadow");
         if (shadow != NULL && shadow[0] != '\0') {
             char resolved[1200];

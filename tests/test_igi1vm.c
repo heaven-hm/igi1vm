@@ -282,27 +282,6 @@ int main(void)
         remove(ini_path);
     }
 
-    /* A compiled model script names its model key. */
-    {
-        const char *model_qsc = "/tmp/igi1vm_test_model.qsc";
-        const char *model_qvm = "/tmp/igi1vm_test_model.qvm";
-        write_text(model_qsc,
-                   "Task_New(-1, \"EditRigidObj\", \"\", 0, 0, 0, \"335_01_1\");\n");
-        assert(igi1vm_compile_qsc(model_qsc, model_qvm, error, sizeof error) ==
-               IGI1VM_OK);
-        char asset[128] = "";
-        assert(igi1vm_resolve_model_asset(model_qvm, asset, sizeof asset, error,
-                                          sizeof error) == IGI1VM_OK);
-        assert(strcmp(asset, "335_01_1") == 0);
-        write_text(model_qsc, "GOStart(0);\n");
-        assert(igi1vm_compile_qsc(model_qsc, model_qvm, error, sizeof error) ==
-               IGI1VM_OK);
-        assert(igi1vm_resolve_model_asset(model_qvm, asset, sizeof asset, error,
-                                          sizeof error) != IGI1VM_OK);
-        remove(model_qsc);
-        remove(model_qvm);
-    }
-
     printf("igi1vm unit tests passed (version %s)\n", igi1vm_version());
     return 0;
 }
