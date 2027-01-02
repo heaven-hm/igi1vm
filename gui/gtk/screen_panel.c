@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 live VM screen: the Game Runtime's frames for the running VM
+ * igi1vm GTK4 live VM screen: the VM Runtime's frames for the running VM
  * session, refreshed while the session runs.
  */
 #include "screen_panel.h"
@@ -44,7 +44,7 @@ int igi_screen_panel_show_file(GtkWidget *panel, const char *path)
         g_clear_object(&state->texture);
         gtk_picture_set_paintable(GTK_PICTURE(state->picture), NULL);
         screen_update_placeholder(state,
-                                  "Start the VM to show the Game Runtime screen.");
+                                  "Start the VM to show the VM Runtime screen.");
         return 0;
     }
     GFile *file = g_file_new_for_path(path);
@@ -86,7 +86,7 @@ void igi_screen_panel_clear(GtkWidget *panel)
     g_clear_object(&state->texture);
     gtk_picture_set_paintable(GTK_PICTURE(state->picture), NULL);
     screen_update_placeholder(state,
-                              "Start the VM to show the Game Runtime screen.");
+                              "Start the VM to show the VM Runtime screen.");
     igi_screen_panel_set_status(panel, "VM: STOPPED");
 }
 
@@ -148,7 +148,7 @@ GtkWidget *igi_screen_panel_new(void)
     gtk_widget_set_size_request(state->picture, 200, 150);
     gtk_box_append(GTK_BOX(state->panel), state->picture);
 
-    state->placeholder = gtk_label_new("Start the VM to show the Game Runtime screen.");
+    state->placeholder = gtk_label_new("Start the VM to show the VM Runtime screen.");
     gtk_label_set_wrap(GTK_LABEL(state->placeholder), TRUE);
     gtk_label_set_justify(GTK_LABEL(state->placeholder), GTK_JUSTIFY_CENTER);
     gtk_widget_set_vexpand(state->placeholder, TRUE);

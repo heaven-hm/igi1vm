@@ -14,7 +14,7 @@ typedef struct IgiGtkWindow IgiGtkWindow;
 /* Create the window and its actions on the given application. */
 IgiGtkWindow *igi_gtk_window_new(GtkApplication *application);
 
-/* The GUI executable path; its sibling igi1vm binary is the Game Runtime. */
+/* The GUI executable path; its sibling igi1vm binary is the VM Runtime. */
 void igi_gtk_window_set_program_path(IgiGtkWindow *window, const char *path);
 
 /* Release the window; the widget is destroyed by its own close. */
@@ -36,6 +36,17 @@ const char *igi_gtk_window_theme(IgiGtkWindow *window);
 
 /* Append a line to the OUTPUT panel. */
 void igi_gtk_window_log(IgiGtkWindow *window, const char *message);
+
+/* Print the OUTPUT panel's lines to stdout between IGI_OUTPUT_BEGIN/END
+ * markers (used by --dump-output-at checks). */
+void igi_gtk_window_dump_output(IgiGtkWindow *window);
+
+/* Run one console command as if typed into the bottom prompt. */
+void igi_gtk_window_console_command(IgiGtkWindow *window, const char *command);
+
+/* Select the VM Runtime mode: "game" (game window) or "console" (logs only). */
+void igi_gtk_window_set_runtime_mode(IgiGtkWindow *window, const char *mode);
+const char *igi_gtk_window_runtime_mode(IgiGtkWindow *window);
 
 /* Column where panels (explorer, inspector, opcode reference) attach. */
 GtkWidget *igi_gtk_window_panel_area(IgiGtkWindow *window);

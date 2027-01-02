@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 Game Runtime bridge: resolves the runtime section and game
+ * igi1vm GTK4 VM Runtime bridge: resolves the runtime section and game
  * folder from igi1vm.ini, and stages the edited script image into a shadow
  * directory so the runtime reads the edited QVM instead of the game copy.
  */
@@ -22,6 +22,10 @@ const IgiRuntimeKind *igi_runtime_kind_at(int index);
 const IgiRuntimeKind *igi_runtime_kind_find(const char *kind);
 /* 1 for the playable kind (the real game: the game's own loop runs until the
  * window is closed or the VM is stopped). */
+int igi_runtime_kind_is_playable(const char *kind);
+
+/* 1 for kinds that run as a live session without a frame/time budget (the
+ * playable game mode), 0 for captured viewer frames. */
 int igi_runtime_kind_is_playable(const char *kind);
 
 /* The section keys `kind` needs for the runtime to show it (asset/model_dir/
@@ -77,19 +81,33 @@ int igi_runtime_section_prepare_run(const char *ini_path, const char *section,
                                     const char *compiled_image, char *weapon,
                                     size_t weapon_size);
 
-/* Prepare the run's viewer `section` for `kind`, writing the keys the kind
- * needs: the script path, the HUD weapon the compiled image declares, and the
- * per-kind identity the file names (a human skeleton and view, a sound, a
- * status message id, a model and its container, a mission level).  A value
- * the file does not name keeps the section's own value.  Returns 1 when
- * `kind` is a kind the runtime dispatches. */
-int igi_runtime_section_prepare_kind(const char *ini_path, const char *section,
-                                     const char *kind,
-                                     const char *relative_script,
-                                     const char *compiled_image,
-                                     const char *file_path,
-                                     const char *script_text,
-                                     char *weapon, size_t weapon_size,
-                                     char *summary, size_t summary_size);
+/* The first string / numeric argument of `call(...)` in a script's text (for
+ * example DefineSound("ak47_loop", ...) -> "ak47_loop"). */
+int igi_runtime_string_argument_from_script(const char *script_text,
+                                            const char *call, char *value,
+                                            size_t value_size);
+int igi_runtime_number_argument_from_script(const char *script_text,
+                                            const char *call, char *value,
+                                            size_t value_size);
+
+/* The identity a model pack (.mtp container or .res resource) carries: the
+ * model it names, its directory and its container name, all from the file. */
+int igi_runtime_model_pack_identity(const char *file_path,
+                                    const char *relative_path, char *asset,
+                                    size_t asset_size, char *model_dir,
+                                    size_t model_dir_size, char *model_file,
+                                    size_t model_file_size);
+
+/* Fill the run's viewer `section` identity from the file it runs for kinds
+ * beyond the weapon definition: a sound script's first DefineSound asset, a
+ * model pack's first model and container, a mission's DefineMission level.
+ * Every identity key the file does not supply (asset, model_dir, model_file,
+ * level) is cleared, so no previous run or ini default decides the run. */
+int igi_runtime_section_prepare_identity(const char *ini_path,
+                                         const char *section, const char *kind,
+                                         const char *relative_script,
+                                         const char *file_path,
+                                         const char *script_text, char *summary,
+                                         size_t summary_size);
 
 #endif

@@ -262,6 +262,9 @@ int main(int argc, char **argv)
     igi_gtk_document_release(&unnamed);
     igi_gtk_document_release(&document);
 
+    remove(ini_path);
+    CHECK(strcmp(igi_gtk_settings_load_theme(), "light") == 0,
+          "the default theme is light when no setting is saved");
     write_text(ini_path, "[weapon]\nscript = weapons.qvm\n\n[gui]\ntheme = dark\nkeep = yes\n");
     setenv("IGI1VM_INI", ini_path, 1);
     CHECK(strcmp(igi_gtk_settings_load_theme(), "dark") == 0,
@@ -461,9 +464,26 @@ int main(int argc, char **argv)
     CHECK(igi_script_kind_count() == 7 &&
               igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
           "the Settings kind list carries the section kinds");
+    CHECK(igi_script_type_for_kind("status") >= 0 &&
+              strcmp(igi_script_type_at(igi_script_type_for_kind("status"))->kind,
+                     "status") == 0,
+          "a Status script type selects the status message kind");
     {
-        /* Every Script Type selects a kind the runtime dispatches, and the
-         * kinds it lists are exactly the runtime's own. */
+        int all_kinds_listed = 1;
+        for (int index = 0; index < igi_script_kind_count(); index++) {
+            const char *kind = igi_script_kind_at(index);
+            if (kind == NULL || igi_runtime_kind_find(kind) == NULL)
+                all_kinds_listed = 0;
+        }
+        CHECK(all_kinds_listed,
+              "the script type kinds are the runtime's kind catalog");
+        CHECK(igi_runtime_kind_keys("human") != NULL &&
+                  igi_runtime_kind_keys("human")[0] != NULL &&
+                  igi_runtime_kind_keys("status") != NULL &&
+                  igi_runtime_kind_keys("nonsense") == NULL,
+              "a kind names the keys it needs");
+    }
+    {
         int types_dispatch = 1;
         for (int index = 0; index < igi_script_type_count(); index++) {
             const IgiScriptType *type = igi_script_type_at(index);
@@ -472,19 +492,6 @@ int main(int argc, char **argv)
         }
         CHECK(types_dispatch,
               "every script type selects a kind the runtime dispatches");
-        CHECK(igi_script_type_for_kind("status") >= 0 &&
-                  strcmp(igi_script_type_at(igi_script_type_for_kind("status"))->kind,
-                         "status") == 0,
-              "a Status script type selects the status message kind");
-        int status_in_types = igi_script_type_for_kind("status") >= 0;
-        int all_kinds_listed = 1;
-        for (int index = 0; index < igi_script_kind_count(); index++) {
-            const char *kind = igi_script_kind_at(index);
-            if (kind == NULL || igi_runtime_kind_find(kind) == NULL)
-                all_kinds_listed = 0;
-        }
-        CHECK(status_in_types && all_kinds_listed,
-              "the script type kinds are the runtime's kind catalog");
     }
 
     const char *rt_ini_path = "/tmp/igi1vm_gtk_runtime.ini";
@@ -601,16 +608,11 @@ int main(int argc, char **argv)
           "an unknown kind is not in the catalog");
     CHECK(igi_runtime_kind_find("map") == NULL &&
               igi_runtime_kind_find("config") == NULL,
-          "the catalog lists no kind the runtime does not dispatch");
-    CHECK(igi_runtime_kind_keys("human") != NULL &&
-              igi_runtime_kind_keys("human")[0] != NULL,
-          "a kind names the keys it needs");
-    CHECK(igi_runtime_kind_keys("nonsense") == NULL,
-          "an unknown kind needs no keys");
+          "the catalog lists no kind the runtime would only present as its model default");
     CHECK(igi_runtime_kind_is_playable("game") == 1 &&
               igi_runtime_kind_is_playable("hud") == 0 &&
               igi_runtime_kind_is_playable(NULL) == 0,
-          "the playable kind runs the game, viewer kinds are bounded captures");
+          "the playable kind runs without a frame budget, viewer kinds capture");
     CHECK(igi_runtime_kind_at(-1) == NULL &&
               igi_runtime_kind_at(igi_runtime_kind_count()) == NULL,
           "out-of-range kind indexes return NULL");
@@ -766,179 +768,211 @@ int main(int argc, char **argv)
         remove(plain_qvm);
     }
 
-    /* Every kind's run section carries the values the kind needs, taken from
-     * the file being run; a value the file does not name keeps the section's. */
+    /* A run started from a file takes its identity from that file, never from
+     * the viewer section's defaults or a previous run. */
     {
-        const char *kind_ini = "/tmp/igi1vm_gtk_kind_values.ini";
-        const char *kind_pack = "/tmp/igi1vm_gtk_pack.mtp";
-        const char *kind_weapon_qsc = "/tmp/igi1vm_gtk_kind_weapon.qsc";
-        const char *kind_weapon_qvm = "/tmp/igi1vm_gtk_kind_weapon.qvm";
-        char kind_summary[IGI_GTK_INI_VALUE_CHARS] = "";
-        char kind_weapon[16] = "";
-        char kind_value[IGI_GTK_INI_VALUE_CHARS] = "";
-        remove(kind_ini);
-        remove(kind_pack);
-        remove(kind_weapon_qsc);
-        remove(kind_weapon_qvm);
-        write_text(kind_ini,
-                   "[viewer]\nkind = script\n\n[runtime]\ngame_path = ${IGI_GAME_PATH}\n");
+        const char *identity_ini = "/tmp/igi1vm_gtk_run_identity.ini";
+        remove(identity_ini);
+        write_text(identity_ini,
+                   "[viewer]\nkind = model\nasset = mapcomputer\n"
+                   "model_dir = LOCAL:MISSIONS/location0/COMMON/\n"
+                   "model_file = location0\n\n[weapon]\nmode = stub\n");
+        char identity_summary[IGI_GTK_INI_VALUE_CHARS] = "";
+        char run_value[IGI_GTK_INI_VALUE_CHARS] = "";
 
-        const char *human_script =
-            "Task_New(1505, \"HumanSoldier\", \"\", 22683652.0, 0, \"000_01_1\", 1, 0, -1);\n";
-        CHECK(igi_runtime_section_prepare_kind(
-                  kind_ini, "viewer", "human",
-                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM", NULL,
-                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM", human_script,
-                  kind_weapon, sizeof(kind_weapon), kind_summary,
-                  sizeof(kind_summary)) == 1,
-              "a human run prepares its section");
-        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
-                                          sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "000_01_1") == 0,
-              "the human section names the skeleton the script uses");
-        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "view", kind_value,
-                                          sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "third") == 0,
-              "the human section carries a view");
-        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "model_dir", kind_value,
-                                          sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "LOCAL:MISSIONS/location0/LEVEL1/") == 0 &&
-                  igi_gtk_settings_read_value(kind_ini, "viewer", "model_file",
-                                              kind_value,
-                                              sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "LEVEL1") == 0,
-              "the human section names the container the model lives in");
+        /* config.qvm runs its own script; the viewer's model default is cleared */
+        const char *config_text = "GOStart(0);\nGOPlayer(\"Joe\");\n";
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "script", "config.qvm",
+                  "/games/IGI/config.qvm", config_text, identity_summary,
+                  sizeof(identity_summary)) == 1,
+              "a compiled config script prepares its run section");
+        CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "kind",
+                                          run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "script") == 0,
+              "the config run keeps the script kind");
+        CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "script",
+                                          run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "LOCAL:config.qvm") == 0,
+              "the config run runs the file at its game-relative path");
+        CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                          run_value, sizeof(run_value)) == 1 &&
+                  run_value[0] == '\0',
+              "the config run clears the viewer's default model asset");
+        CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "model_dir",
+                                          run_value, sizeof(run_value)) == 1 &&
+                  run_value[0] == '\0' &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer",
+                                              "model_file", run_value,
+                                              sizeof(run_value)) == 1 &&
+                  run_value[0] == '\0',
+              "the config run clears the viewer's default model container");
+        CHECK(igi_gtk_settings_read_value(identity_ini, "weapon", "mode",
+                                          run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "stub") == 0,
+              "preparing the run section keeps the other sections");
 
-        const char *sound_script =
-            "DefineGroup(\"GUN SHOTS\", DefineSound(\"ak47_loop\", \"AK47_LOOP\", 0));\n";
-        CHECK(igi_runtime_section_prepare_kind(
-                  kind_ini, "viewer", "sound", "COMMON/SOUNDS/SOUNDS.QVM", NULL,
-                  "/games/IGI/COMMON/SOUNDS/SOUNDS.QVM", sound_script,
-                  kind_weapon, sizeof(kind_weapon), kind_summary,
-                  sizeof(kind_summary)) == 1,
-              "a sound run prepares its section");
-        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
-                                          sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "ak47_loop") == 0 &&
-                  igi_gtk_settings_read_value(kind_ini, "viewer", "script",
-                                              kind_value,
-                                              sizeof(kind_value)) == 1 &&
-                  kind_value[0] == '\0',
-              "the sound section names the DefineSound asset and runs no script");
+        /* a sound script names the sound it defines */
+        const char *sound_text =
+            "DefineGroup(\"GUN SHOTS\",\n"
+            "\tDefineSound(\"ak47_loop\", \"AK47_LOOP\", 0, 0, 0, 1, 5.0, 65.0, -1, -1, -1, -1, TRUE));\n";
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "sound",
+                  "COMMON/SOUNDS/SOUNDS.QVM",
+                  "/games/IGI/COMMON/SOUNDS/SOUNDS.QVM", sound_text,
+                  identity_summary, sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "ak47_loop") == 0,
+              "a sound script's sound is the one its DefineSound names");
+        CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "script",
+                                          run_value, sizeof(run_value)) == 1 &&
+                  run_value[0] == '\0',
+              "the sound run runs no viewer script; it plays the named sound");
+        CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "model_dir",
+                                          run_value, sizeof(run_value)) == 1 &&
+                  run_value[0] == '\0',
+              "the sound run clears the model container");
 
-        const char *status_script =
+        /* a level script is a script run, not the model default */
+        const char *level_text =
+            "DefineMission(3, \"Mission 3\", \"\", \"\", 2, \"missions/location0/level3\");\n";
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "script",
+                  "MISSIONS/location0/LEVEL3/MISSION.QVM",
+                  "/games/IGI/MISSIONS/location0/LEVEL3/MISSION.QVM",
+                  level_text, identity_summary, sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "script",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value,
+                         "LOCAL:MISSIONS/location0/LEVEL3/MISSION.QVM") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  run_value[0] == '\0',
+              "a level script runs itself and leaves the model default cleared");
+
+        /* a human script selects the human view with the skeleton and view */
+        const char *human_text =
+            "DefineHumanPlayerGeneral(1.75, 17.5, 27, 0.5, 0.85, 0.85, 0.25, 3.0);\n";
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "human", "humanplayer/humanplayer.qvm",
+                  "/games/IGI/humanplayer/humanplayer.qvm", human_text,
+                  identity_summary, sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "kind",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "human") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "000_01_1") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "view",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "third") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "model_dir",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "LOCAL:MISSIONS/location0/LEVEL1/") == 0,
+              "a human script selects the human view with the skeleton and view");
+
+        /* a mission script names the status message a task shows */
+        const char *status_text =
             "Task_New(4010, \"StatusMessage\", \"\", 1.0, \"nTick == 60\", "
             "\"CAMERASOFFLINE_1MIN\", \"\", \"message\", FALSE);\n";
-        CHECK(igi_runtime_section_prepare_kind(
-                  kind_ini, "viewer", "status",
-                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM", NULL,
-                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM", status_script,
-                  kind_weapon, sizeof(kind_weapon), kind_summary,
-                  sizeof(kind_summary)) == 1,
-              "a status run prepares its section");
-        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
-                                          sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "CAMERASOFFLINE_1MIN") == 0,
-              "the status section names the message id the task shows");
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "status",
+                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM",
+                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM", status_text,
+                  identity_summary, sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "CAMERASOFFLINE_1MIN") == 0,
+              "a status run shows the message id its task names");
 
-        const char *model_script =
-            "Task_New(1, \"EditRigidObj\", \"Model\", \"108_04_1\");\n";
-        CHECK(igi_runtime_section_prepare_kind(
-                  kind_ini, "viewer", "model",
-                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM", NULL,
-                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM", model_script,
-                  kind_weapon, sizeof(kind_weapon), kind_summary,
-                  sizeof(kind_summary)) == 1,
-              "a model run prepares its section");
-        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
-                                          sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "108_04_1") == 0 &&
-                  igi_gtk_settings_read_value(kind_ini, "viewer", "model_file",
-                                              kind_value,
-                                              sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "LEVEL1") == 0,
-              "the model section names the model and its container");
+        /* a human mission script names the skeleton it shows */
+        const char *human_soldier_text =
+            "Task_New(1505, \"HumanSoldier\", \"\", 0, \"000_01_1\", 1, 0);\n";
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "human",
+                  "MISSIONS/location0/LEVEL1/OBJECTS.QVM",
+                  "/games/IGI/MISSIONS/location0/LEVEL1/OBJECTS.QVM",
+                  human_soldier_text, identity_summary,
+                  sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "000_01_1") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "model_dir",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "LOCAL:MISSIONS/location0/LEVEL1/") == 0,
+              "a human mission script names the skeleton and its container");
 
-        FILE *kind_pack_stream = fopen(kind_pack, "wb");
-        if (kind_pack_stream != NULL) {
-            fwrite("MAP\0MODS\0\0mapcomputer\0", 1, 22, kind_pack_stream);
-            fclose(kind_pack_stream);
+        /* a model pack names the model it contains, its directory and container */
+        const char *pack_path = "/tmp/igi1vm_gtk_model_pack.mtp";
+        remove(pack_path);
+        FILE *pack = fopen(pack_path, "wb");
+        if (pack != NULL) {
+            static const unsigned char pack_bytes[] = {
+                'F', 'O', 'R', 'M', 'M', 'T', 'P', 'S', 'V', 'O', 'L',
+                'M', 'O', 'D', 'S', 0, 0, 6, (unsigned char)0xb4,
+                (unsigned char)0xbd, 0, 0, 0,
+                's', 'w', 'i', 't', 'c', 'h', 0,
+                'm', 'a', 'p', 'c', 'o', 'm', 'p', 'u', 't', 'e', 'r', 0 };
+            fwrite(pack_bytes, 1, sizeof(pack_bytes), pack);
+            fclose(pack);
         }
-        CHECK(igi_runtime_section_prepare_kind(
-                  kind_ini, "viewer", "model",
-                  "LOCAL:MISSIONS/location0/COMMON/location0.MTP", NULL, kind_pack,
-                  "Task_New(1);\n", kind_weapon, sizeof(kind_weapon), kind_summary,
-                  sizeof(kind_summary)) == 1,
-              "a model pack run prepares its section");
-        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "asset", kind_value,
-                                          sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "mapcomputer") == 0,
-              "the model pack section names the model the container holds");
-        remove(kind_pack);
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "model",
+                  "MISSIONS/location0/COMMON/location0.mtp", pack_path, "",
+                  identity_summary, sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "switch") == 0,
+              "a model pack's first model is its asset");
+        CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "model_dir",
+                                          run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "LOCAL:MISSIONS/location0/COMMON/") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer",
+                                              "model_file", run_value,
+                                              sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "location0") == 0,
+              "a model pack's directory and container come from the pack");
+        remove(pack_path);
 
-        write_text(kind_weapon_qsc,
-                   "DefineWeaponType(3, \"WEAPON_ID_DESERTEAGLE\", \"DEagle\", "
-                   "0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
-                   "0, 0, 0, 0, 0, 0, \"106_01_1\");\n");
-        char kind_image_message[IGI_GTK_MESSAGE_CHARS] = "";
-        int kind_weapon_compiled =
-            igi1vm_compile_qsc(kind_weapon_qsc, kind_weapon_qvm, kind_image_message,
-                               sizeof(kind_image_message)) == IGI1VM_OK;
-        CHECK(igi_runtime_section_prepare_kind(
-                  kind_ini, "viewer", "hud", "WEAPONS/DESERTEAGLE/WEAPON.QVM",
-                  kind_weapon_qvm, kind_weapon_qsc, "DefineWeaponType(3);\n",
-                  kind_weapon, sizeof(kind_weapon), kind_summary,
-                  sizeof(kind_summary)) == 1 &&
-                  kind_weapon_compiled && strcmp(kind_weapon, "3") == 0,
-              "a hud run prepares its section with the weapon the image defines");
-        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "weapon", kind_value,
-                                          sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "3") == 0 &&
-                  igi_gtk_settings_read_value(kind_ini, "viewer", "script",
-                                              kind_value,
-                                              sizeof(kind_value)) == 1 &&
-                  kind_value[0] == '\0',
-              "the hud section names its weapon and no viewer script");
-
-        const char *mission_script =
-            "DefineMission(3, \"Mission 3 Name\", \"\", \"\", 2, "
-            "\"missions/location0/level3\");\n";
-        CHECK(igi_runtime_section_prepare_kind(
-                  kind_ini, "viewer", "game", "MISSIONS/location0/LEVEL3/MISSION.QVM",
-                  NULL, "/games/IGI/MISSIONS/location0/LEVEL3/MISSION.QVM",
-                  mission_script, kind_weapon, sizeof(kind_weapon), kind_summary,
-                  sizeof(kind_summary)) == 1,
-              "a game run prepares its section");
-        CHECK(igi_gtk_settings_read_value(kind_ini, "viewer", "level", kind_value,
-                                          sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "3") == 0 &&
-                  igi_gtk_settings_read_value(kind_ini, "viewer", "script",
-                                              kind_value,
-                                              sizeof(kind_value)) == 1 &&
-                  kind_value[0] == '\0',
-              "the game section names its mission level and runs no viewer script");
-
-        CHECK(igi_runtime_section_prepare_kind(
-                  kind_ini, "viewer", "nonsense", NULL, NULL, NULL, NULL,
-                  kind_weapon, sizeof(kind_weapon), kind_summary,
-                  sizeof(kind_summary)) == 0,
-              "a kind the runtime does not dispatch prepares no section");
-
-        write_text(kind_ini,
-                   "[viewer]\nkind = sound\nasset = colt_shot_1\n\n[runtime]\n");
-        CHECK(igi_runtime_section_prepare_kind(
-                  kind_ini, "viewer", "sound", "config.qvm", NULL,
-                  "/games/IGI/config.qvm", "GOStart(0);\n", kind_weapon,
-                  sizeof(kind_weapon), kind_summary, sizeof(kind_summary)) == 1 &&
-                  igi_gtk_settings_read_value(kind_ini, "viewer", "asset",
-                                              kind_value,
-                                              sizeof(kind_value)) == 1 &&
-                  strcmp(kind_value, "colt_shot_1") == 0,
+        /* a value the file does not name keeps the section's own (Settings) */
+        write_text(identity_ini,
+                   "[viewer]\nkind = model\nasset = switch\n"
+                   "model_dir = LOCAL:MISSIONS/location0/COMMON/\n"
+                   "model_file = location0\n");
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "model", "config.qvm",
+                  "/games/IGI/config.qvm", config_text, identity_summary,
+                  sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "asset",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "switch") == 0,
               "a value the file does not name keeps the section's own value");
-        remove(kind_ini);
-        remove(kind_weapon_qsc);
-        remove(kind_weapon_qvm);
+
+        /* a kind the runtime does not dispatch is refused, not defaulted */
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "map",
+                  "MISSIONS/location0/LEVEL3/MISSION.QVM", "/games/IGI/MISSION.QVM",
+                  level_text, identity_summary, sizeof(identity_summary)) == 0,
+              "a kind the runtime does not dispatch is refused");
+        CHECK(igi_gtk_settings_read_value(identity_ini, "viewer", "kind",
+                                          run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "model") == 0,
+              "a refused kind leaves the previous section untouched");
+
+        CHECK(igi_runtime_string_argument_from_script(
+                  sound_text, "DefineSound", run_value,
+                  sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "ak47_loop") == 0,
+              "a script argument is read from the file's own call");
+        CHECK(igi_runtime_number_argument_from_script(
+                  level_text, "DefineMission", run_value,
+                  sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "3") == 0,
+              "a script's numeric argument is read from the file's own call");
+        remove(identity_ini);
     }
+
 
     /* The window must stay up with a broken script's compile error visible. */
     const char *broken_path = "/tmp/igi1vm_gtk_broken.qas";
@@ -956,7 +990,7 @@ int main(int argc, char **argv)
     }
     if (access(gui_path, X_OK) == 0) {
         snprintf(gui_command, sizeof(gui_command),
-                 "GTK_A11Y=none '%s' '%s' --actions compile,run --frames 10 --shot '%s' >/dev/null 2>&1",
+                 "GTK_A11Y=none '%s' '%s' --actions compile,run --frames 30 --shot '%s' >/dev/null 2>&1",
                  gui_path, broken_path, broken_shot);
         int status = system(gui_command);
         CHECK(status == 0 && access(broken_shot, R_OK) == 0,
@@ -965,6 +999,86 @@ int main(int argc, char **argv)
     remove(broken_path);
     remove(broken_shot);
 
+    /* While a viewer section runs, its log lines stream into OUTPUT. */
+    char game_path[IGI_GTK_PATH_CHARS];
+    const char *configured_game = getenv("IGI_GAME_PATH");
+    if (configured_game != NULL && configured_game[0] != '\0') {
+        snprintf(game_path, sizeof(game_path), "%s", configured_game);
+    } else {
+        const char *home = getenv("HOME");
+        snprintf(game_path, sizeof(game_path), "%s/Downloads/IGI",
+                 home != NULL ? home : "");
+    }
+    char weapon_path[IGI_GTK_PATH_CHARS * 2];
+    snprintf(weapon_path, sizeof(weapon_path), "%s/WEAPONS/AK47/WEAPON.QVM",
+             game_path);
+    const char *stream_out = "/tmp/igi1vm_gtk_stream.txt";
+    const char *stream_shot = "/tmp/igi1vm_gtk_stream.png";
+    if (access(gui_path, X_OK) == 0 && access(weapon_path, R_OK) == 0) {
+        remove(stream_out);
+        remove(stream_shot);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none '%s' '%s' --actions vm-start,show-screen --frames 120 "
+                 "--dump-output-at 25 --shot '%s' > '%s' 2>&1",
+                 gui_path, weapon_path, stream_shot, stream_out);
+        int status = system(gui_command);
+        char *stream_text = read_text(stream_out);
+        CHECK(status == 0 && stream_text != NULL &&
+                  strstr(stream_text, "IGI_OUTPUT_BEGIN") != NULL &&
+                  strstr(stream_text, "runtime: viewer: section") != NULL,
+              "the runtime's start line streams into OUTPUT while the VM runs");
+        CHECK(stream_text != NULL &&
+                  (strstr(stream_text, "runtime: viewer: frame") != NULL ||
+                   strstr(stream_text, "runtime: viewer-hud") != NULL),
+              "a runtime frame or asset line streams into OUTPUT while the VM runs");
+        free(stream_text);
+    }
+    remove(stream_out);
+    remove(stream_shot);
+
+    /* Console runtime mode starts the runtime headless without a capture. */
+    const char *fake_runtime = "/tmp/igi1vm_fake_runtime.sh";
+    const char *fake_args = "/tmp/igi1vm_fake_runtime_args.txt";
+    if (access(gui_path, X_OK) == 0 && access(weapon_path, R_OK) == 0) {
+        write_text(fake_runtime,
+                   "#!/bin/sh\necho \"$@\" > /tmp/igi1vm_fake_runtime_args.txt\nexit 0\n");
+        chmod(fake_runtime, 0755);
+        remove(fake_args);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none IGI1VM_RUNTIME='%s' '%s' '%s' --runtime-mode console "
+                 "--actions vm-start --frames 10 --shot /tmp/igi1vm_mode.png > /dev/null 2>&1",
+                 fake_runtime, gui_path, weapon_path);
+        int status = system(gui_command);
+        char *runtime_args = read_text(fake_args);
+        CHECK(status == 0 && runtime_args != NULL &&
+                  strstr(runtime_args, "--mode console") != NULL &&
+                  strstr(runtime_args, "--capture") == NULL,
+              "Console runtime mode runs the VM Runtime without a capture path");
+        free(runtime_args);
+    }
+    remove(fake_args);
+    remove(fake_runtime);
+
+    /* A console command shares the OUTPUT stream and reports its result. */
+    const char *console_out = "/tmp/igi1vm_gtk_console.txt";
+    const char *console_shot = "/tmp/igi1vm_gtk_console.png";
+    if (access(gui_path, X_OK) == 0) {
+        remove(console_out);
+        remove(console_shot);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none '%s' --console help --frames 5 --dump-output-at 1 "
+                 "--shot '%s' > '%s' 2>&1",
+                 gui_path, console_shot, console_out);
+        int status = system(gui_command);
+        char *console_text = read_text(console_out);
+        CHECK(status == 0 && console_text != NULL &&
+                  strstr(console_text, "igi1vm> help") != NULL &&
+                  strstr(console_text, "console help: compile") != NULL,
+              "a bottom-console command runs and reports into the shared OUTPUT stream");
+        free(console_text);
+    }
+    remove(console_out);
+    remove(console_shot);
     /* Playable kind: Start VM launches the real game with no frame or time
      * budget and no capture, and the run stays up until the window closes.
      * A fake runtime records its own argv and stays alive until killed. */

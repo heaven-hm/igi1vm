@@ -6,9 +6,10 @@
 #include <ctype.h>
 #include <string.h>
 
-/* Every `kind` below is one the VM Runtime's presentation table dispatches.
- * A script type never selects a kind the runtime would only present through
- * its model fallback. */
+/* Every `kind` here is one the VM Runtime's presentation table dispatches.
+ * A script type never selects a kind the runtime only knows through its
+ * fallback: an unknown kind would silently present the default model, and
+ * the file would stop deciding what the run shows. */
 static const IgiScriptType script_types[] = {
     { "Weapon", "hud", "HUD view (weapon, ammo, health)" },
     { "Sound", "sound", "Sound view (no HUD)" },
@@ -23,9 +24,8 @@ static const IgiScriptType script_types[] = {
     { "Script/misc", "script", "Script view" },
 };
 
-/* The exact set of kinds the runtime dispatches (viewer_presentation.c). */
 static const char *const script_kinds[] = {
-    "model", "human", "hud", "sound", "script", "status", "game",
+    "model", "hud", "human", "sound", "script", "game", "status",
 };
 
 int igi_script_type_count(void)

@@ -1,5 +1,5 @@
 /*
- * Engine symbol prefix for the links of the Game Runtime engine submodule
+ * Engine symbol prefix for the links of the VM Runtime engine submodule
  * (extern/igi-engine) into the igi1vm binary.
  *
  * The engine compiles the same recovered Project I.G.I. routines the QVM
