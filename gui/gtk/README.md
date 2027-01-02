@@ -11,8 +11,8 @@ in `include/igi1vm.h`:
 | VM inspector | `panel_inspector.c` | `igi_inspector_panel_new()`, `set_snapshot(snapshot, instructions, outcome)`, `clear` |
 | Opcode reference | `panel_opcodes.c` | `igi_opcodes_panel_new()`, `set_filter(text)` |
 | Live VM screen | `screen_panel.c` | `igi_screen_panel_new()`, `show_file(path)`, `set_status(text)`, `clear()` |
-| Runtime bridge | `runtime_view.c` | HUD section lookup, game folder resolution, shadow copy of the compiled image |
-| Settings dialog | `settings_dialog.c` | `igi_settings_dialog_new(parent)` — edits `igi1vm.ini` rows in place |
+| Runtime bridge | `runtime_view.c` | runtime section-kind catalog, HUD section lookup, section add/switch/activate, game folder resolution, shadow copy of the compiled image |
+| Settings dialog | `settings_dialog.c` | `igi_settings_dialog_new(parent)` — lists every runtime section kind (add/switch in `igi1vm.ini`), edits its rows in place |
 
 `panel_model.c` holds the GTK-free model behind the panels (opcode table
 filtering, the levelled output log, inspector naming/formatting helpers and

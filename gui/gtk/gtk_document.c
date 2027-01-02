@@ -162,6 +162,58 @@ int igi_gtk_file_is_qvm_image(const char *path)
     return got == 4 && memcmp(magic, "LOOP", 4) == 0;
 }
 
+#define IGI_GTK_BINARY_SAMPLE_CHARS 4096
+
+static int is_control_byte(unsigned char value)
+{
+    return value < 0x20 && value != '\t' && value != '\n' && value != '\r' &&
+           value != '\f';
+}
+
+int igi_gtk_file_is_binary(const char *path)
+{
+    if (path == NULL || path[0] == '\0')
+        return 0;
+    FILE *stream = fopen(path, "rb");
+    if (stream == NULL)
+        return 0;
+    unsigned char sample[IGI_GTK_BINARY_SAMPLE_CHARS];
+    size_t got = fread(sample, 1, sizeof(sample), stream);
+    fclose(stream);
+    if (got == 0)
+        return 0;
+    /* The IGI resource container header (LEVEL1.RES and friends). */
+    if (got >= 4 && memcmp(sample, "ILFF", 4) == 0)
+        return 1;
+    size_t control_count = 0;
+    for (size_t index = 0; index < got; index++) {
+        if (sample[index] == 0)
+            return 1;
+        if (is_control_byte(sample[index]))
+            control_count++;
+    }
+    /* A single NUL always means binary; other control bytes only when more
+       than a tenth of the sample is control, so a stray byte in a script
+       does not refuse a text file. */
+    return control_count * 10 > got;
+}
+
+int igi_gtk_document_refuse_binary(const char *path, char *message,
+                                   size_t message_size)
+{
+    if (path == NULL || path[0] == '\0')
+        return 0;
+    if (igi_gtk_file_is_qvm_image(path))
+        return 0;
+    if (!igi_gtk_file_is_binary(path))
+        return 0;
+    if (message != NULL && message_size > 0)
+        snprintf(message, message_size,
+                 "Refused %s: binary resource, not a QSC script or QVM image",
+                 path);
+    return 1;
+}
+
 void igi_gtk_document_init(IgiGtkDocument *document)
 {
     memset(document, 0, sizeof(*document));
@@ -221,6 +273,8 @@ int igi_gtk_document_open(IgiGtkDocument *document, const char *path,
         set_message(message, message_size, detail);
         return 0;
     }
+    if (igi_gtk_document_refuse_binary(path, message, message_size))
+        return 0;
 
     if (igi_gtk_file_is_qvm_image(path)) {
         char scratch[IGI_GTK_PATH_CHARS];

@@ -1,5 +1,7 @@
 /*
- * igi1vm GTK4 settings dialog: a key = value editor for igi1vm.ini.
+ * igi1vm GTK4 settings dialog: lists the section kinds the Game Runtime
+ * knows (so a section can be added or switched), edits igi1vm.ini key = value
+ * rows and writes every change back to that same file.
  */
 #include "settings_dialog.h"
 
@@ -7,9 +9,11 @@
 #include <string.h>
 
 #include "gtk_document.h"
+#include "runtime_view.h"
 
 typedef struct IgiSettingsEntry {
     GtkWidget *entry;
+    GtkWidget *kind_dropdown;
     char section[IGI_GTK_INI_SECTION_CHARS];
     char key[IGI_GTK_INI_KEY_CHARS];
     char original[IGI_GTK_INI_VALUE_CHARS];
@@ -18,12 +22,21 @@ typedef struct IgiSettingsEntry {
 typedef struct IgiSettingsState {
     GtkWindow *window;
     GtkWidget *grid;
+    GtkWidget *kinds_grid;
     GtkWidget *path_label;
     GtkWidget *status_label;
     IgiSettingsEntry entries[IGI_GTK_INI_MAX_ROWS];
     int entry_count;
     char path[IGI_GTK_PATH_CHARS];
+    char status_message[IGI_GTK_PATH_CHARS + 96];
 } IgiSettingsState;
+
+typedef struct IgiKindButton {
+    IgiSettingsState *state;
+    char kind[64];
+} IgiKindButton;
+
+static void settings_load_rows(IgiSettingsState *state);
 
 static void settings_clear_grid(IgiSettingsState *state)
 {
@@ -34,6 +47,151 @@ static void settings_clear_grid(IgiSettingsState *state)
     state->entry_count = 0;
 }
 
+static void settings_clear_kinds(IgiSettingsState *state)
+{
+    GtkWidget *child = NULL;
+    while ((child = gtk_widget_get_first_child(state->kinds_grid)) != NULL) {
+        gtk_grid_remove(GTK_GRID(state->kinds_grid), child);
+    }
+}
+
+/* A dropdown listing every runtime kind; an unknown current value is kept at
+ * the top so opening the dialog cannot silently change it. */
+static GtkWidget *settings_kind_dropdown(const char *current)
+{
+    GtkStringList *kinds = gtk_string_list_new(NULL);
+    int selected = 0;
+    int position = 0;
+    if (current != NULL && current[0] != '\0' &&
+        igi_runtime_kind_find(current) == NULL) {
+        gtk_string_list_append(kinds, current);
+        position++;
+    }
+    for (int index = 0; index < igi_runtime_kind_count(); index++) {
+        const char *kind = igi_runtime_kind_at(index)->kind;
+        gtk_string_list_append(kinds, kind);
+        if (current != NULL && strcmp(kind, current) == 0)
+            selected = position;
+        position++;
+    }
+    /* gtk_drop_down_new takes ownership of the model reference. */
+    GtkWidget *dropdown = gtk_drop_down_new(G_LIST_MODEL(kinds), NULL);
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(dropdown), (guint)selected);
+    return dropdown;
+}
+
+static const char *settings_kind_selected(GtkWidget *dropdown)
+{
+    GObject *item = gtk_drop_down_get_selected_item(GTK_DROP_DOWN(dropdown));
+    if (item == NULL || !GTK_IS_STRING_OBJECT(item))
+        return NULL;
+    return gtk_string_object_get_string(GTK_STRING_OBJECT(item));
+}
+
+static const char *settings_existing_kind(const IgiGtkIniRow *rows, int count,
+                                          const char *section)
+{
+    for (int index = 0; index < count; index++) {
+        if (strcmp(rows[index].section, section) == 0 &&
+            strcmp(rows[index].key, "kind") == 0)
+            return rows[index].value;
+    }
+    return NULL;
+}
+
+/* Reload after the button's click emission has returned: the reload rebuilds
+ * the kind rows and so destroys the button whose handler asked for it. */
+static gboolean settings_reload_idle(gpointer user_data)
+{
+    GWeakRef *weak = (GWeakRef *)user_data;
+    GObject *window = g_weak_ref_get(weak);
+    if (window != NULL) {
+        IgiSettingsState *state = g_object_get_data(window, "igi-settings-state");
+        if (state != NULL) {
+            settings_load_rows(state);
+            gtk_label_set_text(GTK_LABEL(state->status_label), state->status_message);
+        }
+        g_object_unref(window);
+    }
+    g_weak_ref_clear(weak);
+    g_free(weak);
+    return G_SOURCE_REMOVE;
+}
+
+static void settings_reload_soon(IgiSettingsState *state, const char *status)
+{
+    snprintf(state->status_message, sizeof(state->status_message), "%s", status);
+    GWeakRef *weak = g_new0(GWeakRef, 1);
+    g_weak_ref_init(weak, state->window);
+    g_idle_add(settings_reload_idle, weak);
+}
+
+static void on_kind_activate(GtkButton *button, gpointer user_data)
+{
+    (void)button;
+    IgiKindButton *target = (IgiKindButton *)user_data;
+    IgiSettingsState *state = target->state;
+    char kind[64];
+    snprintf(kind, sizeof(kind), "%s", target->kind);
+    char section[IGI_GTK_INI_SECTION_CHARS] = "";
+    if (!igi_runtime_section_ensure(state->path, kind, section,
+                                    sizeof(section)) ||
+        !igi_runtime_section_activate(state->path, section)) {
+        gtk_label_set_text(GTK_LABEL(state->status_label),
+                           "Cannot write igi1vm.ini");
+        return;
+    }
+    char status[IGI_GTK_INI_SECTION_CHARS + 96];
+    snprintf(status, sizeof(status), "Runtime section [%s] active (kind = %s)",
+             section, kind);
+    settings_reload_soon(state, status);
+}
+
+static void settings_build_kinds(IgiSettingsState *state, const IgiGtkIniRow *rows,
+                                 int count)
+{
+    settings_clear_kinds(state);
+    int grid_row = 0;
+    for (int index = 0; index < igi_runtime_kind_count(); index++) {
+        const IgiRuntimeKind *kind = igi_runtime_kind_at(index);
+        const char *section_name = NULL;
+        for (int row = 0; row < count; row++) {
+            if (strcmp(rows[row].key, "kind") == 0 &&
+                strcmp(rows[row].value, kind->kind) == 0) {
+                section_name = rows[row].section;
+                break;
+            }
+        }
+
+        GtkWidget *kind_label = gtk_label_new(kind->kind);
+        gtk_label_set_xalign(GTK_LABEL(kind_label), 0.0f);
+        gtk_grid_attach(GTK_GRID(state->kinds_grid), kind_label, 0, grid_row, 1, 1);
+
+        GtkWidget *detail = gtk_label_new(kind->label);
+        gtk_label_set_xalign(GTK_LABEL(detail), 0.0f);
+        gtk_widget_add_css_class(detail, "igi-small");
+        gtk_widget_add_css_class(detail, "igi-dim");
+        gtk_widget_set_hexpand(detail, TRUE);
+        gtk_grid_attach(GTK_GRID(state->kinds_grid), detail, 1, grid_row, 1, 1);
+
+        GtkWidget *button = NULL;
+        if (section_name != NULL) {
+            char caption[IGI_GTK_INI_SECTION_CHARS + 24];
+            snprintf(caption, sizeof(caption), "Switch to [%s]", section_name);
+            button = gtk_button_new_with_label(caption);
+        } else {
+            button = gtk_button_new_with_label("Add section");
+        }
+        IgiKindButton *target = g_new0(IgiKindButton, 1);
+        target->state = state;
+        snprintf(target->kind, sizeof(target->kind), "%s", kind->kind);
+        g_signal_connect_data(button, "clicked", G_CALLBACK(on_kind_activate), target,
+                              (GClosureNotify)g_free, 0);
+        gtk_grid_attach(GTK_GRID(state->kinds_grid), button, 2, grid_row, 1, 1);
+        grid_row++;
+    }
+}
+
 static void settings_load_rows(IgiSettingsState *state)
 {
     settings_clear_grid(state);
@@ -42,6 +200,7 @@ static void settings_load_rows(IgiSettingsState *state)
 
     IgiGtkIniRow rows[IGI_GTK_INI_MAX_ROWS];
     int count = igi_gtk_settings_read_rows(state->path, rows, IGI_GTK_INI_MAX_ROWS);
+    settings_build_kinds(state, rows, count > 0 ? count : 0);
     if (count <= 0) {
         gtk_label_set_text(GTK_LABEL(state->status_label),
                            "No settings in igi1vm.ini yet. Save adds the section.");
@@ -61,7 +220,30 @@ static void settings_load_rows(IgiSettingsState *state)
             grid_row++;
             snprintf(previous_section, sizeof(previous_section), "%s",
                      rows[index].section);
+
+            GtkWidget *kind_label = gtk_label_new("kind");
+            gtk_label_set_xalign(GTK_LABEL(kind_label), 0.0f);
+            gtk_grid_attach(GTK_GRID(state->grid), kind_label, 0, grid_row, 1, 1);
+            const char *current_kind = settings_existing_kind(rows, count,
+                                                              rows[index].section);
+            GtkWidget *dropdown = settings_kind_dropdown(current_kind);
+            gtk_widget_set_hexpand(dropdown, TRUE);
+            gtk_grid_attach(GTK_GRID(state->grid), dropdown, 1, grid_row, 1, 1);
+            IgiSettingsEntry *kind_item = &state->entries[state->entry_count++];
+            kind_item->entry = NULL;
+            kind_item->kind_dropdown = dropdown;
+            snprintf(kind_item->section, sizeof(kind_item->section), "%s",
+                     rows[index].section);
+            snprintf(kind_item->key, sizeof(kind_item->key), "kind");
+            const char *selected_kind = current_kind;
+            if (selected_kind == NULL)
+                selected_kind = settings_kind_selected(dropdown);
+            snprintf(kind_item->original, sizeof(kind_item->original), "%s",
+                     selected_kind != NULL ? selected_kind : "");
+            grid_row++;
         }
+        if (strcmp(rows[index].key, "kind") == 0)
+            continue;
         GtkWidget *key_label = gtk_label_new(rows[index].key);
         gtk_label_set_xalign(GTK_LABEL(key_label), 0.0f);
         gtk_widget_set_hexpand(key_label, FALSE);
@@ -74,6 +256,7 @@ static void settings_load_rows(IgiSettingsState *state)
 
         IgiSettingsEntry *item = &state->entries[state->entry_count++];
         item->entry = entry;
+        item->kind_dropdown = NULL;
         snprintf(item->section, sizeof(item->section), "%s", rows[index].section);
         snprintf(item->key, sizeof(item->key), "%s", rows[index].key);
         snprintf(item->original, sizeof(item->original), "%s", rows[index].value);
@@ -90,8 +273,12 @@ static void on_settings_save(GtkButton *button, gpointer user_data)
     int failed = 0;
     for (int index = 0; index < state->entry_count; index++) {
         IgiSettingsEntry *item = &state->entries[index];
-        const char *value = gtk_editable_get_text(GTK_EDITABLE(item->entry));
-        if (strcmp(value, item->original) == 0)
+        const char *value = NULL;
+        if (item->kind_dropdown != NULL)
+            value = settings_kind_selected(item->kind_dropdown);
+        else
+            value = gtk_editable_get_text(GTK_EDITABLE(item->entry));
+        if (value == NULL || strcmp(value, item->original) == 0)
             continue;
         changed++;
         if (!igi_gtk_settings_write_value(state->path, item->section, item->key,
@@ -138,12 +325,13 @@ GtkWindow *igi_settings_dialog_new(GtkWindow *parent)
     IgiSettingsState *state = g_new0(IgiSettingsState, 1);
     state->window = GTK_WINDOW(gtk_window_new());
     gtk_window_set_title(state->window, "Settings - igi1vm.ini");
-    gtk_window_set_default_size(state->window, 720, 560);
+    gtk_window_set_default_size(state->window, 720, 620);
     if (parent != NULL)
         gtk_window_set_transient_for(state->window, parent);
     gtk_window_set_modal(state->window, TRUE);
     g_signal_connect(state->window, "destroy", G_CALLBACK(on_settings_window_destroy),
                      state);
+    g_object_set_data(G_OBJECT(state->window), "igi-settings-state", state);
 
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
     gtk_widget_set_margin_top(root, 10);
@@ -166,13 +354,28 @@ GtkWindow *igi_settings_dialog_new(GtkWindow *parent)
 
     GtkWidget *scroller = gtk_scrolled_window_new();
     gtk_widget_set_vexpand(scroller, TRUE);
+    GtkWidget *content = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
+    gtk_widget_set_margin_start(content, 4);
+    gtk_widget_set_margin_end(content, 4);
+    gtk_box_append(GTK_BOX(root), scroller);
+
+    GtkWidget *kinds_heading = gtk_label_new("SECTION KINDS");
+    gtk_label_set_xalign(GTK_LABEL(kinds_heading), 0.0f);
+    gtk_widget_add_css_class(kinds_heading, "igi-section-title");
+    gtk_box_append(GTK_BOX(content), kinds_heading);
+    state->kinds_grid = gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(state->kinds_grid), 12);
+    gtk_grid_set_row_spacing(GTK_GRID(state->kinds_grid), 4);
+    gtk_box_append(GTK_BOX(content), state->kinds_grid);
+
+    GtkWidget *separator = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_box_append(GTK_BOX(content), separator);
+
     state->grid = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(state->grid), 12);
     gtk_grid_set_row_spacing(GTK_GRID(state->grid), 4);
-    gtk_widget_set_margin_start(state->grid, 4);
-    gtk_widget_set_margin_end(state->grid, 4);
-    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), state->grid);
-    gtk_box_append(GTK_BOX(root), scroller);
+    gtk_box_append(GTK_BOX(content), state->grid);
+    gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(scroller), content);
 
     state->status_label = gtk_label_new("");
     gtk_label_set_xalign(GTK_LABEL(state->status_label), 0.0f);
