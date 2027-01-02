@@ -144,6 +144,8 @@ class Matrix:
         """Run the GTK GUI with actions, capture a frame and the OUTPUT log."""
         shot_path = self.work / f"gui-{case}.png"
         output_path = self.work / f"gui-{case}.txt"
+        for stale in (shot_path, output_path):
+            stale.unlink(missing_ok=True)
         command = [self.gui] + args + [
             "--shot", str(shot_path), "--output", str(output_path),
             "--frames", "10",
@@ -408,8 +410,8 @@ def matrix_ini(m: Matrix) -> None:
 
     rc, out, err = m.cli(["--list-sections", "--ini", ini], cwd=empty)
     count = len([line for line in out.splitlines() if line.strip()])
-    m.add(g, "--list-sections", "rc=0, 15 sections listed (runtime, model, hud, 12 script sections)",
-          f"rc={rc}, sections={count}", rc == 0 and count == 15,
+    m.add(g, "--list-sections", "rc=0, 16 sections listed (runtime, model, hud, viewer, 12 script sections)",
+          f"rc={rc}, sections={count}", rc == 0 and count == 16,
           f"igi1vm --list-sections --ini {ini}")
 
     rc, out, err = m.cli(["--list-sections", "--ini", m.work / "no-such.ini"],
@@ -424,14 +426,14 @@ def matrix_ini(m: Matrix) -> None:
                          env={"IGI1VM_INI": str(ini)})
     m.add(g, "--list-sections via IGI1VM_INI", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 15,
+          rc == 0 and len(out.splitlines()) == 16,
           f"IGI1VM_INI={ini} igi1vm --list-sections")
 
     shutil.copyfile(ini, cwd_dir / "igi1vm.ini")
     rc, out, err = m.cli(["--list-sections"], cwd=cwd_dir)
     m.add(g, "--list-sections default igi1vm.ini in cwd", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 15, "cd <dir-with-ini> && igi1vm --list-sections")
+          rc == 0 and len(out.splitlines()) == 16, "cd <dir-with-ini> && igi1vm --list-sections")
 
     script_sections = ["weapon", "player", "ui", "ai", "mission", "sound",
                        "magicobj", "material", "animtrigger", "physicsobj",
@@ -1280,7 +1282,7 @@ def matrix_gui(m: Matrix) -> None:
     # Image with an unknown opcode cannot be opened as an image: the GUI must
     # say so in OUTPUT rather than open binary data as source.
     m.gui_case(g, "open invalid qvm", ["--qvm", str(malformed / "bad_magic.qvm"),
-               "--actions", "compile"], 0, "LOOP",
+               "--actions", "compile"], 0, "not a QVM image",
                "rc=0 window alive, OUTPUT reports the invalid image")
 
     # Unknown symbol in hybrid mode via the GUI session is not vended (the GUI

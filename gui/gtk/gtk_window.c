@@ -2095,12 +2095,13 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     gtk_widget_set_margin_bottom(type_bar, 4);
     GtkWidget *type_caption = gtk_label_new("Script type");
     gtk_box_append(GTK_BOX(type_bar), type_caption);
-    const char *type_labels[16];
+    const char *type_labels[17];
     int type_count = igi_script_type_count();
     if (type_count > 16)
         type_count = 16;
     for (int index = 0; index < type_count; index++)
         type_labels[index] = igi_script_type_at(index)->label;
+    type_labels[type_count] = NULL;
     GtkStringList *type_model = gtk_string_list_new(type_labels);
     self->script_type_dropdown = gtk_drop_down_new(G_LIST_MODEL(type_model), NULL);
     g_signal_connect(self->script_type_dropdown, "notify::selected",
