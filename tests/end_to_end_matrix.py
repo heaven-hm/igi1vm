@@ -417,8 +417,8 @@ def matrix_ini(m: Matrix) -> None:
 
     rc, out, err = m.cli(["--list-sections", "--ini", ini], cwd=empty)
     count = len([line for line in out.splitlines() if line.strip()])
-    m.add(g, "--list-sections", "rc=0, 16 sections listed (runtime, model, hud, viewer, 12 script sections)",
-          f"rc={rc}, sections={count}", rc == 0 and count == 16,
+    m.add(g, "--list-sections", "rc=0, 17 sections listed (runtime, model, hud, human, viewer, 12 script sections)",
+          f"rc={rc}, sections={count}", rc == 0 and count == 17,
           f"igi1vm --list-sections --ini {ini}")
 
     rc, out, err = m.cli(["--list-sections", "--ini", m.work / "no-such.ini"],
@@ -433,14 +433,14 @@ def matrix_ini(m: Matrix) -> None:
                          env={"IGI1VM_INI": str(ini)})
     m.add(g, "--list-sections via IGI1VM_INI", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 16,
+          rc == 0 and len(out.splitlines()) == 17,
           f"IGI1VM_INI={ini} igi1vm --list-sections")
 
     shutil.copyfile(ini, cwd_dir / "igi1vm.ini")
     rc, out, err = m.cli(["--list-sections"], cwd=cwd_dir)
     m.add(g, "--list-sections default igi1vm.ini in cwd", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 16, "cd <dir-with-ini> && igi1vm --list-sections")
+          rc == 0 and len(out.splitlines()) == 17, "cd <dir-with-ini> && igi1vm --list-sections")
 
     script_sections = ["weapon", "player", "ui", "ai", "mission", "sound",
                        "magicobj", "material", "animtrigger", "physicsobj",
@@ -1251,12 +1251,12 @@ def matrix_runtime_cli(m: Matrix) -> None:
     def life(*args, timeout=30):
         return m.run([m.binary] + list(args), cwd=empty, env=env, timeout=timeout)
 
-    rc, out, err = life("start", "runtime-cli", "model", "--frames", "500",
+    rc, out, err = life("start", "runtime", "model", "--frames", "500",
                         "--game-dir", str(m.game_root), "--ini", str(ini))
     started = rc == 0 and "started" in out
     m.add(g, "start runtime-cli", "rc=0, instance started with pid",
           f"rc={rc}, out={out.strip().splitlines()[0][:60] if out.strip() else ''}",
-          started, "igi1vm start runtime-cli model --frames 500 --game-dir <corpus> --ini kinds.ini")
+          started, "igi1vm start runtime model --frames 500 --game-dir <corpus> --ini kinds.ini")
     pid_match = re.search(r"pid (\d+)", out)
     pid = pid_match.group(1) if pid_match else ""
 
@@ -1265,31 +1265,31 @@ def matrix_runtime_cli(m: Matrix) -> None:
         running = "running" in out and pid in out
         m.add(g, "ps shows running instance", "rc=0, model running with pid",
               f"rc={rc}, running={running}", rc == 0 and running, "igi1vm ps")
-        rc, out, err = life("pause", "runtime-cli", "model")
+        rc, out, err = life("pause", "runtime", "model")
         rc_ps, out_ps, _ = life("ps")
         m.add(g, "pause instance", "rc=0, state paused",
               f"rc={rc}, paused={'paused' in out_ps}",
-              rc == 0 and "paused" in out_ps, "igi1vm pause runtime-cli model")
-        rc, out, err = life("resume", "runtime-cli", "model")
+              rc == 0 and "paused" in out_ps, "igi1vm pause runtime model")
+        rc, out, err = life("resume", "runtime", "model")
         rc_ps, out_ps, _ = life("ps")
         m.add(g, "resume instance", "rc=0, state running",
               f"rc={rc}, running={'running' in out_ps}",
-              rc == 0 and "running" in out_ps, "igi1vm resume runtime-cli model")
-        rc, out, err = life("restart", "runtime-cli", "model")
+              rc == 0 and "running" in out_ps, "igi1vm resume runtime model")
+        rc, out, err = life("restart", "runtime", "model")
         new_pid = re.search(r"pid (\d+)", out)
         rc_ps, out_ps, _ = life("ps")
         alive = rc == 0 and "running" in out_ps and (new_pid is not None)
         m.add(g, "restart instance", "rc=0, new pid running",
               f"rc={rc}, running={'running' in out_ps}",
-              alive, "igi1vm restart runtime-cli model")
-        rc, out, err = life("stop", "runtime-cli", "model")
+              alive, "igi1vm restart runtime model")
+        rc, out, err = life("stop", "runtime", "model")
         rc_ps, out_ps, _ = life("ps")
         m.add(g, "stop instance", "rc=0, instance stopped",
               f"rc={rc}, stopped={'stopped' in out_ps or 'exited' in out_ps}",
               rc == 0 and ("stopped" in out_ps or "exited" in out_ps),
-              "igi1vm stop runtime-cli model")
+              "igi1vm stop runtime model")
         # make sure nothing was left running
-        life("stop", "runtime-cli", "model")
+        life("stop", "runtime", "model")
 
     # Direct in-process viewer with --capture.
     capture = m.work / "runtime-viewer.png"
@@ -1392,7 +1392,7 @@ def matrix_hud_weapon(m: Matrix) -> None:
 
     rc, out, err = viewer()
     text = out + err
-    no_weapon = "no weapon definition" in text
+    no_weapon = "no weapon named" in text
     m.add(g, "no weapon image and no weapon key draws no default",
           "rc=0, HUD reports no weapon definition",
           f"rc={rc}, no_weapon={no_weapon}",
