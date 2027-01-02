@@ -160,8 +160,15 @@ to C callers as `igi1vm_decompile_qsc` and `igi1vm_compile_qsc` in
 The same binary runs the Game Runtime viewer — a visual runtime that shows the
 one thing a section names (a model, a sound or a status message) in the game's
 own renderer; it never boots a level or starts a mission. The sections live in
-the same `igi1vm.ini`: a block with a `kind`, an `asset` and its render grid,
-with `[runtime] active` naming the default.
+the same `igi1vm.ini`: a block with a `kind` and its render grid, with
+`[runtime] active` naming the default. A section carries no demo values: every
+value comes from the game's own data or from the file being run (a section
+that names no `health` shows the game's full starting health, and a HUD
+section that names no `weapon` resolves the weapon of the `WEAPONS/<name>`
+script being run). A playable section (`kind = game`) carries no
+frames/seconds budget — it runs the real game's own 30 fps loop until its
+window closes — and the runtime ignores a viewer section's budget for that
+kind; an explicit `--frames` on the command line still bounds a test run.
 
 ```sh
 # Start the viewer's section detached; --logs follows the runtime log
@@ -181,9 +188,10 @@ igi1vm runtime list
 igi1vm --viewer model --frames 30 --capture shot.png --game-dir ~/Downloads/IGI
 ```
 
-The shipped `[model]` section shows the mission control room's `mapcomputer`
-model (`asset = mapcomputer`, `model_dir = LOCAL:MISSIONS/location0/COMMON/`,
-`model_file = location0`, `width = 1280`, `height = 960`).
+The shipped `[model]`, `[hud]` and `[viewer]` sections name only their `kind`
+and render grid.  Name an `asset`/`model_dir`/`model_file` (model),
+`weapon`/`ammo`/`mag`/`health` (HUD) or `asset` (sound/status) in a section, or
+let the file being run supply it; the ini never ships a demo game value.
 
 <a id="sandbox"></a>
 

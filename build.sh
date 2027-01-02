@@ -338,6 +338,8 @@ if true; then
 fi
 
 if [ "${1:-}" = "test" ]; then
+    echo "== shipped igi1vm.ini"
+    python3 "$ROOT/tests/check_shipped_ini.py"
     echo "== igi1vm_tests"
     "$BUILD/igi1vm_tests"
     echo "== igi1vm_negative_tests"
