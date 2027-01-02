@@ -458,10 +458,10 @@ const char *igi_gtk_settings_load_theme(void)
     igi_gtk_settings_path(path, sizeof(path));
     FILE *stream = fopen(path, "rb");
     if (stream == NULL)
-        return "dark";
+        return "light";
     char line[1024];
     char section[64] = "";
-    const char *theme = "dark";
+    const char *theme = "light";
     while (fgets(line, sizeof(line), stream) != NULL) {
         trim_line(line);
         if (line[0] == '\0' || line[0] == ';' || line[0] == '#')
@@ -483,8 +483,8 @@ const char *igi_gtk_settings_load_theme(void)
         equals[0] = '\0';
         trim_line(line);
         trim_line(equals + 1);
-        if (strcmp(line, "theme") == 0 && strcmp(equals + 1, "light") == 0)
-            theme = "light";
+        if (strcmp(line, "theme") == 0)
+            theme = strcmp(equals + 1, "dark") == 0 ? "dark" : "light";
     }
     fclose(stream);
     return theme;

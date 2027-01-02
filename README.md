@@ -352,11 +352,15 @@ strip with its keyboard shortcut.
   model/asset load, HUD values, frames and errors — stream live into **OUTPUT**
   labelled `runtime: ...` and stay there after the run ends.
 * **Docked console panel** — the bottom panel carries an `igi1vm>` prompt under
-  OUTPUT (VS Code style, Ctrl+Up/Down history). Commands share the OUTPUT
-  stream and the same verbs as the CLI: `compile [file] [out]`,
-  `decompile [qvm] [out]`, `qsc [qvm] [out]`, `run [qvm]`, `inspect [qvm]`,
-  `list-sections [ini]`, `start`, `stop`, `pause`, `resume`,
-  `viewer list`, `viewer <section>`, `clear` and `version`.
+  OUTPUT (VS Code style, Ctrl+Up/Down history) with its scrollback printed in
+  place. Commands share the OUTPUT stream and the same verbs as the CLI:
+  `compile [file] [out]`, `decompile [qvm] [out]`, `qsc [qvm] [out]`,
+  `run [qvm]`, `inspect [qvm]`, `list-sections [ini]`,
+  `start runtime [--mode game|console]`, `stop`, `ps`, `pause`, `resume`,
+  `viewer list`, `viewer <section>`, `clear`, `version` and `help`.
+* **Light theme by default** — the GUI opens in the light theme; the dark theme
+  is still selectable from the menu or `--theme dark`, and the choice is saved
+  as `theme` in the `[gui]` section of `igi1vm.ini`.
 * **Errors stay visible** — a script compile error (bad syntax, bad opcode,
   broken config) stops the start with `runtime: ...` in the red OUTPUT line and
   `VM: ERROR` in the status strip; a VM Runtime failure routes its log and
@@ -423,9 +427,9 @@ longer the shipped front end.
 **Project IGI - VM** with the panels mounted and the live VM Runtime screen,
 captured with `--shot`:
 
-| Dark theme, QVM image open (decompiled QSC + inspector) | Light theme |
+| Light theme (default), QVM image open (decompiled QSC + console) | Dark theme |
 | --- | --- |
-| ![Project IGI - VM](assets/screenshots/gui-gtk4-editor.png) | ![Project IGI - VM light](assets/screenshots/gui-gtk4-editor-light.png) |
+| ![Project IGI - VM](assets/screenshots/gui-gtk4-editor.png) | ![Project IGI - VM dark](assets/screenshots/gui-gtk4-editor-dark.png) |
 
 ![Project IGI - VM live runtime screen](assets/screenshots/gui-gtk4.png)
 

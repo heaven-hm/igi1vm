@@ -260,6 +260,9 @@ int main(int argc, char **argv)
     igi_gtk_document_release(&unnamed);
     igi_gtk_document_release(&document);
 
+    remove(ini_path);
+    CHECK(strcmp(igi_gtk_settings_load_theme(), "light") == 0,
+          "the default theme is light when no setting is saved");
     write_text(ini_path, "[weapon]\nscript = weapons.qvm\n\n[gui]\ntheme = dark\nkeep = yes\n");
     setenv("IGI1VM_INI", ini_path, 1);
     CHECK(strcmp(igi_gtk_settings_load_theme(), "dark") == 0,
@@ -746,7 +749,7 @@ int main(int argc, char **argv)
     }
     if (access(gui_path, X_OK) == 0) {
         snprintf(gui_command, sizeof(gui_command),
-                 "GTK_A11Y=none '%s' '%s' --actions compile,run --frames 10 --shot '%s' >/dev/null 2>&1",
+                 "GTK_A11Y=none '%s' '%s' --actions compile,run --frames 30 --shot '%s' >/dev/null 2>&1",
                  gui_path, broken_path, broken_shot);
         int status = system(gui_command);
         CHECK(status == 0 && access(broken_shot, R_OK) == 0,

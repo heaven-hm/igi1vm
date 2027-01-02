@@ -309,7 +309,7 @@ static void update_language(IgiGtkTab *tab)
 
 static void apply_style_scheme_to_buffer(IgiGtkWindow *self, GtkSourceBuffer *buffer)
 {
-    gboolean dark = g_strcmp0(self->theme, "light") != 0;
+    gboolean dark = g_strcmp0(self->theme, "dark") == 0;
     GtkSourceStyleSchemeManager *manager = gtk_source_style_scheme_manager_get_default();
     GtkSourceStyleScheme *scheme = gtk_source_style_scheme_manager_get_scheme(
         manager, dark ? "Adwaita-dark" : "Adwaita");
@@ -322,7 +322,7 @@ static void apply_style_scheme_to_buffer(IgiGtkWindow *self, GtkSourceBuffer *bu
 
 static void apply_style_scheme(IgiGtkWindow *self)
 {
-    gboolean dark = g_strcmp0(self->theme, "light") != 0;
+    gboolean dark = g_strcmp0(self->theme, "dark") == 0;
     for (guint index = 0; index < self->tabs->len; index++) {
         IgiGtkTab *tab = g_ptr_array_index(self->tabs, index);
         apply_style_scheme_to_buffer(self, tab->buffer);
@@ -349,13 +349,13 @@ void igi_gtk_window_set_theme(IgiGtkWindow *window, const char *theme)
     if (window == NULL)
         return;
     snprintf(window->theme, sizeof(window->theme), "%s",
-             theme != NULL && strcmp(theme, "light") == 0 ? "light" : "dark");
+             theme != NULL && strcmp(theme, "dark") == 0 ? "dark" : "light");
     apply_style_scheme(window);
 }
 
 const char *igi_gtk_window_theme(IgiGtkWindow *window)
 {
-    return window != NULL ? window->theme : "dark";
+    return window != NULL ? window->theme : "light";
 }
 
 static void show_search_bar(IgiGtkWindow *self, gboolean show)
@@ -2284,13 +2284,24 @@ static void console_run_command(IgiGtkWindow *self, const char *command)
     if (strcmp(verb, "help") == 0) {
         console_log(self, IGI_OUTPUT_INFO, "help",
                     "compile [file] [out] | decompile [qvm] [out] | qsc [qvm] [out] | "
-                    "run [qvm] | inspect [qvm] | list-sections [ini] | start | stop | "
-                    "pause | resume | viewer list | viewer <section> | clear | version");
+                    "run [qvm] | inspect [qvm] | list-sections [ini] | "
+                    "start runtime [--mode game|console] | stop | ps | pause | resume | "
+                    "viewer list | viewer <section> | clear | version");
     } else if (strcmp(verb, "clear") == 0) {
         igi_output_panel_clear(self->output_panel);
     } else if (strcmp(verb, "version") == 0) {
         console_log(self, IGI_OUTPUT_INFO, "version", igi1vm_banner());
     } else if (strcmp(verb, "start") == 0) {
+        if (argc >= 2 && strcmp(argv[1], "runtime") == 0) {
+            for (int index = 2; index < argc; index++) {
+                if (strcmp(argv[index], "--mode") == 0 && index + 1 < argc) {
+                    igi_gtk_window_set_runtime_mode(self, argv[++index]);
+                } else if (strcmp(argv[index], "game") == 0 ||
+                           strcmp(argv[index], "console") == 0) {
+                    igi_gtk_window_set_runtime_mode(self, argv[index]);
+                }
+            }
+        }
         action_vm_start(NULL, NULL, self);
     } else if (strcmp(verb, "stop") == 0) {
         action_vm_stop(NULL, NULL, self);
@@ -2298,6 +2309,34 @@ static void console_run_command(IgiGtkWindow *self, const char *command)
         action_vm_pause(NULL, NULL, self);
     } else if (strcmp(verb, "resume") == 0) {
         action_vm_resume(NULL, NULL, self);
+    } else if (strcmp(verb, "ps") == 0 ||
+               (strcmp(verb, "runtime") == 0 && argc >= 2 && strcmp(argv[1], "ps") == 0)) {
+        char program[IGI_GTK_PATH_CHARS];
+        runtime_program_path(self, program, sizeof(program));
+        char *ps_argv[] = { program, "ps", NULL };
+        char *ps_out = NULL;
+        char *ps_err = NULL;
+        int ps_status = 0;
+        GError *ps_error = NULL;
+        if (g_spawn_sync(NULL, ps_argv, NULL, G_SPAWN_DEFAULT, NULL, NULL,
+                         &ps_out, &ps_err, &ps_status, &ps_error)) {
+            char *text = ps_out != NULL && ps_out[0] != '\0' ? ps_out : ps_err;
+            if (text != NULL && text[0] != '\0') {
+                size_t length = strlen(text);
+                while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == '\r'))
+                    text[--length] = '\0';
+                log_message(self, text);
+            } else {
+                console_log(self, IGI_OUTPUT_INFO, "ps", "no runtimes");
+            }
+        } else {
+            console_log(self, IGI_OUTPUT_ERROR, "ps",
+                        ps_error != NULL ? ps_error->message : "failed");
+        }
+        if (ps_error != NULL)
+            g_error_free(ps_error);
+        g_free(ps_out);
+        g_free(ps_err);
     } else if (strcmp(verb, "compile") == 0) {
         if (argc < 2) {
             action_compile(NULL, NULL, self);
