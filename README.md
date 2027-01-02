@@ -64,7 +64,7 @@ runtime through libunicorn.
 | --- | --- | --- |
 | GUI — **Project IGI - VM** (`gui/`, the GTK4 + GtkSourceView window) | C-Plus (C+) | C-Plus 0.5.0 compiler |
 | Core VM, CLI, host shim and tests (`recovered/`, `src/`, `shim/`, `tests/`) | C (C11 / decompiled C) | C-Plus 0.5.0 compiler in `--legacy-c` mode |
-| Game Runtime engine (`extern/igi-engine`, upstream submodule) | C11 | system C compiler (`ENGINE_CC`, default `cc`) |
+| VM Runtime engine (`extern/igi-engine`, upstream submodule) | C11 | system C compiler (`ENGINE_CC`, default `cc`) |
 
 The GUI is written in the C-Plus language (C+), so it is built with the
 C-Plus 0.5.0 compiler. The core library, the CLI and the test binaries are C;
@@ -87,7 +87,7 @@ ABI.
 - **GTK4 and GtkSourceView 5** for the **Project IGI - VM** window
   (`brew install gtk4 gtksourceview`); set `IGI1VM_SKIP_GUI=1` to build only
   the core, CLI and tests.
-- **SDL2** for the Game Runtime engine (`brew install sdl2`), plus the system
+- **SDL2** for the VM Runtime engine (`brew install sdl2`), plus the system
   C compiler for that upstream C11 submodule.
 - **US retail `IGI.EXE`** at build time, because the dispatch table and guest
   data are generated from it (`$IGI1VM_RETAIL_EXE` or `~/Downloads/IGI/IGI.EXE`).
