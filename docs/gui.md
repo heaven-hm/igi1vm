@@ -56,6 +56,18 @@ keeps the section's own value, so a value set in Settings decides the run. An
 edited clip size on the open weapon script shows in the HUD. The VM strip
 names the section, kind and identity it is running.
 
+## Model pack
+
+**Open** on a `.mtp` model pack opens it in the **Model pack** panel instead of
+a script tab: the panel lists every model in the pack's `MODS` chunk, with the
+game folder and container path the pack resolved to. Clicking a model row (or
+passing `--model NAME` on the command line) writes the run section for that
+model — `kind = model`, `asset`, `model_dir`, `model_file` — and starts the VM
+Runtime against the game folder that holds the pack, so a pack replaced in a
+scratch copy of the game is the one drawn. The model, its mesh and its textures
+are loaded by the game's own model loader; the GUI has no loader or asset
+editor of its own.
+
 ## Errors
 
 A script compile error (bad syntax, bad opcode, broken config) stops the start
@@ -66,7 +78,16 @@ blank screen.
 
 ## Settings
 
-**Settings** (Ctrl+,) lists every VM Runtime section kind (`model`, `human`,
+**Settings** (Ctrl+,) starts with the **Game path** setting: the Project I.G.I.
+install folder every runtime kind, script section and console run uses. Type a
+folder or press **Browse...** to choose one; the folder is validated (it must
+contain `IGI.EXE` with the `WEAPONS`, `MISSIONS` and `COMMON` game folders) and
+saved to `[runtime] game_path` in `igi1vm.ini` as soon as it is accepted. A
+wrong folder is refused with the reason in the dialog, and the current resolved
+path is shown below the field and in the OUTPUT line when the VM runs. The
+setting survives a restart and the environment variable is not needed.
+
+**Settings** also lists every VM Runtime section kind (`model`, `human`,
 `hud`, `sound`, `script`, `status`, `game`) with the section that carries it,
 and **Switch to [section]** / **Add section** switches `[runtime] active` to
 that section, adding `[<kind>]` with `kind = <kind>` when none exists. A
@@ -92,7 +113,7 @@ directly.
 ./build/igi1vm-gui script.qsc --shot frame.png        # capture the window, exit
 ```
 
-Options: `--script-type KIND` (select a Script Type by kind or label, e.g.
+Options: `--model NAME` (select a model from the opened `.mtp` pack and draw it), `--script-type KIND` (select a Script Type by kind or label, e.g.
 `human`), `--qsc FILE` (alias `--qas FILE`), `--qvm FILE`, `--run` (run the
 opened image), `--theme dark|light`, `--actions name[,name...]` (activate
 window actions such as `compile,run` or `vm-start,vm-step` after opening),

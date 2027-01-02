@@ -5,7 +5,9 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include "igi1vm.h"
+#include "igi1vm_ini.h"
 #include "igi1vm_internal.h"
 #include "igi1vm_safe_mode.h"
 
@@ -315,6 +317,102 @@ int main(void)
         rmdir(changed_ak47);
         rmdir(changed_weapons);
         rmdir(changed_root);
+    }
+
+    /* The [runtime] game_path setting: validation, ini persistence and
+     * precedence over the environment. */
+    {
+        const char *settings_ini = "/tmp/igi1vm_test_settings.ini";
+        const char *install_a = "/tmp/igi1vm_test_install_a";
+        const char *install_b = "/tmp/igi1vm_test_install_b";
+        const char *bad_dir = "/tmp/igi1vm_test_not_an_install";
+        remove(settings_ini);
+        write_text(settings_ini,
+                   "; keep this comment\n[weapon]\nmode = stub\nscript = weapons.qvm\n\n"
+                   "[runtime]\nmode = stub\ngame_path = ${IGI_GAME_PATH}\n");
+        mkdir(install_a, 0700);
+        mkdir(install_b, 0700);
+        mkdir(bad_dir, 0700);
+        char path[1024];
+        const char *install_roots[2] = { install_a, install_b };
+        for (int index = 0; index < 2; index++) {
+            snprintf(path, sizeof path, "%s/WEAPONS", install_roots[index]);
+            mkdir(path, 0700);
+            snprintf(path, sizeof path, "%s/MISSIONS", install_roots[index]);
+            mkdir(path, 0700);
+            snprintf(path, sizeof path, "%s/COMMON", install_roots[index]);
+            mkdir(path, 0700);
+            snprintf(path, sizeof path, "%s/IGI.EXE", install_roots[index]);
+            write_text(path, "MZ");
+        }
+        char message[512] = "";
+        assert(igi1vm_game_dir_valid(install_a, message, sizeof message) == 1);
+        assert(igi1vm_game_dir_valid(bad_dir, message, sizeof message) == 0);
+        assert(strstr(message, "IGI.EXE") != NULL);
+        assert(igi1vm_game_dir_valid("/tmp/igi1vm_does_not_exist_dir", message,
+                                     sizeof message) == 0);
+
+        assert(igi1vm_settings_set_game_path(settings_ini, install_a, message,
+                                             sizeof message) == 1);
+        char saved[1024] = "";
+        assert(igi1vm_settings_read_value(settings_ini, "runtime", "game_path",
+                                          saved, sizeof saved) == 1);
+        assert(strcmp(saved, install_a) == 0);
+        FILE *settings_stream = fopen(settings_ini, "rb");
+        assert(settings_stream != NULL);
+        char settings_text[4096];
+        size_t settings_length = fread(settings_text, 1, sizeof settings_text - 1,
+                                       settings_stream);
+        fclose(settings_stream);
+        settings_text[settings_length] = '\0';
+        assert(strstr(settings_text, "; keep this comment") != NULL);
+        assert(strstr(settings_text, "script = weapons.qvm") != NULL);
+        assert(strstr(settings_text, "game_path = ") != NULL);
+        assert(strstr(settings_text, "${IGI_GAME_PATH}") == NULL);
+
+        assert(igi1vm_settings_set_game_path(settings_ini, bad_dir, message,
+                                             sizeof message) == 0);
+        assert(strstr(message, "IGI.EXE") != NULL);
+        assert(igi1vm_settings_read_value(settings_ini, "runtime", "game_path",
+                                          saved, sizeof saved) == 1 &&
+               strcmp(saved, install_a) == 0);
+
+        setenv("IGI_GAME_PATH", install_b, 1);
+        char resolved[1024] = "";
+        message[0] = '\0';
+        assert(igi1vm_settings_resolve_game_path(settings_ini, resolved,
+                                                 sizeof resolved, message,
+                                                 sizeof message) == 1);
+        assert(strcmp(resolved, install_a) == 0);
+
+        assert(igi1vm_settings_write_value(settings_ini, "runtime", "game_path",
+                                           bad_dir) == 1);
+        resolved[0] = '\0';
+        message[0] = '\0';
+        assert(igi1vm_settings_resolve_game_path(settings_ini, resolved,
+                                                 sizeof resolved, message,
+                                                 sizeof message) == 0);
+        assert(strstr(message, "configured game path") != NULL);
+
+        unlink(settings_ini);
+        resolved[0] = '\0';
+        assert(igi1vm_settings_resolve_game_path(settings_ini, resolved,
+                                                 sizeof resolved, message,
+                                                 sizeof message) == 1 &&
+               strcmp(resolved, install_b) == 0);
+        unsetenv("IGI_GAME_PATH");
+        for (int index = 0; index < 2; index++) {
+            snprintf(path, sizeof path, "%s/IGI.EXE", install_roots[index]);
+            unlink(path);
+            snprintf(path, sizeof path, "%s/WEAPONS", install_roots[index]);
+            rmdir(path);
+            snprintf(path, sizeof path, "%s/MISSIONS", install_roots[index]);
+            rmdir(path);
+            snprintf(path, sizeof path, "%s/COMMON", install_roots[index]);
+            rmdir(path);
+            rmdir(install_roots[index]);
+        }
+        rmdir(bad_dir);
     }
 
     printf("igi1vm unit tests passed (version %s)\n", igi1vm_version());

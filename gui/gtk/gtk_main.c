@@ -22,6 +22,7 @@ typedef struct LaunchOptions {
     const char *console_command;
     const char *runtime_mode;
     const char *script_type;
+    const char *model_name;
     char program_path[1024];
     int frames;
     int dump_output_at;
@@ -39,8 +40,8 @@ static void print_usage(void)
     printf("Project IGI - VM (GTK4 + GtkSourceView)\n"
            "usage: igi1vm-gui [FILE ...] [--run] [--theme dark|light]\n"
            "                  [--script-type KIND] [--actions NAME,...]\n"
-           "                  [--shot FILE.png] [--frames N] [--output FILE]\n"
-           "                  [--version] [--help]\n");
+           "                  [--model NAME] [--shot FILE.png] [--frames N]\n"
+           "                  [--output FILE] [--version] [--help]\n");
 }
 
 static int parse_arguments(int argc, char **argv, LaunchOptions *options)
@@ -81,6 +82,10 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
         }
         if (strcmp(argument, "--script-type") == 0 && index + 1 < argc) {
             options->script_type = argv[++index];
+            continue;
+        }
+        if (strcmp(argument, "--model") == 0 && index + 1 < argc) {
+            options->model_name = argv[++index];
             continue;
         }
         if (strcmp(argument, "--actions") == 0 && index + 1 < argc) {
@@ -150,6 +155,11 @@ static void on_activate(GtkApplication *application, gpointer user_data)
     for (guint index = 0; index < state->options.open_paths->len; index++) {
         const char *path = g_ptr_array_index(state->options.open_paths, index);
         igi_gtk_window_open_path(state->window, path);
+    }
+    if (state->options.model_name != NULL &&
+        !igi_gtk_window_select_model(state->window, state->options.model_name)) {
+        fprintf(stderr, "igi1vm-gui: model '%s' could not be selected\n",
+                state->options.model_name);
     }
     if (state->options.script_type != NULL &&
         !igi_gtk_window_set_script_type(state->window, state->options.script_type)) {

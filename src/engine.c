@@ -235,20 +235,31 @@ static int engine_run_with_weapon_image(int argc, char **argv)
     const char *configured_game_dir = option_argument(argc, argv, "--game-dir");
     if (configured_game_dir == NULL)
         configured_game_dir = option_argument(argc, argv, "--dir");
-    if (configured_game_dir == NULL)
-        configured_game_dir = getenv("IGI_GAME_PATH");
-    if (configured_game_dir == NULL)
-        configured_game_dir = getenv("IGI_DIR");
-    if (configured_game_dir == NULL)
-        configured_game_dir = getenv("IGI_PATH");
-    if (configured_game_dir != NULL)
+    if (configured_game_dir != NULL) {
         snprintf(game_dir, sizeof game_dir, "%s", configured_game_dir);
-
-    if (igi1vm_ini_load(ini_path)) {
-        if (game_dir[0] == '\0') {
-            const char *ini_game_path = igi1vm_ini_get("runtime", "game_path");
-            if (ini_game_path != NULL && strstr(ini_game_path, "${") == NULL)
-                snprintf(game_dir, sizeof game_dir, "%s", ini_game_path);
+        /* The section kind is read from the ini below, so the ini is loaded
+         * even when the game folder came from the command line. */
+        igi1vm_ini_load(ini_path);
+    } else if (igi1vm_ini_load(ini_path)) {
+        const char *ini_game_path = igi1vm_ini_get("runtime", "game_path");
+        if (ini_game_path != NULL && ini_game_path[0] != '\0' &&
+            strstr(ini_game_path, "${") == NULL) {
+            char message[512] = "";
+            if (!igi1vm_settings_resolve_game_path(ini_path, game_dir,
+                                                   sizeof game_dir, message,
+                                                   sizeof message)) {
+                fprintf(stderr, "igi1vm: error: %s\n",
+                        message[0] != '\0' ? message : "invalid game path");
+                return -1;
+            }
+        } else {
+            const char *environment = getenv("IGI_GAME_PATH");
+            if (environment == NULL)
+                environment = getenv("IGI_DIR");
+            if (environment == NULL)
+                environment = getenv("IGI_PATH");
+            if (environment != NULL)
+                snprintf(game_dir, sizeof game_dir, "%s", environment);
         }
     }
     char image_path[1200];
@@ -329,8 +340,38 @@ static int engine_run_with_weapon_image(int argc, char **argv)
     return status;
 }
 
+/* The runtime resolves its game folder from the [runtime] game_path setting
+ * first and only then the environment.  An explicit --game-dir/--dir on the
+ * command line stays the highest priority. */
+static int apply_ini_game_path(int argc, char **argv)
+{
+    if (option_argument(argc, argv, "--game-dir") != NULL ||
+        option_argument(argc, argv, "--dir") != NULL)
+        return 1;
+    const char *ini_path = configured_ini_path(argc, argv);
+    if (ini_path == NULL || !file_readable(ini_path) || !igi1vm_ini_load(ini_path))
+        return 1;
+    const char *configured = igi1vm_ini_get("runtime", "game_path");
+    if (configured == NULL || configured[0] == '\0' ||
+        strstr(configured, "${") != NULL)
+        return 1;
+    char directory[1024] = "";
+    char message[512] = "";
+    if (!igi1vm_settings_resolve_game_path(ini_path, directory,
+                                           sizeof directory, message,
+                                           sizeof message)) {
+        fprintf(stderr, "igi1vm: error: %s\n",
+                message[0] != '\0' ? message : "invalid game path");
+        return 0;
+    }
+    setenv("IGI_GAME_PATH", directory, 1);
+    return 1;
+}
+
 static int engine_run_direct(int argc, char **argv)
 {
+    if (!apply_ini_game_path(argc, argv))
+        return 1;
     int weapon_status = engine_run_with_weapon_image(argc, argv);
     if (weapon_status >= 0)
         return weapon_status;

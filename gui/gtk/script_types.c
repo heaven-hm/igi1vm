@@ -17,7 +17,7 @@ static const IgiScriptType script_types[] = {
     { "Model", "model", "3D view with free camera, no HUD" },
     { "Human", "human", "3PP/1PP human model view" },
     { "HUD", "hud", "HUD view (weapon/health)" },
-    { "Map/Level", "script", "Level script view (script asset)" },
+    { "Map/Level", "level", "Level view (geometry and OBJECTS places)" },
     { "Config", "script", "Config script view" },
     { "Game", "game", "Playable mode (level boot)" },
     { "Status", "status", "Status message view" },
@@ -25,7 +25,7 @@ static const IgiScriptType script_types[] = {
 };
 
 static const char *const script_kinds[] = {
-    "model", "hud", "human", "sound", "script", "game", "status",
+    "model", "hud", "human", "sound", "script", "level", "game", "status",
 };
 
 int igi_script_type_count(void)

@@ -6,9 +6,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 
 #include "igi1vm.h"
 #include "igi1vm_engine.h"
+#include "igi1vm_ini.h"
 #include "igi1vm_internal.h"
 
 static void print_usage(FILE *stream)
@@ -57,7 +59,97 @@ static void print_usage(FILE *stream)
         "Safe Mode ([runtime] safe_mode, on by default):\n"
         "  --safe-mode             copy the changed files into a temporary run folder\n"
         "                          and load from there; the game folder is never written\n"
-        "  --no-safe-mode          load the game folder directly\n");
+        "  --no-safe-mode          load the game folder directly\n"
+        "Settings (the Game path every runtime kind, script section and the\n"
+        "GUI use, stored in [runtime] game_path of igi1vm.ini):\n"
+        "  igi1vm settings game-path <dir>         validate an IGI install and save it\n"
+        "  igi1vm settings show [--ini file]       show the setting and resolved folder\n");
+}
+
+static const char *settings_ini_path(int argc, char **argv)
+{
+    for (int index = 2; index < argc; index++) {
+        if (strcmp(argv[index], "--ini") == 0 && index + 1 < argc)
+            return argv[index + 1];
+        if (strncmp(argv[index], "--ini=", 6) == 0)
+            return argv[index] + 6;
+    }
+    const char *environment = getenv("IGI1VM_INI");
+    if (environment != NULL && environment[0] != '\0')
+        return environment;
+    return "igi1vm.ini";
+}
+
+static int run_settings_command(int argc, char **argv)
+{
+    const char *ini_path = settings_ini_path(argc, argv);
+    const char *arguments[8];
+    int argument_count = 0;
+    for (int index = 2; index < argc; index++) {
+        if (strcmp(argv[index], "--ini") == 0) {
+            index++;
+            continue;
+        }
+        if (strncmp(argv[index], "--ini=", 6) == 0)
+            continue;
+        if (argument_count < 8)
+            arguments[argument_count++] = argv[index];
+    }
+    if (argument_count == 0 || strcmp(arguments[0], "show") == 0) {
+        char configured[1024] = "";
+        int has_setting = igi1vm_settings_read_value(ini_path, "runtime",
+                                                     "game_path", configured,
+                                                     sizeof configured);
+        printf("configuration: %s\n", ini_path);
+        if (has_setting && configured[0] != '\0' &&
+            strstr(configured, "${") == NULL)
+            printf("game path setting: %s\n", configured);
+        else if (has_setting && configured[0] != '\0')
+            printf("game path setting: %s (from IGI_GAME_PATH)\n", configured);
+        else
+            printf("game path setting: (not set)\n");
+        char directory[1024] = "";
+        char message[1024] = "";
+        if (igi1vm_settings_resolve_game_path(ini_path, directory,
+                                              sizeof directory, message,
+                                              sizeof message))
+            printf("game path: %s\n", directory);
+        else
+            printf("game path: not resolved (%s)\n", message);
+        char safe_mode[32] = "";
+        int safe_mode_on = 1;
+        if (igi1vm_settings_read_value(ini_path, "runtime", "safe_mode",
+                                       safe_mode, sizeof safe_mode) &&
+            (strcasecmp(safe_mode, "off") == 0 ||
+             strcasecmp(safe_mode, "false") == 0 ||
+             strcasecmp(safe_mode, "no") == 0 || strcmp(safe_mode, "0") == 0))
+            safe_mode_on = 0;
+        printf("safe mode: %s\n", safe_mode_on ? "on" : "off");
+        return 0;
+    }
+    if (strcmp(arguments[0], "game-path") == 0) {
+        if (argument_count < 2) {
+            fprintf(stderr, "igi1vm: settings game-path requires a folder\n");
+            return 2;
+        }
+        char message[1024] = "";
+        if (!igi1vm_settings_set_game_path(ini_path, arguments[1], message,
+                                           sizeof message)) {
+            fprintf(stderr, "igi1vm: error: %s\n",
+                    message[0] != '\0' ? message : "cannot set the game path");
+            return 1;
+        }
+        char saved[1024] = "";
+        igi1vm_settings_read_value(ini_path, "runtime", "game_path", saved,
+                                   sizeof saved);
+        printf("game path set to %s in %s\n", saved, ini_path);
+        return 0;
+    }
+    fprintf(stderr,
+            "igi1vm: unknown settings key '%s' "
+            "(use: settings show | settings game-path <dir>)\n",
+            arguments[0]);
+    return 2;
 }
 
 static int report_status(igi1vm_status status, const char *error)
@@ -92,6 +184,8 @@ int main(int argc, char **argv)
         igi1vm_enable_logging(1);
 
     const char *command = argv[1];
+    if (strcmp(command, "settings") == 0)
+        return run_settings_command(argc, argv);
     if (strcmp(command, "version") == 0 || strcmp(command, "-v") == 0 ||
         strcmp(command, "--version") == 0 || strcmp(command, "-V") == 0) {
         printf("%s\n\n%s\n", igi1vm_banner(), igi1vm_description());
@@ -231,11 +325,16 @@ int main(int argc, char **argv)
         return 0;
     }
 
-    const char *game_path = getenv("IGI_GAME_PATH");
-    const char *configured_game_path = igi1vm_ini_get("runtime", "game_path");
-    if (game_path == NULL && configured_game_path != NULL &&
-        strstr(configured_game_path, "${") == NULL)
-        game_path = configured_game_path;
+    char resolved_game_path[1024] = "";
+    char game_path_message[1024] = "";
+    int have_game_path =
+        igi1vm_settings_resolve_game_path(ini_path, resolved_game_path,
+                                          sizeof resolved_game_path,
+                                          game_path_message,
+                                          sizeof game_path_message);
+    const char *game_path = have_game_path ? resolved_game_path : NULL;
+    if (have_game_path)
+        setenv("IGI_GAME_PATH", resolved_game_path, 1);
 
     char expanded_script[1024];
     const char *resolved_mode = mode_override;
@@ -250,6 +349,14 @@ int main(int argc, char **argv)
         if (input_path == NULL) {
             const char *script = igi1vm_ini_get(section_name, "script");
             if (script != NULL && script[0] != '\0') {
+                if (strstr(script, "${IGI_GAME_PATH}") != NULL &&
+                    !have_game_path) {
+                    fprintf(stderr, "igi1vm: error: %s\n",
+                            game_path_message[0] != '\0'
+                                ? game_path_message
+                                : "game path is not set");
+                    return 2;
+                }
                 igi1vm_ini_expand(script, game_path, expanded_script,
                                   sizeof expanded_script);
                 input_path = expanded_script;

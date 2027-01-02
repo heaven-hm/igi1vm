@@ -22,8 +22,13 @@ void igi_gtk_window_destroy(IgiGtkWindow *window);
 
 GtkWindow *igi_gtk_window_widget(IgiGtkWindow *window);
 
-/* Open a .qsc/.qas source or a .qvm image into the editor. */
+/* Open a .qsc/.qas source or a .qvm image into the editor.  A .mtp model pack
+ * opens in the model pack panel with its model list instead. */
 gboolean igi_gtk_window_open_path(IgiGtkWindow *window, const char *path);
+
+/* Pick a model from the open model pack and draw it in the VM Runtime (the
+ * same as clicking its row in the list).  Returns 1 when the pack has it. */
+int igi_gtk_window_select_model(IgiGtkWindow *window, const char *name);
 
 /* Select the Script Type by kind (e.g. "human") or label (e.g. "Human"):
  * applies it and writes the kind into the active [viewer] section.  Returns 1

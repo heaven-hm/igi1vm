@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "igi1vm.h"
+#include "igi1vm_ini.h"
 #include "igi1vm_safe_mode.h"
 #include "gtk_document.h"
 
@@ -24,6 +25,7 @@ static const IgiRuntimeKind g_runtime_kinds[] = {
     { "hud", "Game HUD (weapon, ammo, health)" },
     { "sound", "Sound playback" },
     { "script", "Compiled script run" },
+    { "level", "Level geometry with its OBJECTS places" },
     { "game", "Playable game mode" },
     { "status", "Status message" },
 };
@@ -74,6 +76,7 @@ const char *const *igi_runtime_kind_keys(const char *kind)
         "script", "asset", "model_dir", "model_file", NULL
     };
     static const char *const status_keys[] = { "asset", NULL };
+    static const char *const level_keys[] = { "level", "script", NULL };
     static const char *const game_keys[] = { "level", NULL };
     if (kind == NULL)
         return NULL;
@@ -89,6 +92,8 @@ const char *const *igi_runtime_kind_keys(const char *kind)
         return script_keys;
     if (strcmp(kind, "status") == 0)
         return status_keys;
+    if (strcmp(kind, "level") == 0)
+        return level_keys;
     if (strcmp(kind, "game") == 0)
         return game_keys;
     return NULL;
@@ -184,57 +189,19 @@ int igi_runtime_section_activate(const char *ini_path, const char *section)
     return igi_gtk_settings_write_value(ini_path, "runtime", "active", section);
 }
 
-static int directory_exists(const char *path)
-{
-    struct stat status;
-    return path != NULL && path[0] != '\0' && stat(path, &status) == 0 &&
-           S_ISDIR(status.st_mode);
-}
-
 int igi_runtime_game_dir(const char *ini_path, char *directory,
                          size_t directory_size, char *message,
                          size_t message_size)
 {
     if (directory == NULL || directory_size == 0)
         return 0;
-    directory[0] = '\0';
-    const char *environment = getenv("IGI_GAME_PATH");
-    if (environment != NULL && environment[0] != '\0') {
-        if (directory_exists(environment)) {
-            snprintf(directory, directory_size, "%s", environment);
-            return 1;
-        }
-        set_message(message, message_size, "IGI_GAME_PATH is not a directory");
+    char reason[IGI_GTK_MESSAGE_CHARS] = "";
+    if (!igi1vm_settings_resolve_game_path(ini_path, directory, directory_size,
+                                           reason, sizeof reason)) {
+        set_message(message, message_size, reason);
         return 0;
     }
-    if (ini_path != NULL) {
-        IgiGtkIniRow rows[IGI_GTK_INI_MAX_ROWS];
-        int count = igi_gtk_settings_read_rows(ini_path, rows,
-                                               (int)(sizeof(rows) / sizeof(rows[0])));
-        for (int index = 0; index < count; index++) {
-            if (strcmp(rows[index].section, "runtime") == 0 &&
-                strcmp(rows[index].key, "game_path") == 0) {
-                const char *value = rows[index].value;
-                if (strstr(value, "${IGI_GAME_PATH}") == NULL &&
-                    directory_exists(value)) {
-                    snprintf(directory, directory_size, "%s", value);
-                    return 1;
-                }
-            }
-        }
-    }
-    const char *home = getenv("HOME");
-    if (home != NULL && home[0] != '\0') {
-        char fallback[IGI_GTK_PATH_CHARS];
-        snprintf(fallback, sizeof(fallback), "%s/Downloads/IGI", home);
-        if (directory_exists(fallback)) {
-            snprintf(directory, directory_size, "%s", fallback);
-            return 1;
-        }
-    }
-    set_message(message, message_size,
-                "No game folder: set IGI_GAME_PATH or [runtime] game_path");
-    return 0;
+    return 1;
 }
 
 int igi_runtime_safe_mode(const char *ini_path)
@@ -659,6 +626,187 @@ int igi_runtime_model_pack_identity(const char *file_path,
     return have_asset ? 1 : 0;
 }
 
+/* The model list of a .mtp model pack: the IFF FORM 'MTP ' chunk directory,
+ * and the MODS chunk's uint32 count followed by that many NUL-terminated
+ * model names.  Copies up to `max_models` names into `names` (each slot
+ * `stride` bytes).  Returns the number of names, or -1 when the file is not a
+ * .mtp pack. */
+int igi_runtime_model_pack_models(const char *file_path, char *names,
+                                  size_t stride, int max_models)
+{
+    if (file_path == NULL || names == NULL || stride == 0 || max_models <= 0)
+        return -1;
+    size_t length = 0;
+    uint8_t *bytes = read_pack_file(file_path, &length);
+    if (bytes == NULL)
+        return -1;
+    if (length < 12 || memcmp(bytes, "FORM", 4) != 0 ||
+        memcmp(bytes + 8, "MTP ", 4) != 0) {
+        free(bytes);
+        return -1;
+    }
+    int model_count = 0;
+    size_t position = 12;
+    while (position + 8 <= length) {
+        uint32_t chunk_size = ((uint32_t)bytes[position + 4] << 24) |
+                              ((uint32_t)bytes[position + 5] << 16) |
+                              ((uint32_t)bytes[position + 6] << 8) |
+                              (uint32_t)bytes[position + 7];
+        size_t body = position + 8;
+        if (body + chunk_size > length)
+            break;
+        if (memcmp(bytes + position, "MODS", 4) == 0) {
+            size_t cursor = body + 4;
+            size_t end = body + chunk_size;
+            while (cursor < end && model_count < max_models) {
+                size_t start = cursor;
+                while (cursor < end && bytes[cursor] != 0)
+                    cursor++;
+                size_t name_length = cursor - start;
+                if (name_length > 0) {
+                    if (name_length >= stride)
+                        name_length = stride - 1;
+                    char *slot = names + (size_t)model_count * stride;
+                    memcpy(slot, bytes + start, name_length);
+                    slot[name_length] = '\0';
+                    model_count++;
+                }
+                cursor++;
+            }
+            free(bytes);
+            return model_count;
+        }
+        position = body + (size_t)chunk_size + (chunk_size & 1u);
+    }
+    free(bytes);
+    return 0;
+}
+
+static int path_is_directory(const char *path)
+{
+    struct stat status;
+    return path != NULL && path[0] != '\0' && stat(path, &status) == 0 &&
+           S_ISDIR(status.st_mode);
+}
+
+static int path_is_file(const char *path)
+{
+    struct stat status;
+    return path != NULL && path[0] != '\0' && stat(path, &status) == 0 &&
+           S_ISREG(status.st_mode);
+}
+
+static int starts_with_ci_path(const char *text, const char *prefix)
+{
+    size_t index = 0;
+    while (prefix[index] != '\0') {
+        if (text[index] == '\0' ||
+            tolower((unsigned char)text[index]) !=
+                tolower((unsigned char)prefix[index]))
+            return 0;
+        index++;
+    }
+    return 1;
+}
+
+/* The pack's path inside `game_dir`, or 0 when the file is not under it. */
+int igi_runtime_pack_relative(const char *game_dir, const char *pack_path,
+                              char *relative, size_t relative_size)
+{
+    if (relative != NULL && relative_size > 0)
+        relative[0] = '\0';
+    if (game_dir == NULL || pack_path == NULL || relative == NULL ||
+        relative_size == 0)
+        return 0;
+    size_t game_length = strlen(game_dir);
+    while (game_length > 1 && game_dir[game_length - 1] == '/')
+        game_length--;
+    if (strlen(pack_path) <= game_length + 1 ||
+        !starts_with_ci_path(pack_path, game_dir) ||
+        pack_path[game_length] != '/')
+        return 0;
+    snprintf(relative, relative_size, "%s", pack_path + game_length + 1);
+    return relative[0] != '\0';
+}
+
+/* The game folder that holds the pack: the closest ancestor directory with a
+ * MISSIONS folder or the retail IGI.EXE beside it.  This is what makes a pack
+ * opened from a scratch copy of the game run against that copy's files. */
+int igi_runtime_model_pack_game(const char *pack_path, char *game_dir,
+                                size_t game_dir_size, char *relative,
+                                size_t relative_size)
+{
+    if (game_dir != NULL && game_dir_size > 0)
+        game_dir[0] = '\0';
+    if (relative != NULL && relative_size > 0)
+        relative[0] = '\0';
+    if (pack_path == NULL || pack_path[0] == '\0' || game_dir == NULL ||
+        game_dir_size == 0 || relative == NULL || relative_size == 0)
+        return 0;
+    char absolute[IGI_GTK_PATH_CHARS];
+    if (pack_path[0] == '/') {
+        snprintf(absolute, sizeof(absolute), "%s", pack_path);
+    } else {
+        char cwd[IGI_GTK_PATH_CHARS];
+        if (getcwd(cwd, sizeof(cwd)) == NULL)
+            return 0;
+        snprintf(absolute, sizeof(absolute), "%s/%s", cwd, pack_path);
+    }
+    if (!path_is_file(absolute))
+        return 0;
+    char candidate[IGI_GTK_PATH_CHARS];
+    snprintf(candidate, sizeof(candidate), "%s", absolute);
+    for (int level = 0; level < 8; level++) {
+        char *slash = strrchr(candidate, '/');
+        if (slash == NULL || slash == candidate)
+            break;
+        *slash = '\0';
+        char missions[IGI_GTK_PATH_CHARS + 16];
+        snprintf(missions, sizeof(missions), "%s/MISSIONS", candidate);
+        char exe[IGI_GTK_PATH_CHARS + 16];
+        snprintf(exe, sizeof(exe), "%s/IGI.EXE", candidate);
+        if (path_is_directory(missions) || path_is_file(exe)) {
+            snprintf(game_dir, game_dir_size, "%s", candidate);
+            return igi_runtime_pack_relative(game_dir, absolute, relative,
+                                             relative_size);
+        }
+    }
+    return 0;
+}
+
+/* Write a model pack's run section: the model the person picked, the
+ * pack's directory and its container name, all taken from the file path. */
+int igi_runtime_model_pack_select(const char *ini_path, const char *section,
+                                  const char *file_path,
+                                  const char *relative_path,
+                                  const char *model_name)
+{
+    if (ini_path == NULL || section == NULL || section[0] == '\0' ||
+        file_path == NULL || relative_path == NULL ||
+        relative_path[0] == '\0' || model_name == NULL || model_name[0] == '\0')
+        return 0;
+    if (!ends_with_ci(relative_path, ".mtp") && !ends_with_ci(relative_path, ".res"))
+        return 0;
+    char model_dir[IGI_GTK_PATH_CHARS + 16] = "";
+    char model_file[IGI_GTK_INI_VALUE_CHARS] = "";
+    relative_model_dir(relative_path, model_dir, sizeof(model_dir));
+    file_stem(relative_path, model_file, sizeof(model_file));
+    if (model_dir[0] == '\0' || model_file[0] == '\0')
+        return 0;
+    if (!igi_runtime_section_switch(ini_path, section, "model"))
+        return 0;
+    if (!igi_gtk_settings_write_value(ini_path, section, "asset", model_name) ||
+        !igi_gtk_settings_write_value(ini_path, section, "model_dir", model_dir) ||
+        !igi_gtk_settings_write_value(ini_path, section, "model_file", model_file) ||
+        !igi_gtk_settings_write_value(ini_path, section, "script", "") ||
+        !igi_gtk_settings_write_value(ini_path, section, "view", "") ||
+        !igi_gtk_settings_write_value(ini_path, section, "anim", "") ||
+        !igi_gtk_settings_write_value(ini_path, section, "level", "") ||
+        !igi_gtk_settings_write_value(ini_path, section, "weapon", ""))
+        return 0;
+    return 1;
+}
+
 /* The game's own human body skeleton: the model the third-person player
  * object is built on.  Its container is the game's LEVEL1 container (the
  * skeleton is not in location0.MTP). */
@@ -854,8 +1002,8 @@ int igi_runtime_section_prepare_identity(const char *ini_path,
      * other kinds drive their own natives from the values below, and a
      * definition script (a human or weapon script) is not a viewer script. */
     char script_value[IGI_GTK_PATH_CHARS + 16];
-    if (strcmp(kind, "script") == 0 && relative_script != NULL &&
-        relative_script[0] != '\0')
+    if ((strcmp(kind, "script") == 0 || strcmp(kind, "level") == 0) &&
+        relative_script != NULL && relative_script[0] != '\0')
         snprintf(script_value, sizeof(script_value), "LOCAL:%s", relative_script);
     else
         script_value[0] = '\0';
@@ -963,7 +1111,7 @@ int igi_runtime_section_prepare_identity(const char *ini_path,
             if (!write_section_value(ini_path, section, "model_file", model_file))
                 return 0;
         }
-    } else if (strcmp(kind, "game") == 0) {
+    } else if (strcmp(kind, "level") == 0 || strcmp(kind, "game") == 0) {
         if (!igi_runtime_number_argument_from_script(script_text, "DefineMission",
                                                      level, sizeof(level))) {
             /* The level folder (LEVELn) is the mission's own identity. */

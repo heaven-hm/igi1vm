@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "igi1vm_ini.h"
 #include "gtk_document.h"
 #include "runtime_view.h"
 
@@ -25,6 +26,8 @@ typedef struct IgiSettingsState {
     GtkWidget *kinds_grid;
     GtkWidget *path_label;
     GtkWidget *safe_mode_toggle;
+    GtkWidget *game_entry;
+    GtkWidget *game_resolved_label;
     GtkWidget *status_label;
     int safe_mode_updating;
     IgiSettingsEntry entries[IGI_GTK_INI_MAX_ROWS];
@@ -39,6 +42,7 @@ typedef struct IgiKindButton {
 } IgiKindButton;
 
 static void settings_load_rows(IgiSettingsState *state);
+static void on_game_entry_activate(GtkEntry *entry, gpointer user_data);
 
 /* Safe Mode: on, changed files are copied into a temporary run folder the VM
  * Runtime loads from; off, a run loads the game folder directly. */
@@ -261,11 +265,121 @@ static void settings_add_kind_keys(IgiSettingsState *state,
     }
 }
 
+static void settings_update_game_path(IgiSettingsState *state)
+{
+    char configured[IGI_GTK_INI_VALUE_CHARS] = "";
+    if (igi1vm_settings_read_value(state->path, "runtime", "game_path",
+                                   configured, sizeof(configured)) &&
+        configured[0] != '\0' && strstr(configured, "${") == NULL) {
+        gtk_editable_set_text(GTK_EDITABLE(state->game_entry), configured);
+    } else {
+        gtk_editable_set_text(GTK_EDITABLE(state->game_entry), "");
+    }
+    char directory[IGI_GTK_PATH_CHARS] = "";
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (igi1vm_settings_resolve_game_path(state->path, directory,
+                                          sizeof(directory), message,
+                                          sizeof(message))) {
+        char label[IGI_GTK_PATH_CHARS + 32];
+        snprintf(label, sizeof(label), "Current game path: %s", directory);
+        gtk_label_set_text(GTK_LABEL(state->game_resolved_label), label);
+    } else {
+        char label[IGI_GTK_MESSAGE_CHARS + 32];
+        snprintf(label, sizeof(label), "Game path not resolved: %s", message);
+        gtk_label_set_text(GTK_LABEL(state->game_resolved_label), label);
+    }
+}
+
+static int settings_apply_game_path(IgiSettingsState *state, const char *path)
+{
+    char message[IGI_GTK_PATH_CHARS] = "";
+    if (!igi1vm_settings_set_game_path(state->path, path, message,
+                                       sizeof(message))) {
+        char status[IGI_GTK_PATH_CHARS + 128];
+        snprintf(status, sizeof(status), "Game path not saved: %s", message);
+        gtk_label_set_text(GTK_LABEL(state->status_label), status);
+        return 0;
+    }
+    char saved[IGI_GTK_INI_VALUE_CHARS] = "";
+    if (igi1vm_settings_read_value(state->path, "runtime", "game_path", saved,
+                                   sizeof(saved)))
+        gtk_editable_set_text(GTK_EDITABLE(state->game_entry), saved);
+    settings_update_game_path(state);
+    char status[IGI_GTK_PATH_CHARS + 64];
+    snprintf(status, sizeof(status), "Game path saved to %s", state->path);
+    gtk_label_set_text(GTK_LABEL(state->status_label), status);
+    return 1;
+}
+
+static void on_game_apply(GtkButton *button, gpointer user_data)
+{
+    (void)button;
+    IgiSettingsState *state = (IgiSettingsState *)user_data;
+    const char *path = gtk_editable_get_text(GTK_EDITABLE(state->game_entry));
+    if (path == NULL || path[0] == '\0') {
+        gtk_label_set_text(GTK_LABEL(state->status_label),
+                           "Game path not saved: enter or browse to the IGI folder");
+        return;
+    }
+    settings_apply_game_path(state, path);
+}
+
+static void on_game_entry_activate(GtkEntry *entry, gpointer user_data)
+{
+    (void)entry;
+    IgiSettingsState *state = (IgiSettingsState *)user_data;
+    const char *path = gtk_editable_get_text(GTK_EDITABLE(state->game_entry));
+    if (path == NULL || path[0] == '\0') {
+        gtk_label_set_text(GTK_LABEL(state->status_label),
+                           "Game path not saved: enter or browse to the IGI folder");
+        return;
+    }
+    settings_apply_game_path(state, path);
+}
+
+static void on_game_folder_chosen(GObject *source, GAsyncResult *result,
+                                  gpointer user_data)
+{
+    IgiSettingsState *state = (IgiSettingsState *)user_data;
+    GError *error = NULL;
+    GFile *folder = gtk_file_dialog_select_folder_finish(GTK_FILE_DIALOG(source),
+                                                         result, &error);
+    if (folder != NULL) {
+        char *path = g_file_get_path(folder);
+        if (path != NULL) {
+            settings_apply_game_path(state, path);
+            g_free(path);
+        }
+        g_object_unref(folder);
+    } else if (error != NULL &&
+               !g_error_matches(error, GTK_DIALOG_ERROR,
+                                GTK_DIALOG_ERROR_DISMISSED)) {
+        char status[IGI_GTK_MESSAGE_CHARS + 64];
+        snprintf(status, sizeof(status), "Game path not saved: %s",
+                 error->message);
+        gtk_label_set_text(GTK_LABEL(state->status_label), status);
+    }
+    if (error != NULL)
+        g_error_free(error);
+}
+
+static void on_game_browse(GtkButton *button, gpointer user_data)
+{
+    (void)button;
+    IgiSettingsState *state = (IgiSettingsState *)user_data;
+    GtkFileDialog *dialog = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(dialog, "Select the Project I.G.I. install folder");
+    gtk_file_dialog_select_folder(dialog, state->window, NULL,
+                                  on_game_folder_chosen, state);
+    g_object_unref(dialog);
+}
+
 static void settings_load_rows(IgiSettingsState *state)
 {
     settings_clear_grid(state);
     igi_gtk_settings_path(state->path, sizeof(state->path));
     gtk_label_set_text(GTK_LABEL(state->path_label), state->path);
+    settings_update_game_path(state);
     settings_load_safe_mode(state);
 
     IgiGtkIniRow rows[IGI_GTK_INI_MAX_ROWS];
@@ -318,6 +432,9 @@ static void settings_load_rows(IgiSettingsState *state)
             grid_row++;
         }
         if (strcmp(rows[index].key, "kind") == 0)
+            continue;
+        if (strcmp(rows[index].section, "runtime") == 0 &&
+            strcmp(rows[index].key, "game_path") == 0)
             continue;
         GtkWidget *key_label = gtk_label_new(rows[index].key);
         gtk_label_set_xalign(GTK_LABEL(key_label), 0.0f);
@@ -454,6 +571,40 @@ GtkWindow *igi_settings_dialog_new(GtkWindow *parent)
     gtk_widget_set_margin_start(content, 4);
     gtk_widget_set_margin_end(content, 4);
     gtk_box_append(GTK_BOX(root), scroller);
+
+    GtkWidget *game_heading = gtk_label_new("GAME PATH");
+    gtk_label_set_xalign(GTK_LABEL(game_heading), 0.0f);
+    gtk_widget_add_css_class(game_heading, "igi-section-title");
+    gtk_box_append(GTK_BOX(content), game_heading);
+
+    GtkWidget *game_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    GtkWidget *game_caption = gtk_label_new("Game folder");
+    gtk_box_append(GTK_BOX(game_row), game_caption);
+    state->game_entry = gtk_entry_new();
+    gtk_widget_set_hexpand(state->game_entry, TRUE);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(state->game_entry),
+                                   "/path/to/Project IGI install");
+    g_signal_connect(state->game_entry, "activate",
+                     G_CALLBACK(on_game_entry_activate), state);
+    gtk_box_append(GTK_BOX(game_row), state->game_entry);
+    GtkWidget *browse = gtk_button_new_with_label("Browse...");
+    g_signal_connect(browse, "clicked", G_CALLBACK(on_game_browse), state);
+    gtk_box_append(GTK_BOX(game_row), browse);
+    GtkWidget *set_button = gtk_button_new_with_label("Set");
+    g_signal_connect(set_button, "clicked", G_CALLBACK(on_game_apply), state);
+    gtk_box_append(GTK_BOX(game_row), set_button);
+    gtk_box_append(GTK_BOX(content), game_row);
+
+    state->game_resolved_label = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(state->game_resolved_label), 0.0f);
+    gtk_label_set_wrap(GTK_LABEL(state->game_resolved_label), TRUE);
+    gtk_label_set_selectable(GTK_LABEL(state->game_resolved_label), TRUE);
+    gtk_widget_add_css_class(state->game_resolved_label, "igi-small");
+    gtk_widget_add_css_class(state->game_resolved_label, "igi-dim");
+    gtk_box_append(GTK_BOX(content), state->game_resolved_label);
+
+    GtkWidget *game_separator = gtk_separator_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_box_append(GTK_BOX(content), game_separator);
 
     GtkWidget *kinds_heading = gtk_label_new("SECTION KINDS");
     gtk_label_set_xalign(GTK_LABEL(kinds_heading), 0.0f);

@@ -107,6 +107,33 @@ int igi_runtime_model_pack_identity(const char *file_path,
                                     size_t model_dir_size, char *model_file,
                                     size_t model_file_size);
 
+/* Every model name in a .mtp model pack's MODS chunk, copied into `names`
+ * (each slot `stride` bytes).  Returns the count, or -1 when the file is not a
+ * .mtp pack. */
+int igi_runtime_model_pack_models(const char *file_path, char *names,
+                                  size_t stride, int max_models);
+
+/* The pack's path inside `game_dir` ("MISSIONS/location0/COMMON/x.mtp"), or
+ * 0 when the pack is not under that folder. */
+int igi_runtime_pack_relative(const char *game_dir, const char *pack_path,
+                              char *relative, size_t relative_size);
+
+/* The game folder holding `pack_path` (the closest ancestor with a MISSIONS
+ * folder or the retail IGI.EXE) and the pack's relative path inside it.  This
+ * is how a pack opened from a scratch copy of the game runs against that
+ * copy's files.  Returns 1 when the folder was found. */
+int igi_runtime_model_pack_game(const char *pack_path, char *game_dir,
+                                size_t game_dir_size, char *relative,
+                                size_t relative_size);
+
+/* Write the model run section for a pack and the model picked from its list:
+ * kind=model, asset, model_dir and model_file from the pack path, and the
+ * other kinds' keys cleared.  Returns 1 on success. */
+int igi_runtime_model_pack_select(const char *ini_path, const char *section,
+                                  const char *file_path,
+                                  const char *relative_path,
+                                  const char *model_name);
+
 /* Fill the run's viewer `section` identity from the file it runs for kinds
  * beyond the weapon definition: a sound script's first DefineSound asset, a
  * model pack's first model and container, a mission's DefineMission level.

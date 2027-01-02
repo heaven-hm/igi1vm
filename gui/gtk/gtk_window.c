@@ -36,6 +36,9 @@
 #define IGI_GTK_LANGUAGE_DIR ""
 #endif
 
+#define IGI_PACK_MAX_MODELS 512
+#define IGI_PACK_NAME_CHARS 64
+
 typedef struct IgiGtkTab {
     struct IgiGtkWindow *window;
     IgiGtkDocument document;
@@ -89,6 +92,18 @@ struct IgiGtkWindow {
     char runtime_shadow_dir[IGI_GTK_PATH_CHARS];
     char runtime_load_folder[IGI_GTK_PATH_CHARS];
     char runtime_section[64];
+    /* The open model pack: the .mtp file, its model names, the game folder
+     * that holds it (a scratch copy included) and the selected model. */
+    char model_pack_path[IGI_GTK_PATH_CHARS];
+    char model_pack_relative[IGI_GTK_PATH_CHARS];
+    char model_pack_game_dir[IGI_GTK_PATH_CHARS];
+    int model_pack_count;
+    char model_pack_names[IGI_PACK_MAX_MODELS][IGI_PACK_NAME_CHARS];
+    char model_pack_selected[IGI_PACK_NAME_CHARS];
+    GtkWidget *model_pack_panel;
+    GtkWidget *model_pack_list;
+    GtkWidget *model_pack_heading;
+    char runtime_game_dir_override[IGI_GTK_PATH_CHARS];
     char runtime_summary[384];
     char runtime_status[256];
     int runtime_safe_mode;
@@ -811,6 +826,166 @@ static void close_tab(IgiGtkWindow *self, IgiGtkTab *tab)
     update_inspector(self);
 }
 
+static int has_suffix_ci(const char *text, const char *suffix)
+{
+    size_t text_length = strlen(text);
+    size_t suffix_length = strlen(suffix);
+    if (text_length < suffix_length)
+        return 0;
+    for (size_t index = 0; index < suffix_length; index++) {
+        char left = text[text_length - suffix_length + index];
+        char right = suffix[index];
+        if (left >= 'A' && left <= 'Z')
+            left = (char)(left + 32);
+        if (right >= 'A' && right <= 'Z')
+            right = (char)(right + 32);
+        if (left != right)
+            return 0;
+    }
+    return 1;
+}
+
+static void model_pack_populate(IgiGtkWindow *self)
+{
+    if (self->model_pack_list == NULL)
+        return;
+    GtkListBox *list = GTK_LIST_BOX(self->model_pack_list);
+    GtkWidget *child;
+    while ((child = gtk_widget_get_first_child(GTK_WIDGET(list))) != NULL)
+        gtk_list_box_remove(list, child);
+    for (int index = 0; index < self->model_pack_count; index++) {
+        GtkWidget *row = gtk_list_box_row_new();
+        GtkWidget *label = gtk_label_new(self->model_pack_names[index]);
+        gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+        gtk_widget_set_margin_start(label, 6);
+        gtk_widget_set_margin_end(label, 6);
+        g_object_set_data_full(G_OBJECT(row), "igi-model-name",
+                               g_strdup(self->model_pack_names[index]), g_free);
+        gtk_list_box_row_set_child(GTK_LIST_BOX_ROW(row), label);
+        gtk_list_box_insert(list, row, -1);
+    }
+    if (self->model_pack_heading != NULL) {
+        char heading[IGI_GTK_PATH_CHARS + 64];
+        snprintf(heading, sizeof heading, "Model pack %s — %d models",
+                 base_name(self->model_pack_path), self->model_pack_count);
+        gtk_label_set_text(GTK_LABEL(self->model_pack_heading), heading);
+    }
+    if (self->model_pack_count > 0) {
+        GtkListBoxRow *first = gtk_list_box_get_row_at_index(list, 0);
+        if (first != NULL)
+            gtk_list_box_select_row(list, first);
+    }
+}
+
+static int model_pack_apply_selection(IgiGtkWindow *self)
+{
+    char ini_path[IGI_GTK_PATH_CHARS];
+    igi_gtk_settings_path(ini_path, sizeof ini_path);
+    return igi_runtime_model_pack_select(ini_path, "viewer",
+                                         self->model_pack_path,
+                                         self->model_pack_relative,
+                                         self->model_pack_selected);
+}
+
+static void model_pack_select(IgiGtkWindow *self, const char *name, int start)
+{
+    if (name == NULL || name[0] == '\0')
+        return;
+    snprintf(self->model_pack_selected, sizeof(self->model_pack_selected),
+             "%s", name);
+    if (self->model_pack_list != NULL) {
+        GtkListBox *list = GTK_LIST_BOX(self->model_pack_list);
+        for (int index = 0;; index++) {
+            GtkListBoxRow *row = gtk_list_box_get_row_at_index(list, index);
+            if (row == NULL)
+                break;
+            const char *row_name = (const char *)g_object_get_data(
+                G_OBJECT(row), "igi-model-name");
+            if (row_name != NULL && strcmp(row_name, name) == 0)
+                gtk_list_box_select_row(list, row);
+        }
+    }
+    char line[IGI_GTK_MESSAGE_CHARS];
+    snprintf(line, sizeof line, "model pack: model '%s' selected", name);
+    log_message(self, line);
+    if (!model_pack_apply_selection(self)) {
+        log_level(self, IGI_OUTPUT_ERROR,
+                  "model pack: cannot write the model run section (is the pack inside a game folder?)");
+        return;
+    }
+    if (start)
+        runtime_screen_start(self);
+}
+
+static void on_model_pack_row_activated(GtkListBox *list, GtkListBoxRow *row,
+                                        gpointer user_data)
+{
+    (void)list;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    const char *name = (const char *)g_object_get_data(G_OBJECT(row),
+                                                       "igi-model-name");
+    if (self != NULL && name != NULL)
+        model_pack_select(self, name, 1);
+}
+
+static gboolean igi_gtk_window_open_model_pack(IgiGtkWindow *self, const char *path)
+{
+    int count = igi_runtime_model_pack_models(
+        path, (char *)self->model_pack_names, IGI_PACK_NAME_CHARS,
+        IGI_PACK_MAX_MODELS);
+    if (count < 0) {
+        char line[IGI_GTK_MESSAGE_CHARS + 32];
+        snprintf(line, sizeof line, "model pack: not a .mtp model pack: %s", path);
+        log_level(self, IGI_OUTPUT_ERROR, line);
+        return FALSE;
+    }
+    snprintf(self->model_pack_path, sizeof(self->model_pack_path), "%s", path);
+    self->model_pack_count = count;
+    self->model_pack_selected[0] = '\0';
+    self->model_pack_relative[0] = '\0';
+    self->model_pack_game_dir[0] = '\0';
+    if (!igi_runtime_model_pack_game(path, self->model_pack_game_dir,
+                                     sizeof(self->model_pack_game_dir),
+                                     self->model_pack_relative,
+                                     sizeof(self->model_pack_relative))) {
+        char ini_path[IGI_GTK_PATH_CHARS];
+        char message[IGI_GTK_MESSAGE_CHARS] = "";
+        igi_gtk_settings_path(ini_path, sizeof ini_path);
+        if (igi_runtime_game_dir(ini_path, self->model_pack_game_dir,
+                                 sizeof(self->model_pack_game_dir), message,
+                                 sizeof message) &&
+            !igi_runtime_pack_relative(self->model_pack_game_dir, path,
+                                       self->model_pack_relative,
+                                       sizeof(self->model_pack_relative)))
+            self->model_pack_game_dir[0] = '\0';
+    }
+    {
+        char line[IGI_GTK_PATH_CHARS + 64];
+        snprintf(line, sizeof line, "model pack: %d models in %s", count, path);
+        log_message(self, line);
+    }
+    if (self->model_pack_game_dir[0] == '\0') {
+        log_level(self, IGI_OUTPUT_WARN,
+                  "model pack: the pack is outside any game folder; copy it into a game copy to draw it");
+    } else {
+        char line[IGI_GTK_PATH_CHARS * 2 + 64];
+        snprintf(line, sizeof line, "model pack: game folder %s, container %s",
+                 self->model_pack_game_dir, self->model_pack_relative);
+        log_message(self, line);
+    }
+    model_pack_populate(self);
+    if (self->panel_area != NULL && self->model_pack_panel != NULL) {
+        int page = gtk_notebook_page_num(GTK_NOTEBOOK(self->panel_area),
+                                         self->model_pack_panel);
+        if (page >= 0)
+            gtk_notebook_set_current_page(GTK_NOTEBOOK(self->panel_area), page);
+    }
+    script_type_apply(self, igi_script_type_for_kind("model"), 0);
+    if (count > 0)
+        model_pack_select(self, self->model_pack_names[0], 0);
+    return TRUE;
+}
+
 static gboolean open_path_in_tab(IgiGtkWindow *self, IgiGtkTab *tab, const char *path)
 {
     char message[IGI_GTK_MESSAGE_CHARS] = "";
@@ -818,6 +993,7 @@ static gboolean open_path_in_tab(IgiGtkWindow *self, IgiGtkTab *tab, const char 
         log_message(self, message);
         return FALSE;
     }
+    self->model_pack_path[0] = '\0';
     set_buffer_text(tab, tab->document.text, tab->document.text_length);
     update_language(tab);
     update_tab_label(tab);
@@ -843,6 +1019,10 @@ gboolean igi_gtk_window_open_path(IgiGtkWindow *window, const char *path)
 {
     if (window == NULL || path == NULL)
         return FALSE;
+    /* A model pack (.mtp) is not a script: it opens in the model pack panel
+     * with its model list, and picking a model draws it in the VM Runtime. */
+    if (has_suffix_ci(path, ".mtp"))
+        return igi_gtk_window_open_model_pack(window, path);
     IgiGtkTab *existing = find_tab_for_path(window, path);
     if (existing != NULL) {
         int index = gtk_notebook_page_num(GTK_NOTEBOOK(window->notebook), existing->page);
@@ -860,6 +1040,23 @@ gboolean igi_gtk_window_open_path(IgiGtkWindow *window, const char *path)
         gtk_text_buffer_get_char_count(GTK_TEXT_BUFFER(tab->buffer)) > 0)
         tab = create_tab(window);
     return open_path_in_tab(window, tab, path);
+}
+
+int igi_gtk_window_select_model(IgiGtkWindow *window, const char *name)
+{
+    if (window == NULL || name == NULL || window->model_pack_path[0] == '\0')
+        return 0;
+    for (int index = 0; index < window->model_pack_count; index++) {
+        if (strcmp(window->model_pack_names[index], name) == 0) {
+            model_pack_select(window, name, 1);
+            return 1;
+        }
+    }
+    char line[IGI_GTK_MESSAGE_CHARS + 64];
+    snprintf(line, sizeof line, "model pack: model '%s' is not in %s", name,
+             base_name(window->model_pack_path));
+    log_level(window, IGI_OUTPUT_ERROR, line);
+    return 0;
 }
 
 static void open_dialog_finished(GObject *source, GAsyncResult *result, gpointer user_data)
@@ -1331,8 +1528,10 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
     igi_gtk_settings_path(ini_path, sizeof(ini_path));
     char game_dir[IGI_GTK_PATH_CHARS];
     char message[IGI_GTK_MESSAGE_CHARS] = "";
-    if (!igi_runtime_game_dir(ini_path, game_dir, sizeof(game_dir), message,
-                              sizeof(message))) {
+    if (self->runtime_game_dir_override[0] != '\0') {
+        snprintf(game_dir, sizeof game_dir, "%s", self->runtime_game_dir_override);
+    } else if (!igi_runtime_game_dir(ini_path, game_dir, sizeof(game_dir), message,
+                                     sizeof(message))) {
         log_level(self, IGI_OUTPUT_WARN, message);
         runtime_screen_status(self, "runtime: no game folder");
         self->runtime_error = 1;
@@ -1467,11 +1666,74 @@ static gboolean runtime_poll_tick(gpointer user_data)
         return G_SOURCE_CONTINUE;
     }
     runtime_remove_shadow(self);
-    runtime_screen_status(self, strcmp(self->runtime_mode, "console") == 0
-                                    ? "runtime: Console run finished"
-                                    : "runtime: screen shown");
+    {
+        char finished[512];
+        snprintf(finished, sizeof(finished), "%s   Safe Mode: %s%s%s",
+                 strcmp(self->runtime_mode, "console") == 0
+                     ? "runtime: Console run finished"
+                     : "runtime: screen shown",
+                 self->runtime_safe_mode ? "on" : "off",
+                 self->runtime_load_folder[0] != '\0' ? "   loaded from " : "",
+                 self->runtime_load_folder);
+        runtime_screen_status(self, finished);
+    }
     self->runtime_poll_timer = 0;
     return G_SOURCE_REMOVE;
+}
+
+/* Run a model from the open model pack: the section names the model picked
+ * from the pack's list and the pack file itself, and the run is pointed at
+ * the game folder that holds the pack (a scratch copy works the same). */
+static int runtime_model_pack_start(IgiGtkWindow *self)
+{
+    char ini_path[IGI_GTK_PATH_CHARS];
+    igi_gtk_settings_path(ini_path, sizeof ini_path);
+    runtime_screen_kill_child(self);
+    self->runtime_active = 0;
+    self->runtime_refresh = 0;
+    self->runtime_error = 0;
+    self->runtime_shadow_dir[0] = '\0';
+    snprintf(self->runtime_section, sizeof self->runtime_section, "%s", "viewer");
+    snprintf(self->script_kind, sizeof self->script_kind, "%s", "model");
+    if (self->model_pack_game_dir[0] == '\0' ||
+        self->model_pack_relative[0] == '\0') {
+        log_level(self, IGI_OUTPUT_ERROR,
+                  "runtime: the model pack is not inside a game folder; no run");
+        runtime_screen_status(self, "VM: ERROR   model pack is outside a game folder");
+        return 0;
+    }
+    if (!model_pack_apply_selection(self)) {
+        log_level(self, IGI_OUTPUT_ERROR,
+                  "runtime: cannot prepare the model run section from the pack");
+        runtime_screen_status(self, "VM: ERROR   cannot prepare the model run section");
+        return 0;
+    }
+    snprintf(self->runtime_game_dir_override,
+             sizeof self->runtime_game_dir_override, "%s",
+             self->model_pack_game_dir);
+    snprintf(self->runtime_summary, sizeof self->runtime_summary,
+             "[%s] model   asset %s   model_dir LOCAL:%s",
+             self->runtime_section, self->model_pack_selected,
+             self->model_pack_relative);
+    {
+        char line[IGI_GTK_MESSAGE_CHARS + 32];
+        snprintf(line, sizeof line, "runtime: running %s", self->runtime_summary);
+        log_message(self, line);
+    }
+    int console_mode = strcmp(self->runtime_mode, "console") == 0;
+    self->runtime_active = 1;
+    self->runtime_refresh = console_mode ? 0 : 1;
+    self->runtime_error = 0;
+    self->runtime_log_offset = 0;
+    self->runtime_pid = 0;
+    {
+        char status[512];
+        snprintf(status, sizeof status, "VM: RUNNING   runtime: %s   %s",
+                 console_mode ? "Console" : "Game", self->runtime_summary);
+        runtime_screen_status(self, status);
+    }
+    runtime_screen_spawn(self);
+    return 1;
 }
 
 static int runtime_screen_start(IgiGtkWindow *self)
@@ -1479,6 +1741,9 @@ static int runtime_screen_start(IgiGtkWindow *self)
     IgiGtkTab *tab = active_tab(self);
     char ini_path[IGI_GTK_PATH_CHARS];
     igi_gtk_settings_path(ini_path, sizeof(ini_path));
+    if (self->model_pack_path[0] != '\0' && self->model_pack_selected[0] != '\0')
+        return runtime_model_pack_start(self);
+    self->runtime_game_dir_override[0] = '\0';
     if (tab == NULL || tab->document.text == NULL) {
         log_level(self, IGI_OUTPUT_WARN, "Open a script or an image before starting the VM");
         return 0;
@@ -1518,6 +1783,11 @@ static int runtime_screen_start(IgiGtkWindow *self)
         log_level(self, IGI_OUTPUT_WARN, message);
         runtime_screen_status(self, "runtime: no game folder");
         return 1;
+    }
+    {
+        char line[IGI_GTK_PATH_CHARS + 32];
+        snprintf(line, sizeof(line), "runtime: game path %s", game_dir);
+        log_message(self, line);
     }
     /* Safe Mode: on, the changed file is staged into a temporary run folder the
      * VM Runtime loads from (the game folder is never written); off, the run
@@ -2778,6 +3048,26 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     self->screen_panel = igi_screen_panel_new();
     gtk_notebook_append_page(GTK_NOTEBOOK(self->panel_area), self->screen_panel,
                              gtk_label_new("Screen"));
+    {
+        /* The model pack panel: the model list of the opened .mtp pack; a
+         * model picked from the list is the model the VM Runtime draws. */
+        GtkWidget *pack_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        self->model_pack_heading = gtk_label_new("No model pack open");
+        gtk_label_set_xalign(GTK_LABEL(self->model_pack_heading), 0.0f);
+        gtk_widget_set_margin_start(self->model_pack_heading, 6);
+        gtk_widget_set_margin_end(self->model_pack_heading, 6);
+        gtk_widget_set_margin_top(self->model_pack_heading, 6);
+        gtk_box_append(GTK_BOX(pack_box), self->model_pack_heading);
+        self->model_pack_list = gtk_list_box_new();
+        g_signal_connect(self->model_pack_list, "row-activated",
+                         G_CALLBACK(on_model_pack_row_activated), self);
+        gtk_box_append(GTK_BOX(pack_box), self->model_pack_list);
+        GtkWidget *pack_scroller = gtk_scrolled_window_new();
+        gtk_scrolled_window_set_child(GTK_SCROLLED_WINDOW(pack_scroller), pack_box);
+        self->model_pack_panel = pack_scroller;
+        gtk_notebook_append_page(GTK_NOTEBOOK(self->panel_area), pack_scroller,
+                                 gtk_label_new("Model pack"));
+    }
     gtk_paned_set_end_child(GTK_PANED(workspace), self->panel_area);
     gtk_paned_set_resize_end_child(GTK_PANED(workspace), FALSE);
     gtk_paned_set_position(GTK_PANED(paned), 240);
@@ -2844,6 +3134,8 @@ int igi_gtk_window_save_screenshot(IgiGtkWindow *window, const char *path)
     if (window == NULL || path == NULL)
         return 0;
     GtkWidget *widget = GTK_WIDGET(window->window);
+    if (window->settings_window != NULL)
+        widget = GTK_WIDGET(window->settings_window);
     int width = gtk_widget_get_width(widget);
     int height = gtk_widget_get_height(widget);
     if (width <= 0 || height <= 0)

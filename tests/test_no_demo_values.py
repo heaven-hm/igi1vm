@@ -30,7 +30,7 @@ VIEWER_ALLOWED_KEYS = {"kind", "description"}
 RUNTIME_ALLOWED_KEYS = {"mode", "game_path", "safe_mode"}
 SCRIPT_ALLOWED_KEYS = {"mode", "script", "description"}
 RUNTIME_KINDS = {
-    "model", "human", "player", "hud", "sound", "script", "map", "status",
+    "model", "human", "player", "hud", "sound", "script", "level", "status",
     "message", "game", "config",
 }
 
