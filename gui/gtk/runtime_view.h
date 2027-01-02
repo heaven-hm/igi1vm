@@ -21,6 +21,10 @@ const IgiRuntimeKind *igi_runtime_kind_at(int index);
 /* The catalog entry for `kind`, or NULL when the runtime does not know it. */
 const IgiRuntimeKind *igi_runtime_kind_find(const char *kind);
 
+/* 1 for kinds that run as a live session without a frame/time budget (the
+ * playable game mode), 0 for captured viewer frames. */
+int igi_runtime_kind_is_playable(const char *kind);
+
 /* The first section whose `kind` key equals `kind` (e.g. "hud"). */
 int igi_runtime_find_section_kind(const char *ini_path, const char *kind,
                                   char *section, size_t section_size);

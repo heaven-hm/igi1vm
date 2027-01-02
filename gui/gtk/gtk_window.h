@@ -32,6 +32,13 @@ const char *igi_gtk_window_theme(IgiGtkWindow *window);
 /* Append a line to the OUTPUT panel. */
 void igi_gtk_window_log(IgiGtkWindow *window, const char *message);
 
+/* Print the OUTPUT panel's lines to stdout between IGI_OUTPUT_BEGIN/END
+ * markers (used by --dump-output-at checks). */
+void igi_gtk_window_dump_output(IgiGtkWindow *window);
+
+/* Run one console command as if typed into the bottom prompt. */
+void igi_gtk_window_console_command(IgiGtkWindow *window, const char *command);
+
 /* Column where panels (explorer, inspector, opcode reference) attach. */
 GtkWidget *igi_gtk_window_panel_area(IgiGtkWindow *window);
 

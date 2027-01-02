@@ -327,6 +327,19 @@ strip with its keyboard shortcut.
   the edited script instead of the game install's stale copy. A `kind = hud`
   viewer section draws the game's HUD from the weapon definitions the runtime
   loads; a `kind = model` section draws the named model with the free camera.
+* **Playable Start has no frame budget** — when the Script Type is Game
+  (`kind = game`, playable mode) **Start** launches the runtime without a
+  `--frames` limit or a capture path, so the game keeps running until **Stop**
+  or the window closes; viewer sections keep their short capture run. While any
+  run is in progress the runtime's log lines — section start, display mode,
+  model/asset load, HUD values, frames and errors — stream live into **OUTPUT**
+  labelled `runtime: ...` and stay there after the run ends.
+* **Docked console panel** — the bottom panel carries an `igi1vm>` prompt under
+  OUTPUT (VS Code style, Ctrl+Up/Down history). Commands share the OUTPUT
+  stream and the same verbs as the CLI: `compile [file] [out]`,
+  `decompile [qvm] [out]`, `qsc [qvm] [out]`, `run [qvm]`, `inspect [qvm]`,
+  `list-sections [ini]`, `start`, `stop`, `pause`, `resume`,
+  `viewer list`, `viewer <section>`, `clear` and `version`.
 * **Errors stay visible** — a script compile error (bad syntax, bad opcode,
   broken config) stops the start with `runtime: ...` in the red OUTPUT line and
   `VM: ERROR` in the status strip; a Game Runtime failure routes its log and
@@ -393,6 +406,8 @@ captured with `--shot`:
 | ![Project IGI - VM](assets/screenshots/gui-gtk4-editor.png) | ![Project IGI - VM light](assets/screenshots/gui-gtk4-editor-light.png) |
 
 ![Project IGI - VM live runtime screen](assets/screenshots/gui-gtk4.png)
+
+![Project IGI - VM bottom console panel](assets/screenshots/gui-gtk4-console.png)
 
 <a id="specification"></a>
 

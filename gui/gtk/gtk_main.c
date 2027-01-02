@@ -19,8 +19,10 @@ typedef struct LaunchOptions {
     const char *shot_path;
     const char *output_path;
     const char *actions;
+    const char *console_command;
     char program_path[1024];
     int frames;
+    int dump_output_at;
     int run_after_open;
 } LaunchOptions;
 
@@ -78,6 +80,14 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
             options->actions = argv[++index];
             continue;
         }
+        if (strcmp(argument, "--console") == 0 && index + 1 < argc) {
+            options->console_command = argv[++index];
+            continue;
+        }
+        if (strcmp(argument, "--dump-output-at") == 0 && index + 1 < argc) {
+            options->dump_output_at = atoi(argv[++index]);
+            continue;
+        }
         if (strcmp(argument, "--frames") == 0 && index + 1 < argc) {
             options->frames = atoi(argv[++index]);
             continue;
@@ -90,6 +100,14 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
         return 0;
     }
     return 1;
+}
+
+static gboolean dump_output_timer(gpointer user_data)
+{
+    LaunchState *state = (LaunchState *)user_data;
+    if (state->window != NULL)
+        igi_gtk_window_dump_output(state->window);
+    return G_SOURCE_CONTINUE;
 }
 
 static gboolean finish_screenshot(gpointer user_data)
@@ -135,6 +153,14 @@ static void on_activate(GtkApplication *application, gpointer user_data)
         }
         g_strfreev(parts);
         g_free(names);
+    }
+    if (state->options.console_command != NULL)
+        igi_gtk_window_console_command(state->window, state->options.console_command);
+    if (state->options.dump_output_at > 0) {
+        int delay = state->options.dump_output_at * 50;
+        if (delay < 300)
+            delay = 300;
+        g_timeout_add((guint)delay, dump_output_timer, state);
     }
     if (state->options.shot_path != NULL || state->options.output_path != NULL) {
         int delay = state->options.frames > 0 ? state->options.frames * 50 : 900;

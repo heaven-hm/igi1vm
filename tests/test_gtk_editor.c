@@ -571,6 +571,10 @@ int main(int argc, char **argv)
     CHECK(igi_runtime_kind_find("nonsense") == NULL &&
               igi_runtime_kind_find("hud") != NULL,
           "an unknown kind is not in the catalog");
+    CHECK(igi_runtime_kind_is_playable("game") == 1 &&
+              igi_runtime_kind_is_playable("hud") == 0 &&
+              igi_runtime_kind_is_playable(NULL) == 0,
+          "the playable kind runs without a frame budget, viewer kinds capture");
     CHECK(igi_runtime_kind_at(-1) == NULL &&
               igi_runtime_kind_at(igi_runtime_kind_count()) == NULL,
           "out-of-range kind indexes return NULL");
@@ -674,6 +678,64 @@ int main(int argc, char **argv)
     }
     remove(broken_path);
     remove(broken_shot);
+
+    /* While a viewer section runs, its log lines stream into OUTPUT. */
+    char game_path[IGI_GTK_PATH_CHARS];
+    const char *configured_game = getenv("IGI_GAME_PATH");
+    if (configured_game != NULL && configured_game[0] != '\0') {
+        snprintf(game_path, sizeof(game_path), "%s", configured_game);
+    } else {
+        const char *home = getenv("HOME");
+        snprintf(game_path, sizeof(game_path), "%s/Downloads/IGI",
+                 home != NULL ? home : "");
+    }
+    char weapon_path[IGI_GTK_PATH_CHARS * 2];
+    snprintf(weapon_path, sizeof(weapon_path), "%s/WEAPONS/AK47/WEAPON.QVM",
+             game_path);
+    const char *stream_out = "/tmp/igi1vm_gtk_stream.txt";
+    const char *stream_shot = "/tmp/igi1vm_gtk_stream.png";
+    if (access(gui_path, X_OK) == 0 && access(weapon_path, R_OK) == 0) {
+        remove(stream_out);
+        remove(stream_shot);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none '%s' '%s' --actions vm-start,show-screen --frames 120 "
+                 "--dump-output-at 25 --shot '%s' > '%s' 2>&1",
+                 gui_path, weapon_path, stream_shot, stream_out);
+        int status = system(gui_command);
+        char *stream_text = read_text(stream_out);
+        CHECK(status == 0 && stream_text != NULL &&
+                  strstr(stream_text, "IGI_OUTPUT_BEGIN") != NULL &&
+                  strstr(stream_text, "runtime: viewer: section") != NULL,
+              "the runtime's start line streams into OUTPUT while the VM runs");
+        CHECK(stream_text != NULL &&
+                  (strstr(stream_text, "runtime: viewer: frame") != NULL ||
+                   strstr(stream_text, "runtime: viewer-hud") != NULL),
+              "a runtime frame or asset line streams into OUTPUT while the VM runs");
+        free(stream_text);
+    }
+    remove(stream_out);
+    remove(stream_shot);
+
+    /* A console command shares the OUTPUT stream and reports its result. */
+    const char *console_out = "/tmp/igi1vm_gtk_console.txt";
+    const char *console_shot = "/tmp/igi1vm_gtk_console.png";
+    if (access(gui_path, X_OK) == 0) {
+        remove(console_out);
+        remove(console_shot);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none '%s' --console help --frames 5 --dump-output-at 1 "
+                 "--shot '%s' > '%s' 2>&1",
+                 gui_path, console_shot, console_out);
+        int status = system(gui_command);
+        char *console_text = read_text(console_out);
+        CHECK(status == 0 && console_text != NULL &&
+                  strstr(console_text, "igi1vm> help") != NULL &&
+                  strstr(console_text, "console help: compile") != NULL,
+              "a bottom-console command runs and reports into the shared OUTPUT stream");
+        free(console_text);
+    }
+    remove(console_out);
+    remove(console_shot);
 
     unsetenv("IGI1VM_INI");
     remove(qsc_path);
