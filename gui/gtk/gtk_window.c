@@ -1426,8 +1426,15 @@ static int runtime_screen_start(IgiGtkWindow *self)
     }
 
     snprintf(self->runtime_section, sizeof(self->runtime_section), "%s", "viewer");
-    if (self->script_kind[0] == '\0')
-        snprintf(self->script_kind, sizeof(self->script_kind), "%s", "script");
+    if (self->script_kind[0] == '\0') {
+        /* The file decides the kind, never a hardcoded default. */
+        const char *path = tab->document.origin_path[0] != '\0'
+                               ? tab->document.origin_path
+                               : tab->document.source_path;
+        const IgiScriptType *type = igi_script_type_at(igi_script_type_for_path(path));
+        if (type != NULL)
+            snprintf(self->script_kind, sizeof(self->script_kind), "%s", type->kind);
+    }
 
     char game_dir[IGI_GTK_PATH_CHARS];
     char message[IGI_GTK_MESSAGE_CHARS] = "";
@@ -1457,8 +1464,22 @@ static int runtime_screen_start(IgiGtkWindow *self)
     }
 
     /* The run's section comes from the compiled script, never from an ini
-     * default: the script the person compiled is the one that runs, and the
-     * weapon it defines is the weapon the HUD draws. */
+     * default: the script the person compiled is the one that runs, its kind
+     * follows the file, and the weapon it defines is the weapon the HUD
+     * draws.  Kinds beyond the weapon definition take their asset/model/level
+     * identity from the file as well. */
+    char identity[IGI_GTK_INI_VALUE_CHARS] = "";
+    if (!igi_runtime_section_prepare_identity(
+            ini_path, self->runtime_section, self->script_kind, relative,
+            tab->document.origin_path, tab->document.text, identity,
+            sizeof(identity))) {
+        char line[IGI_GTK_MESSAGE_CHARS];
+        snprintf(line, sizeof(line), "runtime: cannot prepare the run section for kind %s",
+                 self->script_kind[0] != '\0' ? self->script_kind : "(none)");
+        log_level(self, IGI_OUTPUT_ERROR, line);
+        runtime_screen_status(self, "VM: ERROR   runtime: unknown section kind");
+        return 0;
+    }
     char weapon[16] = "";
     igi_runtime_section_prepare_run(ini_path, self->runtime_section,
                                     self->script_kind, relative,
@@ -1467,12 +1488,11 @@ static int runtime_screen_start(IgiGtkWindow *self)
     if (weapon[0] != '\0')
         snprintf(self->runtime_summary, sizeof(self->runtime_summary),
                  "[%s] %s   weapon %s   %s", self->runtime_section,
-                 self->script_kind, weapon,
-                 relative[0] != '\0' ? relative : "(not in the game folder)");
+                 self->script_kind, weapon, identity);
     else
         snprintf(self->runtime_summary, sizeof(self->runtime_summary),
                  "[%s] %s   %s", self->runtime_section, self->script_kind,
-                 relative[0] != '\0' ? relative : "(not in the game folder)");
+                 identity);
     {
         char line[IGI_GTK_MESSAGE_CHARS];
         snprintf(line, sizeof(line), "runtime: running %s", self->runtime_summary);

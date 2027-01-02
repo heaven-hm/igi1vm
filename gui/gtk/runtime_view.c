@@ -6,6 +6,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -23,8 +24,6 @@ static const IgiRuntimeKind g_runtime_kinds[] = {
     { "sound", "Sound playback" },
     { "script", "Compiled script run" },
     { "game", "Playable game mode" },
-    { "config", "Configuration script view" },
-    { "map", "Map / level view" },
     { "status", "Status message" },
 };
 
@@ -348,4 +347,376 @@ int igi_runtime_section_prepare_run(const char *ini_path, const char *section,
                                       has_weapon ? weapon : ""))
         return 0;
     return has_weapon ? 1 : 0;
+}
+
+/* ---- run identity from the file ----------------------------------------
+ *
+ * A run started from a file takes its identity from that file: the kind its
+ * type selects, the script at the file's game-relative path, and the asset
+ * the file itself names.  Nothing the file does not supply is left to an
+ * ini default or an earlier run. */
+
+static const char *skip_blanks(const char *text)
+{
+    while (*text == ' ' || *text == '\t' || *text == '\r' || *text == '\n')
+        text++;
+    return text;
+}
+
+/* The first argument of the first `call(...)` in the script text. */
+static const char *script_call_argument(const char *script_text, const char *call)
+{
+    if (script_text == NULL || call == NULL || call[0] == '\0')
+        return NULL;
+    const char *cursor = strstr(script_text, call);
+    if (cursor == NULL)
+        return NULL;
+    cursor += strlen(call);
+    cursor = skip_blanks(cursor);
+    if (*cursor != '(')
+        return NULL;
+    cursor++;
+    return skip_blanks(cursor);
+}
+
+int igi_runtime_string_argument_from_script(const char *script_text,
+                                            const char *call, char *value,
+                                            size_t value_size)
+{
+    if (value != NULL && value_size > 0)
+        value[0] = '\0';
+    const char *cursor = script_call_argument(script_text, call);
+    if (cursor == NULL || *cursor != '"')
+        return 0;
+    cursor++;
+    const char *end = strchr(cursor, '"');
+    if (end == NULL)
+        return 0;
+    size_t length = (size_t)(end - cursor);
+    if (value != NULL && value_size > 0) {
+        if (length >= value_size)
+            length = value_size - 1;
+        memcpy(value, cursor, length);
+        value[length] = '\0';
+    }
+    return 1;
+}
+
+int igi_runtime_number_argument_from_script(const char *script_text,
+                                            const char *call, char *value,
+                                            size_t value_size)
+{
+    if (value != NULL && value_size > 0)
+        value[0] = '\0';
+    const char *cursor = script_call_argument(script_text, call);
+    if (cursor == NULL)
+        return 0;
+    const char *start = cursor;
+    if (*cursor == '-' || *cursor == '+')
+        cursor++;
+    while (*cursor >= '0' && *cursor <= '9')
+        cursor++;
+    if (cursor == start ||
+        (cursor == start + 1 && (*start == '-' || *start == '+')))
+        return 0;
+    size_t length = (size_t)(cursor - start);
+    if (value != NULL && value_size > 0) {
+        if (length >= value_size)
+            length = value_size - 1;
+        memcpy(value, start, length);
+        value[length] = '\0';
+    }
+    return 1;
+}
+
+static void file_stem(const char *path, char *stem, size_t stem_size)
+{
+    if (stem == NULL || stem_size == 0)
+        return;
+    stem[0] = '\0';
+    if (path == NULL)
+        return;
+    const char *slash = strrchr(path, '/');
+    const char *backslash = strrchr(path, '\\');
+    const char *base = slash > backslash ? slash : backslash;
+    base = base != NULL ? base + 1 : path;
+    const char *dot = strrchr(base, '.');
+    size_t length = dot != NULL && dot > base ? (size_t)(dot - base) : strlen(base);
+    if (length >= stem_size)
+        length = stem_size - 1;
+    memcpy(stem, base, length);
+    stem[length] = '\0';
+}
+
+static void relative_model_dir(const char *relative_path, char *directory,
+                               size_t directory_size)
+{
+    if (directory == NULL || directory_size == 0)
+        return;
+    directory[0] = '\0';
+    if (relative_path == NULL || relative_path[0] == '\0')
+        return;
+    const char *slash = strrchr(relative_path, '/');
+    if (slash == NULL) {
+        snprintf(directory, directory_size, "LOCAL:");
+        return;
+    }
+    size_t length = (size_t)(slash - relative_path) + 1;
+    if (length + 6 >= directory_size)
+        length = directory_size > 7 ? directory_size - 7 : 0;
+    snprintf(directory, directory_size, "LOCAL:%.*s", (int)length, relative_path);
+}
+
+static uint8_t *read_pack_file(const char *path, size_t *length)
+{
+    FILE *stream = fopen(path, "rb");
+    if (stream == NULL)
+        return NULL;
+    if (fseek(stream, 0, SEEK_END) != 0) {
+        fclose(stream);
+        return NULL;
+    }
+    long size = ftell(stream);
+    if (size <= 0) {
+        fclose(stream);
+        return NULL;
+    }
+    rewind(stream);
+    uint8_t *bytes = (uint8_t *)malloc((size_t)size + 1u);
+    if (bytes == NULL) {
+        fclose(stream);
+        return NULL;
+    }
+    size_t got = fread(bytes, 1, (size_t)size, stream);
+    fclose(stream);
+    if (got != (size_t)size) {
+        free(bytes);
+        return NULL;
+    }
+    bytes[got] = 0;
+    if (length != NULL)
+        *length = got;
+    return bytes;
+}
+
+static int is_model_token_character(unsigned char character)
+{
+    return (character >= 'a' && character <= 'z') ||
+           (character >= 'A' && character <= 'Z') ||
+           (character >= '0' && character <= '9') ||
+           character == '_' || character == '-';
+}
+
+/* The first model name of a .mtp container: the first NUL-terminated name in
+ * its MODS chunk.  Returns 1 and copies it into `asset`. */
+static int mtp_first_model(const uint8_t *bytes, size_t length, char *asset,
+                           size_t asset_size)
+{
+    size_t index = 0;
+    size_t found = (size_t)-1;
+    for (index = 0; index + 4 <= length; index++) {
+        if (bytes[index] == 'M' && bytes[index + 1] == 'O' &&
+            bytes[index + 2] == 'D' && bytes[index + 3] == 'S') {
+            found = index + 4;
+            break;
+        }
+    }
+    if (found == (size_t)-1)
+        return 0;
+    size_t cursor = found;
+    while (cursor < length) {
+        /* skip the chunk header and any non-token bytes */
+        while (cursor < length && !is_model_token_character(bytes[cursor]))
+            cursor++;
+        if (cursor >= length)
+            return 0;
+        size_t start = cursor;
+        while (cursor < length && is_model_token_character(bytes[cursor]))
+            cursor++;
+        size_t token_length = cursor - start;
+        if (token_length >= 2 && cursor < length && bytes[cursor] == 0) {
+            if (token_length >= asset_size)
+                token_length = asset_size - 1;
+            memcpy(asset, bytes + start, token_length);
+            asset[token_length] = '\0';
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* The model a .res resource pack names: the model file its first
+ * `LOCAL:models/<name>.mef` entry names. */
+static int res_first_model(const uint8_t *bytes, size_t length, char *asset,
+                           size_t asset_size)
+{
+    static const char prefix[] = "LOCAL:models/";
+    size_t prefix_length = sizeof(prefix) - 1;
+    for (size_t index = 0; index + prefix_length < length; index++) {
+        if (memcmp(bytes + index, prefix, prefix_length) != 0)
+            continue;
+        size_t cursor = index + prefix_length;
+        size_t start = cursor;
+        while (cursor < length && is_model_token_character(bytes[cursor]))
+            cursor++;
+        size_t token_length = cursor - start;
+        if (token_length == 0)
+            continue;
+        if (token_length >= asset_size)
+            token_length = asset_size - 1;
+        memcpy(asset, bytes + start, token_length);
+        asset[token_length] = '\0';
+        return 1;
+    }
+    return 0;
+}
+
+int igi_runtime_model_pack_identity(const char *file_path,
+                                    const char *relative_path, char *asset,
+                                    size_t asset_size, char *model_dir,
+                                    size_t model_dir_size, char *model_file,
+                                    size_t model_file_size)
+{
+    if (asset != NULL && asset_size > 0)
+        asset[0] = '\0';
+    if (model_dir != NULL && model_dir_size > 0)
+        model_dir[0] = '\0';
+    if (model_file != NULL && model_file_size > 0)
+        model_file[0] = '\0';
+    if (file_path == NULL || (relative_path == NULL || relative_path[0] == '\0'))
+        return 0;
+    int is_mtp = ends_with_ci(file_path, ".mtp");
+    int is_res = ends_with_ci(file_path, ".res");
+    if (!is_mtp && !is_res)
+        return 0;
+    size_t length = 0;
+    uint8_t *bytes = read_pack_file(file_path, &length);
+    if (bytes == NULL)
+        return 0;
+    int have_asset = is_mtp ? mtp_first_model(bytes, length, asset, asset_size)
+                            : res_first_model(bytes, length, asset, asset_size);
+    free(bytes);
+    relative_model_dir(relative_path, model_dir, model_dir_size);
+    file_stem(relative_path, model_file, model_file_size);
+    return have_asset ? 1 : 0;
+}
+
+static int write_section_value(const char *ini_path, const char *section,
+                               const char *key, const char *value)
+{
+    return igi_gtk_settings_write_value(ini_path, section, key, value);
+}
+
+int igi_runtime_section_prepare_identity(const char *ini_path,
+                                         const char *section, const char *kind,
+                                         const char *relative_script,
+                                         const char *file_path,
+                                         const char *script_text, char *summary,
+                                         size_t summary_size)
+{
+    if (summary != NULL && summary_size > 0)
+        summary[0] = '\0';
+    if (ini_path == NULL || section == NULL || section[0] == '\0' ||
+        kind == NULL || kind[0] == '\0')
+        return 0;
+    /* A kind the runtime does not dispatch would fall back to its model
+     * default; refuse it instead of letting the default decide the run. */
+    if (igi_runtime_kind_find(kind) == NULL)
+        return 0;
+    if (!igi_runtime_section_switch(ini_path, section, kind))
+        return 0;
+
+    char script_value[IGI_GTK_PATH_CHARS + 16];
+    if (relative_script != NULL && relative_script[0] != '\0')
+        snprintf(script_value, sizeof(script_value), "LOCAL:%s", relative_script);
+    else
+        script_value[0] = '\0';
+    if (!write_section_value(ini_path, section, "script", script_value))
+        return 0;
+    /* Clear every presentation key before the file supplies its own, so a
+     * previous run or an ini default cannot decide what the run shows. */
+    if (!write_section_value(ini_path, section, "asset", ""))
+        return 0;
+    if (!write_section_value(ini_path, section, "model_dir", ""))
+        return 0;
+    if (!write_section_value(ini_path, section, "model_file", ""))
+        return 0;
+    if (!write_section_value(ini_path, section, "level", ""))
+        return 0;
+
+    char asset[IGI_GTK_INI_VALUE_CHARS] = "";
+    char model_dir[IGI_GTK_PATH_CHARS + 16] = "";
+    char model_file[IGI_GTK_INI_VALUE_CHARS] = "";
+    char level[24] = "";
+    if (strcmp(kind, "sound") == 0) {
+        if (!igi_runtime_string_argument_from_script(script_text, "DefineSound",
+                                                     asset, sizeof(asset)))
+            igi_runtime_string_argument_from_script(script_text, "Sound_PlayName",
+                                                    asset, sizeof(asset));
+        if (asset[0] != '\0' &&
+            !write_section_value(ini_path, section, "asset", asset))
+            return 0;
+    } else if (strcmp(kind, "model") == 0) {
+        if (file_path != NULL && relative_script != NULL &&
+            igi_runtime_model_pack_identity(file_path, relative_script, asset,
+                                            sizeof(asset), model_dir,
+                                            sizeof(model_dir), model_file,
+                                            sizeof(model_file))) {
+            if (!write_section_value(ini_path, section, "asset", asset))
+                return 0;
+            if (!write_section_value(ini_path, section, "model_dir", model_dir))
+                return 0;
+            if (!write_section_value(ini_path, section, "model_file", model_file))
+                return 0;
+        } else if (relative_script != NULL && relative_script[0] != '\0') {
+            /* A model script names its model by the file itself. */
+            file_stem(relative_script, asset, sizeof(asset));
+            relative_model_dir(relative_script, model_dir, sizeof(model_dir));
+            if (asset[0] != '\0' &&
+                !write_section_value(ini_path, section, "asset", asset))
+                return 0;
+            if (model_dir[0] != '\0' &&
+                !write_section_value(ini_path, section, "model_dir", model_dir))
+                return 0;
+            if (!write_section_value(ini_path, section, "model_file", asset))
+                return 0;
+        }
+    } else if (strcmp(kind, "game") == 0) {
+        if (!igi_runtime_number_argument_from_script(script_text, "DefineMission",
+                                                     level, sizeof(level))) {
+            /* The level folder (LEVELn) is the mission's own identity. */
+            const char *scan = relative_script != NULL ? relative_script : "";
+            for (; *scan != '\0'; scan++) {
+                if ((scan[0] == 'L' || scan[0] == 'l') &&
+                    (scan[1] == 'E' || scan[1] == 'e') &&
+                    (scan[2] == 'V' || scan[2] == 'v') &&
+                    (scan[3] == 'E' || scan[3] == 'e') &&
+                    (scan[4] == 'L' || scan[4] == 'l') &&
+                    scan[5] >= '0' && scan[5] <= '9') {
+                    const char *digit = scan + 5;
+                    size_t length = 0;
+                    while (digit[length] >= '0' && digit[length] <= '9' &&
+                           length + 1 < sizeof(level))
+                        length++;
+                    memcpy(level, digit, length);
+                    level[length] = '\0';
+                    break;
+                }
+            }
+        }
+        if (level[0] != '\0' &&
+            !write_section_value(ini_path, section, "level", level))
+            return 0;
+    }
+
+    if (summary != NULL && summary_size > 0) {
+        snprintf(summary, summary_size, "kind %s%s%s%s%s",
+                 kind, asset[0] != '\0' ? " asset " : "",
+                 asset[0] != '\0' ? asset : "",
+                 relative_script != NULL && relative_script[0] != '\0'
+                     ? " script " : "",
+                 relative_script != NULL && relative_script[0] != '\0'
+                     ? relative_script : "");
+    }
+    return 1;
 }
