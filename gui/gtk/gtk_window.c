@@ -1188,10 +1188,15 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
         argv[count++] = "--shadow";
         argv[count++] = self->runtime_shadow_dir;
     }
-    argv[count++] = "--frames";
-    argv[count++] = "2";
-    argv[count++] = "--capture";
-    argv[count++] = self->screen_frame_path;
+    /* The playable kind is the real game's own loop: it gets no frame budget
+     * and no capture, so it stays up until the person presses Stop or closes
+     * the window.  A viewer section is a bounded capture run. */
+    if (!igi_runtime_kind_is_playable(self->script_kind)) {
+        argv[count++] = "--frames";
+        argv[count++] = "2";
+        argv[count++] = "--capture";
+        argv[count++] = self->screen_frame_path;
+    }
     argv[count++] = "--logs";
     argv[count] = NULL;
 
@@ -1253,6 +1258,14 @@ static gboolean runtime_poll_tick(gpointer user_data)
         self->runtime_poll_timer = 0;
         return G_SOURCE_REMOVE;
     }
+    if (igi_runtime_kind_is_playable(self->script_kind)) {
+        /* The game's own loop ended: the person closed the game window. */
+        self->runtime_active = 0;
+        self->runtime_refresh = 0;
+        runtime_screen_status(self, "VM: STOPPED   playable game closed");
+        self->runtime_poll_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
     if (igi_screen_panel_show_file(self->screen_panel, self->screen_frame_path))
         vm_refresh_preview(self);
     if (self->runtime_refresh && self->runtime_active &&
@@ -1306,6 +1319,19 @@ static int runtime_screen_start(IgiGtkWindow *self)
             igi_gtk_settings_write_value(ini_path, "viewer", "weapon", weapon_value);
         }
     }
+    /* The playable kind runs the real game: the section needs a mission
+     * (`level`) and no frame or time budget, so the game's own loop stays up
+     * until the person presses Stop or closes the window. */
+    if (igi_runtime_kind_is_playable(self->script_kind)) {
+        char level_value[32] = "";
+        if (!igi_gtk_settings_read_value(ini_path, "viewer", "level", level_value,
+                                         sizeof(level_value)) ||
+            atoi(level_value) <= 0)
+            igi_gtk_settings_write_value(ini_path, "viewer", "level", "1");
+        igi_gtk_settings_write_value(ini_path, "viewer", "frames", "0");
+        igi_gtk_settings_write_value(ini_path, "viewer", "seconds", "0");
+        igi_gtk_settings_write_value(ini_path, "viewer", "capture", "");
+    }
 
     char game_dir[IGI_GTK_PATH_CHARS];
     char message[IGI_GTK_MESSAGE_CHARS] = "";
@@ -1335,10 +1361,12 @@ static int runtime_screen_start(IgiGtkWindow *self)
     }
 
     self->runtime_active = 1;
-    self->runtime_refresh = 1;
+    self->runtime_refresh = igi_runtime_kind_is_playable(self->script_kind) ? 0 : 1;
     self->runtime_error = 0;
     self->runtime_pid = 0;
-    runtime_screen_status(self, "VM: RUNNING   runtime: viewer screen");
+    runtime_screen_status(self, igi_runtime_kind_is_playable(self->script_kind)
+                                   ? "VM: RUNNING   runtime: playable mode"
+                                   : "VM: RUNNING   runtime: viewer screen");
     runtime_screen_spawn(self);
     return 1;
 }
@@ -1366,8 +1394,10 @@ static void runtime_screen_resume(IgiGtkWindow *self)
 {
     if (!self->runtime_active || self->runtime_error)
         return;
-    self->runtime_refresh = 1;
-    runtime_screen_status(self, "VM: RUNNING   runtime: viewer screen");
+    self->runtime_refresh = igi_runtime_kind_is_playable(self->script_kind) ? 0 : 1;
+    runtime_screen_status(self, igi_runtime_kind_is_playable(self->script_kind)
+                                   ? "VM: RUNNING   runtime: playable mode"
+                                   : "VM: RUNNING   runtime: viewer screen");
     runtime_screen_spawn(self);
 }
 

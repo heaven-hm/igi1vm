@@ -159,9 +159,15 @@ to C callers as `igi1vm_decompile_qsc` and `igi1vm_compile_qsc` in
 
 The same binary runs the Game Runtime viewer — a visual runtime that shows the
 one thing a section names (a model, a sound or a status message) in the game's
-own renderer; it never boots a level or starts a mission. The sections live in
-the same `igi1vm.ini`: a block with a `kind`, an `asset` and its render grid,
-with `[runtime] active` naming the default.
+own renderer; a viewer section never boots a level or starts a mission. The
+sections live in the same `igi1vm.ini`: a block with a `kind`, an `asset` and
+its render grid, with `[runtime] active` naming the default.
+
+A section with `kind = game` is the **playable mode**: the real game on the
+section's `level`, with its own 30 FPS loop, input and HUD, and a shadow folder
+holding the edited files the game loads. The GUI's Script Type `Game` starts it
+and Start VM gives it no frame or time budget — it stays up until Stop is
+pressed or the window closes. Only a viewer section is a bounded capture run.
 
 ```sh
 # Start the viewer's section detached; --logs follows the runtime log
