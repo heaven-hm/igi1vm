@@ -11,16 +11,23 @@
 #include "runtime_game.h"
 #include "runtime_shadow.h"
 #include "runtime_vm.h"
+#include "viewer_presentation.h"
 #include "runtime.h"
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-static int host_section_kind_is_game(void)
+static int section_kind_is_playable(void)
 {
     const RtVmSection *section = rt_vm_active() ? rt_vm_section() : NULL;
-    return section && strcmp(section->kind, "game") == 0;
+    return section && viewer_presentation_for_kind(section->kind)->playable;
+}
+
+static int section_kind_is_ai(void)
+{
+    const RtVmSection *section = rt_vm_active() ? rt_vm_section() : NULL;
+    return section && viewer_presentation_for_kind(section->kind)->selection == VIEWER_KIND_AI;
 }
 
 static int host_cli_main(int *argc, char ***argv)
@@ -46,7 +53,9 @@ static int host_prepare_boot(const char *game_dir)
         setenv("IGI_HEADLESS", "1", 1);
 #endif
     }
-    if (runtime_cli_requested() && host_section_kind_is_game()) {
+    if (runtime_cli_requested() && section_kind_is_ai())
+        g_rt_config.cat_enabled[RT_CAT_AI] = 1;
+    if (runtime_cli_requested() && section_kind_is_playable()) {
         if (rt_game_configure() != 0) {
             fprintf(stderr, "[runtime] ERROR: %s\n", rt_game_error());
             return -1;
@@ -85,6 +94,14 @@ static int host_frame_tick(void)
     return rt_game_frame_tick();
 }
 
+static const char *host_section_asset(void)
+{
+    if (!rt_vm_active())
+        return "";
+    const RtVmSection *section = rt_vm_section();
+    return section ? section->asset : "";
+}
+
 static int host_shadow_configured(void)
 {
     return rt_shadow_configured();
@@ -115,6 +132,7 @@ const RtHostBridge *rt_host_bridge(void)
         host_logs,
         host_log_run,
         host_frame_tick,
+        host_section_asset,
         host_shadow_configured,
         host_shadow_find,
         host_shadow_write_path,

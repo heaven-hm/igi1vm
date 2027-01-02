@@ -1,8 +1,10 @@
 /* VM Runtime viewer: the audio and on-screen text half.
  *
- * The `[viewer]` section's `sound` plays through the game's sound system, and
- * its `message` draws the status message resource through the game's own
- * status screen and status-message natives.
+ * The `[viewer]` section's `sound` plays through the game's sound system, the
+ * `kind = weapon` section plays the named weapon definition's own fire/loop
+ * and end sound names through the same sound path, and its `message` draws the
+ * status message resource through the game's own status screen and
+ * status-message natives.
  *
  * A normal run has a level, and `LevelStart` is what loads the sound tables
  * and the status resources. The viewer has no level, so it loads those
@@ -12,6 +14,7 @@
  */
 #include "runtime.h"
 #include "viewer.h"
+#include "viewer_weapon.h"
 #include "igi.h"
 #include "us_guest_types.h"
 
@@ -79,40 +82,59 @@ static uint32_t viewer_game_root(void)
 
 /* ---- sound -------------------------------------------------------------- */
 
-static void viewer_sound_start(const char *sound_name)
+/* LevelStart's two sound loads: the list of sound files, then the sound
+ * definitions the lookup by name needs. Both are skipped in a level-less run,
+ * so the viewer runs them before it plays anything. */
+static void viewer_sound_load(void)
 {
     uint32_t owner = viewer_game_root();
     uint32_t list_directory = GAME_SOUND_LIST_DIR;
     uint32_t def_directory = GAME_SOUND_DEF_DIR;
 
-    /* LevelStart's two sound loads: the list of sound files, then the sound
-     * definitions the lookup by name needs. Both are skipped in a level-less
-     * run, so the viewer runs them. */
     viewer_call("SoundLoad", 1, &list_directory);
     uint32_t def_arguments[2] = { owner, def_directory };
     uint32_t defs = viewer_call("SoundSys_LoadDefs", 2, def_arguments);
     viewer_feature_log("sound defs task %08X, sound system ready %u", defs,
                        viewer_call("Sound_IsReady", 0, NULL));
+}
 
+/* One named sound through the game's sound path: hash the name, look its
+ * definition up, then queue the play through Sound_PlayName. `role` names the
+ * sound in the log ("sound", "weapon fire/loop sound", ...). Returns 1 when a
+ * play was requested; a name the game has no definition for requests nothing
+ * and is reported as the miss it is. */
+static int viewer_sound_play(const char *role, const char *sound_name)
+{
+    if (!sound_name || !sound_name[0]) {
+        viewer_feature_log("%s: the name is empty; no play requested", role);
+        return 0;
+    }
     uint32_t name_address = scratch_strdup_permanent(sound_name);
     uint32_t hash_bucket = viewer_call("Sound_HashBucket", 1, &name_address);
     uint32_t hash_name = (uint32_t)viewer_call("Sound_HashName", 1, &name_address);
     uint32_t find_arguments[2] = { hash_bucket, hash_name };
     uint32_t loaded_sound = viewer_call("Sound_Find", 2, find_arguments);
-    viewer_feature_log("sound '%s' bucket %u name %u, loaded sound %08X", sound_name,
+    viewer_feature_log("%s '%s' bucket %u name %u, loaded sound %08X", role, sound_name,
                        hash_bucket, hash_name, loaded_sound);
     if (loaded_sound == 0u) {
         /* Sound_PlayName queues a request for any name, even one Sound_Find
          * cannot resolve; do not request a play for a sound the game does not
          * have, and report the miss instead. */
-        viewer_feature_log("sound '%s' not found in the game sound data; no play requested",
-                           sound_name);
-        return;
+        viewer_feature_log("%s '%s' not found in the game sound data; no play requested",
+                           role, sound_name);
+        return 0;
     }
 
     uint32_t play_arguments[3] = { name_address, 0u, 0u };
     uint32_t started = viewer_call("Sound_PlayName", 3, play_arguments);
-    viewer_feature_log("sound '%s' play request -> %u", sound_name, started);
+    viewer_feature_log("%s '%s' play request -> %u", role, sound_name, started);
+    return started != 0u;
+}
+
+static void viewer_sound_start(const char *sound_name)
+{
+    viewer_sound_load();
+    viewer_sound_play("sound", sound_name);
 }
 
 static void viewer_sound_frame(void)
@@ -126,6 +148,95 @@ static void viewer_sound_frame(void)
         last_voice_count = voices;
         viewer_feature_log("sound voices playing: %d", voices);
     }
+}
+
+/* ---- weapon sounds ------------------------------------------------------ */
+
+/* The weapon definition's own sounds, the two names `Gun_FireHandler` plays
+ * from the definition the game loaded: `sound` is the fire name (the sustained
+ * loop while an automatic weapon fires) and `sound2` the end name (the release
+ * the fire handler plays when the trigger is let go). `ak47_loop` and
+ * `ak47_loop_e` in WEAPONS/AK47/WEAPON.QSC are this pair.
+ *
+ * The definition is the one `WeaponType_LoadAll` reads, so when the run's
+ * shadow directory holds an edited WEAPONS/<name>/WEAPON.QVM its sound names
+ * are the ones played. A section that runs the edited script itself
+ * (`script = WEAPONS/<name>/WEAPON.QVM`) has already registered the same
+ * define.
+ *
+ * The fire/loop sound starts with the first frame; the end sound follows once
+ * the loop has held for WEAPON_LOOP_HOLD_FRAMES (a third of a second at the
+ * game's 30 FPS), or on the last frame of a shorter run, so a bounded run
+ * always plays both halves of the weapon's own sounds. */
+#define WEAPON_LOOP_HOLD_FRAMES 10
+
+static uint32_t g_weapon_type;
+static int g_weapon_fire_playing;
+static int g_weapon_end_played;
+static int g_weapon_frames;
+
+static void viewer_weapon_start(void)
+{
+    const ViewerConfig *config = viewer_config();
+    if (!config)
+        return;
+    viewer_sound_load();
+    /* The definitions the weapon is resolved from: the menu flow loads them,
+     * the viewer has no flow, so it loads them itself (the shadow copy of a
+     * weapon script wins over the install's, as it does for the game). A
+     * section whose script already registered a definition (the
+     * WEAPONS/<name>/WEAPON.QVM it runs) keeps that one: loading every
+     * definition again would register the same id twice. */
+    if (viewer_call("WeaponType_GetCount", 0, NULL) == 0u)
+        viewer_call("WeaponType_LoadAll", 0, NULL);
+
+    uint32_t weapon_type = 0u;
+    if (config->weapon && config->weapon[0]) {
+        weapon_type = viewer_weapon_find(config->weapon);
+        if (weapon_type == 0u)
+            viewer_feature_log("no weapon definition for '%s' (weapon id or model key)",
+                               config->weapon);
+    } else {
+        char folder[128] = "";
+        viewer_weapon_folder_from_path(config->script, folder, sizeof(folder));
+        if (!folder[0])
+            viewer_weapon_folder_from_shadow(folder, sizeof(folder));
+        if (folder[0]) {
+            weapon_type = viewer_weapon_from_folder(folder);
+            if (weapon_type == 0u)
+                viewer_feature_log("no weapon definition loaded for the folder '%s' being run",
+                                   folder);
+        } else {
+            viewer_feature_log("no weapon named: the section names none and no weapon script is being run");
+        }
+    }
+    if (weapon_type == 0u)
+        return;
+
+    g_weapon_type = weapon_type;
+    const GuestWeaponType *type = (const GuestWeaponType *)igi_ptr((uintptr_t)weapon_type);
+    viewer_feature_log("weapon %d '%s' ('%s'): fire/loop sound '%s', end sound '%s'",
+                       type->id, type->name, type->displayName, type->sound, type->sound2);
+    g_weapon_fire_playing = viewer_sound_play("weapon fire/loop sound", type->sound);
+    g_weapon_end_played = 0;
+    g_weapon_frames = 0;
+}
+
+static void viewer_weapon_frame(void)
+{
+    const ViewerConfig *config = viewer_config();
+    int run_frames = config && config->frames > 0 ? config->frames : WEAPON_LOOP_HOLD_FRAMES;
+    if (g_weapon_type == 0u)
+        return;
+    viewer_sound_frame();
+    if (!g_weapon_fire_playing || g_weapon_end_played)
+        return;
+    g_weapon_frames++;
+    if (g_weapon_frames < WEAPON_LOOP_HOLD_FRAMES && g_weapon_frames < run_frames)
+        return;
+    g_weapon_end_played = 1;
+    const GuestWeaponType *type = (const GuestWeaponType *)igi_ptr((uintptr_t)g_weapon_type);
+    viewer_sound_play("weapon end sound", type->sound2);
 }
 
 /* ---- status message ----------------------------------------------------- */
@@ -245,6 +356,8 @@ void viewer_features_start(void)
     }
     if (config->sound && config->sound[0])
         viewer_sound_start(config->sound);
+    if (config->presentation->shows_weapon_sounds)
+        viewer_weapon_start();
 }
 
 void viewer_features_frame(void)
@@ -254,6 +367,8 @@ void viewer_features_frame(void)
         return;
     if (config->sound && config->sound[0])
         viewer_sound_frame();
+    if (config->presentation->shows_weapon_sounds)
+        viewer_weapon_frame();
     if (config->message && config->message[0])
         viewer_message_frame();
 }

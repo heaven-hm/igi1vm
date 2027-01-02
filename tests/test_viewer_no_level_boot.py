@@ -3,7 +3,8 @@
 A viewer section (model, hud, human, sound, status, script) shows its asset and
 nothing more: it never puts a `levelN` token on the guest command line, never
 calls a level-boot native, and refuses a section script that calls one.  Only
-the explicit playable mode (`kind = game`) boots a mission.
+the explicit playable mode (`kind = game`) and the guard AI view (`kind = ai`,
+which runs the same level and reports the guards' AI state) boot a mission.
 
 These portable checks pin those guards in the runtime sources; the live runs are
 in the exe-gated viewer tests.
@@ -110,7 +111,7 @@ def test_only_the_playable_section_puts_a_mission_on_the_guest_command_line() ->
         assert "rt_game_configure()" in context, (
             "the playable level token is not gated by rt_game_configure()"
         )
-        assert "section_kind_is_game()" in context or 'kind, "game"' in context, (
+        assert "section_kind_is_playable()" in context or 'kind, "game"' in context, (
             "the playable level token is not gated by the section's kind"
         )
 

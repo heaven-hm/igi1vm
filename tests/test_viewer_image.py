@@ -7,6 +7,8 @@ fails them, and a frame that differs from the golden fails the tolerance.
 """
 from __future__ import annotations
 
+import configparser
+import re
 import struct
 from pathlib import Path
 
@@ -22,6 +24,15 @@ from tests.viewer_image import (
     read_image,
     write_png,
 )
+
+ROOT = Path(__file__).resolve().parent.parent
+FIXTURE_INI = ROOT / "tests" / "fixtures" / "viewer-capture.ini"
+GOLDEN_DIR = ROOT / "tests" / "golden" / "viewer"
+PRESENTATION_SOURCE = ROOT / "runtime" / "src" / "viewer_presentation.c"
+
+# The presentation fields that make a kind draw a frame. `sound` draws nothing
+# by rule (it plays its sound alone) and is verified by its audio log instead.
+FRAME_FLAGS = ("shows_scene", "shows_hud", "shows_message")
 
 
 def _pattern(width: int, height: int) -> Image:
@@ -166,3 +177,65 @@ def test_region_variety_distinguishes_a_blank_corner_from_a_drawn_one() -> None:
     drawn = _pattern(640, 480)
     assert image_stats(crop(blank, (500, 320, 640, 480))).distinct_colours == 1
     assert image_stats(crop(drawn, (500, 320, 640, 480))).distinct_colours > 8
+
+
+def _presentation_rows() -> list[dict[str, str]]:
+    source = PRESENTATION_SOURCE.read_text()
+    assert "g_viewer_presentations[] = {" in source, (
+        "viewer_presentation.c has no g_viewer_presentations table"
+    )
+    body = source.split("g_viewer_presentations[] = {", 1)[1].split("};", 1)[0]
+    rows: list[dict[str, str]] = []
+    for entry in re.finditer(r"\{([^{}]*)\}", body):
+        row: dict[str, str] = {}
+        for name, quoted, bare in re.findall(
+            r'\.(\w+)\s*=\s*(?:"([^"]*)"|([A-Za-z0-9_]+))', entry.group(1)
+        ):
+            row[name] = quoted if quoted else bare
+        assert "kind" in row, f"presentation row without a kind: {row}"
+        rows.append(row)
+    assert rows, "the viewer presentation table is empty"
+    return rows
+
+
+def _capture_sections() -> dict[str, str]:
+    parser = configparser.ConfigParser(interpolation=None)
+    parser.read(FIXTURE_INI)
+    return {
+        section: parser[section]["kind"]
+        for section in parser.sections()
+        if "kind" in parser[section]
+    }
+
+
+def _draws_frame(row: dict[str, str]) -> bool:
+    return any(int(row.get(flag, "0")) == 1 for flag in FRAME_FLAGS)
+
+
+def test_every_frame_drawing_runtime_kind_has_a_capture_section() -> None:
+    rows = _presentation_rows()
+    sections = _capture_sections()
+    covered_selections = {
+        row["selection"] for row in rows if row["kind"] in set(sections.values())
+    }
+    missing = [
+        f"{row['kind']} ({row['selection']})"
+        for row in rows
+        if _draws_frame(row) and row.get("selection") not in covered_selections
+    ]
+    assert not missing, (
+        "runtime kind(s) draw a frame but no section of "
+        f"{FIXTURE_INI.name} exercises them, so a blank frame would go uncaught: {missing}"
+    )
+
+
+def test_every_capture_section_has_a_committed_golden() -> None:
+    sections = _capture_sections()
+    assert sections, f"{FIXTURE_INI.name} has no capture section"
+    missing = [
+        section for section in sections if not (GOLDEN_DIR / f"{section}.png").is_file()
+    ]
+    assert not missing, (
+        f"capture section(s) {missing} have no committed golden frame in {GOLDEN_DIR}; "
+        "a golden rides with the section it pins"
+    )

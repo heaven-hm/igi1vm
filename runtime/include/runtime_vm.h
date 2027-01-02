@@ -15,9 +15,14 @@
  *
  *     [human]                ; the runtime named "human"
  *     kind   = model         ; what the runtime shows: model | human | player |
- *                            ; hud | sound | script | status | game
+ *                            ; hud | sound | weapon | script | status | game |
+ *                            ; level | vehicle | ai
  *                            ; (the presentation table is viewer_presentation.h)
  *     asset  = human         ; the asset's name
+ *     weapon = 5             ; kind = hud: the weapon the HUD shows;
+ *                            ; kind = weapon: the weapon whose own fire/loop
+ *                            ; and end sounds play (its game weapon id or model
+ *                            ; key; left out, the WEAPONS/<name> script run)
  *     capture = out.png      ; frame to save (--capture overrides)
  *     width  = 1280          ; capture size (0 = the game's render size)
  *     height = 960
@@ -55,16 +60,16 @@
 /* One [<name>] block of igi1vm.ini. */
 typedef struct RtVmSection {
     char name[RT_VM_NAME_MAX];
-    char kind[RT_VM_KIND_MAX];       /* model | human | player | hud | sound | script | status | game */
+    char kind[RT_VM_KIND_MAX];       /* model | human | player | hud | sound | weapon | script | level | status | game | ai | vehicle */
     char asset[RT_VM_ASSET_MAX];
     char model_dir[RT_VM_CAPTURE_MAX];  /* the resource directory a model lives in */
     char model_file[RT_VM_ASSET_MAX];   /* the .mtp container that holds it */
     char capture[RT_VM_CAPTURE_MAX]; /* "" = no capture */
-    char hud_weapon[RT_VM_ASSET_MAX]; /* [hud] weapon: game id or model key; "" = the file being run */
+    char weapon[RT_VM_ASSET_MAX];    /* [hud|weapon] weapon: game id or model key; "" = the file being run */
     int hud_ammo;                    /* [hud] ammo: rounds in the magazine (0 = the weapon's clipSize) */
     int hud_mag;                     /* [hud] mag: rounds in reserve */
     int hud_health;                  /* [hud] health percent; -1 = the game's full starting health */
-    char human_view[16];             /* [human] view: first | third */
+    char human_view[16];             /* [human|weapon] view: first | third */
     int human_anim;                  /* [human] anim: the animation item the game plays */
     char shadow[RT_VM_SHADOW_MAX];   /* script shadow directory ("" = none) */
     char script[RT_VM_CAPTURE_MAX];  /* compiled script the viewer runs ("" = none) */

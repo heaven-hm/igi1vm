@@ -1,19 +1,29 @@
 """Viewer verification: the VM Runtime draws what it is asked to show and the frame is provable.
 
 Launches the built runtime viewer once per section of
-`tests/fixtures/viewer-capture.ini` (named model assets and the HUD), lets it
-present the requested number of frames and capture the last one, then checks
-the result instead of trusting an exit status:
+`tests/fixtures/viewer-capture.ini`, one section per runtime kind -- the model
+kinds (`mapcomputer`, `switch`, `level`), the human kinds (`human`,
+`weapon-in-hand`), the HUD, the status message and a script section -- lets it
+present the section's frame budget and capture the last frame, then checks the
+result instead of trusting an exit status:
 
-  * the process presents exactly `--frames` frames, reports `viewer: done (N
-    frames)` and exits 0 inside the timeout, with no fatal runtime output;
+  * the process presents exactly the section's frame budget, reports `viewer:
+    done (N frames)` and exits 0 inside the timeout, with no fatal runtime
+    output;
   * the capture file exists and parses as a valid PNG of the pinned render size
     with real content -- lit pixels, many colours, luminance, not all black and
-    not a flat fill (a frame holding only the clear colour fails here);
+    not a flat fill (a frame holding only the clear colour fails here), with
+    per-section regions the section must actually paint;
   * the capture matches the committed golden frame
     `tests/golden/viewer/<section>.png` within a measured tolerance: mean
     per-channel absolute error and the share of pixels differing beyond a
     per-channel threshold.
+
+Every runtime kind whose presentation draws a frame must have a capture section
+(`test_every_frame_drawing_runtime_kind_has_a_capture_section`), so a kind added
+to the presentation table without a golden capture fails the portable suite.
+The `sound` kind draws nothing by rule (it plays its sound alone); its playback
+is verified by `tests/test_viewer_sound.py`.
 
 The viewer opens the game's own window, so this test runs only where a display
 is reachable (it skips on a headless Linux leg) and only in the exe-gated suite
@@ -22,7 +32,7 @@ scratch first, so a run never writes into the original game directory.
 
 Regenerating a golden after an intentional renderer change: run
 
-    build/igi1 <game dir> --viewer <section> --frames 3 \\
+    build/igi1 <game dir> --viewer <section> --frames <frames> \\
         --ini tests/fixtures/viewer-capture.ini --capture /tmp/frame.png
 
 then convert or copy the capture to `tests/golden/viewer/<section>.png` with
@@ -55,8 +65,27 @@ from tests.viewer_image import (
 pytestmark = pytest.mark.retail
 
 FIXTURE_INI = Path(__file__).resolve().parent / "fixtures" / "viewer-capture.ini"
-VIEWER_SECTIONS = ("mapcomputer", "switch", "hud")
+
+# One capture section per runtime kind: the model kinds, the human kinds, the
+# HUD, the status message and a script section. Keeping this table in step with
+# the presentation table is checked by tests/test_viewer_image.py in the
+# portable leg.
+VIEWER_SECTIONS = (
+    "mapcomputer",
+    "switch",
+    "level",
+    "human",
+    "weapon-in-hand",
+    "hud",
+    "status",
+    "script",
+    "vehicle",
+)
+
 VIEWER_FRAMES = 3
+# The status message's own fade-in advances a step per frame and draws only
+# after it, so that section needs a longer frame budget than a static view.
+VIEWER_SECTION_FRAMES = {"status": 16}
 VIEWER_WIDTH = 640
 VIEWER_HEIGHT = 480
 VIEWER_TIMEOUT_SECONDS = 180
@@ -77,6 +106,9 @@ REQUIRED_CONTENT_REGIONS = {
     "hud": (
         ("health bar (bottom-left)", (0, 380, 110, 480), 8),
         ("weapon and ammo (bottom-right)", (500, 320, 640, 480), 8),
+    ),
+    "status": (
+        ("status message (top-left)", (0, 0, 140, 40), 8),
     ),
 }
 
@@ -162,6 +194,7 @@ def viewer_environment(tmp_path_factory: pytest.TempPathFactory) -> dict:
 def viewer_run(request: pytest.FixtureRequest, viewer_environment: dict) -> dict:
     """Run the viewer once for one section and return what it produced."""
     section = request.param
+    frames = VIEWER_SECTION_FRAMES.get(section, VIEWER_FRAMES)
     capture = viewer_environment["scratch"] / f"viewer-frame-{section}.png"
     command = [
         str(viewer_environment["igi1"]),
@@ -169,7 +202,7 @@ def viewer_run(request: pytest.FixtureRequest, viewer_environment: dict) -> dict
         "--viewer",
         section,
         "--frames",
-        str(VIEWER_FRAMES),
+        str(frames),
         "--capture",
         str(capture),
         "--ini",
@@ -193,6 +226,7 @@ def viewer_run(request: pytest.FixtureRequest, viewer_environment: dict) -> dict
         output = decode_output(exc.stdout) + decode_output(exc.stderr)
     return {
         "section": section,
+        "frames": frames,
         "command": command,
         "returncode": completed.returncode if completed is not None else None,
         "timed_out": timed_out,
@@ -217,8 +251,9 @@ def captured_frame(viewer_run: dict) -> Image:
 
 def test_viewer_presents_requested_frames_and_exits_cleanly(viewer_run: dict) -> None:
     output = viewer_run["output"]
+    frames = viewer_run["frames"]
     assert not viewer_run["timed_out"], (
-        f"viewer did not exit within {VIEWER_TIMEOUT_SECONDS}s after --frames {VIEWER_FRAMES}\n"
+        f"viewer did not exit within {VIEWER_TIMEOUT_SECONDS}s after --frames {frames}\n"
         f"output tail:\n{output[-4000:]}"
     )
     assert viewer_run["returncode"] == 0, (
@@ -230,14 +265,20 @@ def test_viewer_presents_requested_frames_and_exits_cleanly(viewer_run: dict) ->
         # so that line is expected here; a thread that dies mid-run instead fails
         # this test through the missing finish line or the non-zero exit status.
         if "render thread: stopped" not in line
+        # A level section runs the mission's OBJECTS script without the mission
+        # flow, so the game's own object tasks warn about the mission-level tasks
+        # it does not create (e.g. "No HumanAIConfig task found") through the
+        # game's message box; that warning is the expected level-kind output.
+        and not (viewer_run["section"] in ("level", "vehicle")
+                 and 'MessageBoxA("IGI", "Warning:' in line)
     ]
     assert not fatal_lines, "viewer produced fatal runtime output:\n" + "\n".join(fatal_lines[:20])
-    assert f"viewer: frame {VIEWER_FRAMES}/{VIEWER_FRAMES} presented" in output, (
-        f"viewer did not reach frame {VIEWER_FRAMES} of {VIEWER_FRAMES}\n"
+    assert f"viewer: frame {frames}/{frames} presented" in output, (
+        f"viewer did not reach frame {frames} of {frames}\n"
         f"output tail:\n{output[-4000:]}"
     )
-    assert f"viewer: done ({VIEWER_FRAMES} frames)" in output, (
-        f"viewer did not stop at --frames {VIEWER_FRAMES}, or did not finish the run\n"
+    assert f"viewer: done ({frames} frames)" in output, (
+        f"viewer did not stop at --frames {frames}, or did not finish the run\n"
         f"output tail:\n{output[-4000:]}"
     )
     assert f"viewer: capture {viewer_run['capture']}" in output, (

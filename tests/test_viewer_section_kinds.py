@@ -28,7 +28,9 @@ FLAGS = (
     "free_camera",
     "player_view",
     "shows_hud",
+    "shows_casing",
     "shows_sound",
+    "shows_weapon_sounds",
     "shows_message",
     "runs_script",
     "playable",
@@ -38,48 +40,86 @@ FLAGS = (
 EXPECTED = {
     "model": {
         "selection": "VIEWER_KIND_MODEL",
-        "shows_scene": 1, "free_camera": 1, "player_view": 0, "shows_hud": 0,
-        "shows_sound": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
+        "shows_scene": 1, "free_camera": 1, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
     },
     "human": {
         "selection": "VIEWER_KIND_HUMAN",
-        "shows_scene": 1, "free_camera": 0, "player_view": 1, "shows_hud": 0,
-        "shows_sound": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
+        "shows_scene": 1, "free_camera": 0, "player_view": 1, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
     },
     "player": {
         "selection": "VIEWER_KIND_HUMAN",
-        "shows_scene": 1, "free_camera": 0, "player_view": 1, "shows_hud": 0,
-        "shows_sound": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
+        "shows_scene": 1, "free_camera": 0, "player_view": 1, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
     },
     "hud": {
         "selection": "VIEWER_KIND_HUD",
-        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 1,
-        "shows_sound": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
+        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 1, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
+    },
+    "casing": {
+        "selection": "VIEWER_KIND_MODEL",
+        "shows_scene": 1, "free_camera": 1, "player_view": 0, "shows_hud": 0, "shows_casing": 1,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
     },
     "sound": {
         "selection": "VIEWER_KIND_SOUND",
-        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0,
-        "shows_sound": 1, "shows_message": 0, "runs_script": 1, "playable": 0,
+        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 1, "shows_weapon_sounds": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
+    },
+    "weapon": {
+        "selection": "VIEWER_KIND_WEAPON",
+        "shows_scene": 0, "free_camera": 0, "player_view": 1, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 1, "shows_message": 0,
+        "runs_script": 1, "playable": 0,
     },
     "script": {
         "selection": "VIEWER_KIND_SCRIPT",
-        "shows_scene": 1, "free_camera": 1, "player_view": 0, "shows_hud": 0,
-        "shows_sound": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
+        "shows_scene": 1, "free_camera": 1, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0, "runs_script": 1, "playable": 0,
+    },
+    "level": {
+        "selection": "VIEWER_KIND_LEVEL",
+        "shows_scene": 1, "free_camera": 1, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0, "runs_script": 0, "playable": 0,
     },
     "status": {
         "selection": "VIEWER_KIND_STATUS",
-        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0,
-        "shows_sound": 0, "shows_message": 1, "runs_script": 1, "playable": 0,
+        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 1, "runs_script": 1, "playable": 0,
     },
     "message": {
         "selection": "VIEWER_KIND_STATUS",
-        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0,
-        "shows_sound": 0, "shows_message": 1, "runs_script": 1, "playable": 0,
+        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 1, "runs_script": 1, "playable": 0,
     },
     "game": {
         "selection": "VIEWER_KIND_GAME",
-        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0,
-        "shows_sound": 0, "shows_message": 0, "runs_script": 0, "playable": 1,
+        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0, "runs_script": 0, "playable": 1,
+    },
+    "ai": {
+        "selection": "VIEWER_KIND_AI",
+        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0,
+        "runs_script": 0, "playable": 1,
+    },
+    "guard": {
+        "selection": "VIEWER_KIND_AI",
+        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 0,
+        "runs_script": 0, "playable": 1,
+    },
+    "vehicle": {
+        "selection": "VIEWER_KIND_VEHICLE",
+        "shows_scene": 1, "free_camera": 1, "player_view": 0, "shows_hud": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_casing": 0, "shows_message": 0, "runs_script": 0, "playable": 0,
+    },
+    "object": {
+        "selection": "VIEWER_KIND_VEHICLE",
+        "shows_scene": 1, "free_camera": 1, "player_view": 0, "shows_hud": 0,
+        "shows_sound": 0, "shows_weapon_sounds": 0, "shows_casing": 0, "shows_message": 0, "runs_script": 0, "playable": 0,
     },
 }
 
@@ -166,9 +206,21 @@ def test_the_viewer_resolves_the_kind_once_through_the_table() -> None:
 def test_a_model_section_never_receives_the_hud_fields() -> None:
     viewer = VIEWER_SOURCE.read_text()
     hud_block = _if_block(viewer, "if (g_viewer.presentation->shows_hud) {")
-    for field in ("section->hud_weapon", "section->hud_ammo", "section->hud_mag", "section->hud_health"):
+    for field in ("section->weapon", "section->hud_ammo", "section->hud_mag", "section->hud_health"):
         assert field in hud_block, f"{field} is not filled by the HUD presentation"
+    for field in ("section->hud_ammo", "section->hud_mag", "section->hud_health"):
         assert viewer.count(field) == 1, f"{field} is filled outside the HUD presentation"
+    casing_block = _if_block(viewer, "if (g_viewer.presentation->shows_casing) {")
+    assert "section->weapon" in casing_block, "the casing presentation does not read the weapon key"
+    weapon_block = _if_block(
+        viewer, "if (g_viewer.presentation->shows_weapon || g_viewer.presentation->shows_weapon_sounds) {"
+    )
+    assert "section->weapon" in weapon_block, (
+        "the weapon presentation does not take the weapon the section names"
+    )
+    assert viewer.count("section->weapon") == 3, (
+        "the section's weapon is filled outside the hud, casing and weapon presentations"
+    )
     scene_block = _if_block(viewer, "if (g_viewer.presentation->shows_scene) {")
     for field in ("section->asset", "section->model_dir", "section->model_file"):
         assert field in scene_block
@@ -180,11 +232,25 @@ def test_the_run_gates_every_feature_on_the_presentation() -> None:
         r"if \(presentation->shows_hud\)\s+viewer_hud_start\(\);",
         r"if \(presentation->shows_hud\)\s+viewer_hud_frame\(\);",
         r"if \(presentation->shows_scene\)\s+viewer_model_frame\(\);",
+        r"if \(presentation->shows_weapon\)\s*\{\s*int loaded = viewer_weapon_model_start\(\);",
+        r"if \(presentation->shows_weapon\)\s+viewer_weapon_model_frame\(\);",
         r"if \(presentation->runs_script && config->script && config->script\[0\]\)",
     ):
         assert re.search(pattern, viewer), f"viewer.c does not gate on the presentation: {pattern}"
     assert viewer.count("viewer_hud_start();") == 1
     assert viewer.count("viewer_hud_frame();") == 1
+
+
+def test_the_shipped_ini_carries_the_weapon_sound_section() -> None:
+    ini = (ROOT / "igi1vm.ini").read_text()
+    block = ini.split("[weapon]", 1)
+    assert len(block) == 2, "igi1vm.ini has no [weapon] section"
+    body = block[1].split("\n[", 1)[0]
+    assert "kind = weapon" in body, "the [weapon] section does not select kind = weapon"
+    assert "weapon =" not in body, (
+        "the shipped [weapon] section names a demo weapon: an absent key resolves from the "
+        "WEAPONS/<name> script the run names or shadows"
+    )
 
 
 def test_the_game_kind_hands_the_run_back_to_the_game() -> None:
@@ -211,10 +277,12 @@ int main(int argc, char **argv)
 {
     for (int index = 1; index < argc; index++) {
         const ViewerPresentation *presentation = viewer_presentation_for_kind(argv[index]);
-        printf("%s %s %d %d %d %d %d %d %d %d\n", argv[index], presentation->kind,
+        printf("%s %s %d %d %d %d %d %d %d %d %d %d\n", argv[index], presentation->kind,
                presentation->shows_scene, presentation->free_camera,
-               presentation->player_view, presentation->shows_hud, presentation->shows_sound,
-               presentation->shows_message, presentation->runs_script, presentation->playable);
+               presentation->player_view, presentation->shows_hud, presentation->shows_casing,
+               presentation->shows_sound, presentation->shows_weapon_sounds,
+               presentation->shows_message,
+               presentation->runs_script, presentation->playable);
     }
     return 0;
 }
@@ -249,4 +317,4 @@ def test_the_selection_function_executes_each_kind(tmp_path: Path) -> None:
             expected = [EXPECTED[kind][flag] for flag in FLAGS]
             assert flags == expected, f"kind {kind}: compiled flags {flags}, expected {expected}"
         else:
-            assert fields[2:] == ["1", "1", "0", "0", "0", "0", "1", "0"]
+            assert fields[2:] == ["1", "1", "0", "0", "0", "0", "0", "0", "1", "0"]

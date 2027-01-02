@@ -33,6 +33,7 @@ typedef struct ViewerConfig {
     int hud_ammo;           /* [hud] ammo: rounds in the magazine (0 = the weapon's clipSize) */
     int hud_mag;            /* [hud] mag: rounds in reserve */
     int hud_health;         /* [hud] health percent; -1 = the game's full starting health */
+    const char *casing_weapon; /* [casing] weapon: game id or model key; "" = the WEAPONS/<name> file being run */
     int human;              /* [human] section: the game's human / player model */
     int human_view_third;   /* [human] view: 1 = third-person (default), 0 = first-person */
     int human_anim;         /* [human] anim: the animation item the game plays (default 2) */
@@ -40,8 +41,10 @@ typedef struct ViewerConfig {
     const char *model_dir;  /* [viewer] model_dir: resource directory it lives in */
     const char *model_file; /* [viewer] model_file: .mtp container that holds it */
     const char *sound;      /* [viewer] sound: sound name to play */
+    const char *weapon;     /* [weapon] section: weapon id or model key; "" = the WEAPONS/<name> file being run */
     const char *message;    /* [viewer] message: status message text */
     const char *script;     /* section script: compiled QVM run before the frame loop */
+    int vehicle;            /* [vehicle] section: a level's placed vehicle / 3D object */
     const char *capture;    /* --capture <file>: save the last frame (.png/.bmp) */
     const char *ini_path;   /* the ini the section was read from ("" when none) */
     const char *section;    /* the ini section used ("viewer" by default) */
@@ -77,9 +80,14 @@ void viewer_features_start(void);           /* once, before the first frame */
 void viewer_features_frame(void);           /* once per frame, before the capture */
 void viewer_hud_start(void);                /* once, before the first frame of a hud section */
 void viewer_hud_frame(void);                /* once per frame of a hud section */
+const char *viewer_casing_resolve(void);    /* the casing model the weapon definition names */
 int viewer_human_start(const char *model);  /* load the human model and build its object; 0 = not drawn */
 void viewer_human_frame(void);              /* draw one frame of the human model */
 int viewer_level_start(const char *script); /* load the level and run its OBJECTS script; 0 = not drawn */
 void viewer_level_frame(void);              /* draw one frame of the level */
+int viewer_vehicle_start(const char *placement); /* place the level's vehicle task; 0 = not drawn */
+void viewer_vehicle_frame(void);                 /* draw one frame of the placed object */
+int viewer_weapon_model_start(void);        /* load the weapon in the human's hand; 0 = not drawn */
+void viewer_weapon_model_frame(void);       /* draw one frame of the held weapon */
 
 #endif

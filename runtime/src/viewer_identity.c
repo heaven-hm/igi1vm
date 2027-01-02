@@ -1,6 +1,7 @@
 /* Game Runtime viewer: the startup identity line.  See
  * runtime/include/viewer_identity.h for the contract. */
 #include "viewer_identity.h"
+#include "runtime_vm.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -31,6 +32,24 @@ static size_t identity_append_shows(char *out, size_t size, size_t used,
 {
     const ViewerPresentation *presentation = config->presentation;
     used = identity_append(out, size, used, " | shows");
+    if (config->vehicle) {
+        used = identity_append(out, size, used, " vehicle placement '%s' level %d",
+                               identity_text(config->model), config->level);
+        if (config->script && config->script[0])
+            used = identity_append(out, size, used, " script '%s'", config->script);
+        return used;
+    }
+    if (presentation->shows_weapon) {
+        const RtVmSection *section = rt_vm_section();
+        int first = section && section->human_view[0] &&
+                    (strcmp(section->human_view, "first") == 0 ||
+                     strcmp(section->human_view, "firstperson") == 0 ||
+                     strcmp(section->human_view, "1") == 0);
+        used = identity_append(out, size, used, " weapon '%s' view %s",
+                               identity_text(section ? section->weapon : ""),
+                               first ? "first" : "third");
+        return used;
+    }
     if (config->human) {
         used = identity_append(out, size, used, " human '%s' view %s anim %d",
                                identity_text(config->model),

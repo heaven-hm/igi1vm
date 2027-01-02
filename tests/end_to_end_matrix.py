@@ -417,8 +417,8 @@ def matrix_ini(m: Matrix) -> None:
 
     rc, out, err = m.cli(["--list-sections", "--ini", ini], cwd=empty)
     count = len([line for line in out.splitlines() if line.strip()])
-    m.add(g, "--list-sections", "rc=0, 17 sections listed (runtime, model, hud, human, viewer, 12 script sections)",
-          f"rc={rc}, sections={count}", rc == 0 and count == 17,
+    m.add(g, "--list-sections", "rc=0, 18 sections listed (runtime, model, hud, human, casing, viewer, 12 script sections)",
+          f"rc={rc}, sections={count}", rc == 0 and count == 18,
           f"igi1vm --list-sections --ini {ini}")
 
     rc, out, err = m.cli(["--list-sections", "--ini", m.work / "no-such.ini"],
@@ -433,14 +433,14 @@ def matrix_ini(m: Matrix) -> None:
                          env={"IGI1VM_INI": str(ini)})
     m.add(g, "--list-sections via IGI1VM_INI", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 17,
+          rc == 0 and len(out.splitlines()) == 18,
           f"IGI1VM_INI={ini} igi1vm --list-sections")
 
     shutil.copyfile(ini, cwd_dir / "igi1vm.ini")
     rc, out, err = m.cli(["--list-sections"], cwd=cwd_dir)
     m.add(g, "--list-sections default igi1vm.ini in cwd", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 17, "cd <dir-with-ini> && igi1vm --list-sections")
+          rc == 0 and len(out.splitlines()) == 18, "cd <dir-with-ini> && igi1vm --list-sections")
 
     script_sections = ["weapon", "player", "ui", "ai", "mission", "sound",
                        "magicobj", "material", "animtrigger", "physicsobj",
@@ -746,9 +746,9 @@ def matrix_ini(m: Matrix) -> None:
           "igi1vm -r --ini edge.ini --section bad-mode")
     rc, out, err = m.cli(["-r", "--ini", edge_ini, "--section", "missing-script"],
                          cwd=empty)
-    m.add(g, "section script missing on disk", "rc=1, cannot-open error",
+    m.add(g, "section script missing on disk", "rc=2, configured game path rejected",
           f"rc={rc}, msg={err.strip().splitlines()[-1][:60] if err.strip() else ''}",
-          rc != 0 and "missing.qvm" in err,
+          rc == 2 and "not an IGI install" in (out + err),
           "igi1vm -r --ini edge.ini --section missing-script")
     rc, out, err = m.cli(["--viewer", "bad-active-when-absent", "--frames", "2",
                           "--game-dir", str(m.game_root), "--ini", edge_ini],

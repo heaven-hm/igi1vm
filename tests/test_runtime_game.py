@@ -73,7 +73,8 @@ def _env(game_dir: Path) -> dict:
 def _run_play(tmp_path: Path, game_dir: Path, ini: Path, shadow: Path | None,
               frames: int = 60, timeout: int = 600):
     args = [str(find_igi1_binary()), str(game_dir), "--viewer", "level3", "--ini", str(ini),
-            "--frames", str(frames), "--capture", str(tmp_path / "play.png"), "--logs"]
+            "--frames", str(frames), "--capture", str(tmp_path / "play.png"), "--logs",
+            "--no-safe-mode"]
     if shadow is not None:
         args += ["--shadow", str(shadow)]
     proc = subprocess.run(args, cwd=tmp_path, env=_env(game_dir), capture_output=True, text=True,

@@ -70,8 +70,10 @@
 static ViewerConfig g_viewer;
 static char g_viewer_model[RT_VM_ASSET_MAX];
 static char g_viewer_sound[RT_VM_ASSET_MAX];
+static char g_viewer_weapon[RT_VM_ASSET_MAX];
 static char g_viewer_message[RT_VM_ASSET_MAX];
 static char g_viewer_hud_weapon[RT_VM_ASSET_MAX];
+static char g_viewer_casing_weapon[RT_VM_ASSET_MAX];
 static char g_viewer_script[RT_VM_CAPTURE_MAX];
 
 /* shim/src/render_gl.c: save the next presented frame as a width x height image
@@ -131,6 +133,7 @@ const ViewerConfig *viewer_config(void)
     g_viewer.hud_ammo = 0;
     g_viewer.hud_mag = 0;
     g_viewer.hud_health = -1;   /* absent: the game's full starting health */
+    g_viewer.casing_weapon = "";
     g_viewer.human = 0;
     g_viewer.human_view_third = 1;
     g_viewer.human_anim = 0;
@@ -138,9 +141,11 @@ const ViewerConfig *viewer_config(void)
     g_viewer.model_dir = "";
     g_viewer.model_file = "";
     g_viewer.sound = "";
+    g_viewer.weapon = "";
     g_viewer.message = "";
     g_viewer.capture = "";
     g_viewer.script = "";
+    g_viewer.vehicle = 0;
     g_viewer.ini_path = rt_vm_ini_path();
     g_viewer.section = runtime_cli_section()[0] ? runtime_cli_section() : "viewer";
     g_viewer.kind_text = section ? section->kind : "";
@@ -154,20 +159,30 @@ const ViewerConfig *viewer_config(void)
         g_viewer.section = section->name;
         if (g_viewer.presentation->shows_hud) {
             g_viewer.hud = 1;
-            snprintf(g_viewer_hud_weapon, sizeof(g_viewer_hud_weapon), "%s", section->hud_weapon);
+            snprintf(g_viewer_hud_weapon, sizeof(g_viewer_hud_weapon), "%s", section->weapon);
             g_viewer.hud_weapon = g_viewer_hud_weapon;
             g_viewer.hud_ammo = section->hud_ammo;
             g_viewer.hud_mag = section->hud_mag;
             g_viewer.hud_health = section->hud_health;
+        }
+        if (g_viewer.presentation->shows_casing) {
+            snprintf(g_viewer_casing_weapon, sizeof(g_viewer_casing_weapon), "%s", section->weapon);
+            g_viewer.casing_weapon = g_viewer_casing_weapon;
         }
         if (g_viewer.presentation->selection == VIEWER_KIND_HUMAN) {
             g_viewer.human = 1;
             g_viewer.human_view_third = viewer_human_view_is_first(section->human_view) ? 0 : 1;
             g_viewer.human_anim = section->human_anim;
         }
+        if (g_viewer.presentation->shows_weapon)
+            g_viewer.human_view_third = viewer_human_view_is_first(section->human_view) ? 0 : 1;
         if (g_viewer.presentation->shows_sound) {
             snprintf(g_viewer_sound, sizeof(g_viewer_sound), "%s", section->asset);
             g_viewer.sound = g_viewer_sound;
+        }
+        if (g_viewer.presentation->shows_weapon || g_viewer.presentation->shows_weapon_sounds) {
+            snprintf(g_viewer_weapon, sizeof(g_viewer_weapon), "%s", section->weapon);
+            g_viewer.weapon = g_viewer_weapon;
         }
         if (g_viewer.presentation->shows_message) {
             snprintf(g_viewer_message, sizeof(g_viewer_message), "%s", section->asset);
@@ -179,9 +194,15 @@ const ViewerConfig *viewer_config(void)
             g_viewer.model_dir = section->model_dir;
             g_viewer.model_file = section->model_file;
         }
-        if (g_viewer.presentation->runs_script) {
+        if (g_viewer.presentation->runs_script ||
+            g_viewer.presentation->selection == VIEWER_KIND_VEHICLE) {
             snprintf(g_viewer_script, sizeof(g_viewer_script), "%s", section->script);
             g_viewer.script = g_viewer_script;
+        }
+        if (g_viewer.presentation->selection == VIEWER_KIND_VEHICLE) {
+            g_viewer.vehicle = 1;
+            snprintf(g_viewer_model, sizeof(g_viewer_model), "%s", section->asset);
+            g_viewer.model = g_viewer_model;
         }
         g_viewer.capture = section->capture;
         if (section->frames > 0)
@@ -228,6 +249,11 @@ __attribute__((weak)) void viewer_hud_frame(void)
 {
 }
 
+__attribute__((weak)) const char *viewer_casing_resolve(void)
+{
+    return "";
+}
+
 __attribute__((weak)) int viewer_human_start(const char *model)
 {
     (void)model;
@@ -235,6 +261,35 @@ __attribute__((weak)) int viewer_human_start(const char *model)
 }
 
 __attribute__((weak)) void viewer_human_frame(void)
+{
+}
+
+__attribute__((weak)) int viewer_level_start(const char *script)
+{
+    (void)script;
+    return 0;
+}
+
+__attribute__((weak)) void viewer_level_frame(void)
+{
+}
+
+__attribute__((weak)) int viewer_vehicle_start(const char *placement)
+{
+    (void)placement;
+    return 0;
+}
+
+__attribute__((weak)) void viewer_vehicle_frame(void)
+{
+}
+
+__attribute__((weak)) int viewer_weapon_model_start(void)
+{
+    return 0;
+}
+
+__attribute__((weak)) void viewer_weapon_model_frame(void)
 {
 }
 
@@ -259,7 +314,8 @@ int rt_viewer_game_start(Ctx *c, uint32_t esp, uint32_t ecx, uint32_t eax, uint6
      * game's own Game_Start body run, so the level, the player's input, the
      * HUD and the game's own config are the real game's. */
     if (presentation->playable) {
-        viewer_print("viewer: kind game -> playable mode (the game's own Game_Start runs)");
+        viewer_print("viewer: kind %s -> %s (the game's own Game_Start runs)", presentation->kind,
+                     presentation->selection == VIEWER_KIND_AI ? "guard AI of the level" : "playable mode");
         return 0;
     }
 
@@ -288,12 +344,12 @@ int rt_viewer_game_start(Ctx *c, uint32_t esp, uint32_t ecx, uint32_t eax, uint6
         unsigned mode_width = 0u, mode_height = 0u;
         if (sscanf(display_override, "%ux%u", &mode_width, &mode_height) == 2 &&
             mode_width >= 320u && mode_height >= 200u) {
-            uint32_t profile = guest_call(c, ADDR_PROFILE_ACTIVE, 0, NULL);
+            uint32_t profile_address = guest_call(c, ADDR_PROFILE_ACTIVE, 0, NULL);
+            GuestPlayerProfile *profile =
+                profile_address ? (GuestPlayerProfile *)igi_ptr((uintptr_t)profile_address) : NULL;
             if (profile) {
-                GuestPlayerProfile *profile_view =
-                    (GuestPlayerProfile *)igi_ptr((uintptr_t)profile);
-                profile_view->gfx.width = (int32_t)mode_width;
-                profile_view->gfx.height = (int32_t)mode_height;
+                profile->gfx.width = (int32_t)mode_width;
+                profile->gfx.height = (int32_t)mode_height;
                 viewer_print("viewer: display mode override %ux%u (IGI_DISPLAY_MODE)",
                              mode_width, mode_height);
             }
@@ -326,15 +382,31 @@ int rt_viewer_game_start(Ctx *c, uint32_t esp, uint32_t ecx, uint32_t eax, uint6
         viewer_print("viewer: script '%s' %s", config->script, ran == 0 ? "ran" : "refused");
     }
 
-    if (config->human) {
+    if (config->vehicle) {
+        int placed = viewer_vehicle_start(config->model);
+        viewer_print("viewer: vehicle placement '%s' %s", config->model,
+                     placed ? "placed" : "not placed");
+    } else if (presentation->shows_weapon) {
+        int loaded = viewer_weapon_model_start();
+        viewer_print("viewer: weapon %s", loaded ? "loaded" : "not loaded");
+    } else if (config->human) {
         int loaded = viewer_human_start(config->model);
         viewer_print("viewer: human '%s' %s (%s person)", config->model, loaded ? "loaded" : "not loaded",
                      config->human_view_third ? "third" : "first");
+    } else if (presentation->shows_casing) {
+        const char *casing_model = viewer_casing_resolve();
+        if (casing_model && casing_model[0]) {
+            int loaded = viewer_model_init(casing_model);
+            viewer_print("viewer: casing model '%s' %s", casing_model, loaded ? "loaded" : "not loaded");
+        }
+    } else if (presentation->selection == VIEWER_KIND_LEVEL) {
+        int loaded = viewer_level_start(config->script);
+        viewer_print("viewer: level %s", loaded ? "loaded" : "not loaded");
     } else if (presentation->shows_scene && config->model && config->model[0]) {
         int loaded = viewer_model_init(config->model);
         viewer_print("viewer: model '%s' %s", config->model, loaded ? "loaded" : "not loaded");
     }
-    if (presentation->shows_sound || presentation->shows_message)
+    if (presentation->shows_sound || presentation->shows_message || presentation->shows_weapon_sounds)
         viewer_features_start();
     if (presentation->shows_hud)
         viewer_hud_start();
@@ -347,11 +419,17 @@ int rt_viewer_game_start(Ctx *c, uint32_t esp, uint32_t ecx, uint32_t eax, uint6
         guest_call(c, ADDR_DISPLAY_CLEAR, 0, NULL);
         if (presentation->shows_hud)
             viewer_hud_frame();
-        if (config->human)
+        if (config->vehicle)
+            viewer_vehicle_frame();
+        else if (presentation->shows_weapon)
+            viewer_weapon_model_frame();
+        else if (config->human)
             viewer_human_frame();
+        else if (presentation->selection == VIEWER_KIND_LEVEL)
+            viewer_level_frame();
         else if (presentation->shows_scene)
             viewer_model_frame();
-        if (presentation->shows_sound || presentation->shows_message)
+        if (presentation->shows_sound || presentation->shows_message || presentation->shows_weapon_sounds)
             viewer_features_frame();
         if (frame == frames - 1 && capture_wanted)
             render_request_capture(config->capture, capture_width, capture_height);

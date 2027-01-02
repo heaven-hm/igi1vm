@@ -25,6 +25,7 @@ pytestmark = pytest.mark.retail
 INI = """\
 ; hermetic runtime sections
 [runtime]
+safe_mode = false
 active = human
 
 [human]
@@ -306,7 +307,7 @@ def test_start_passes_the_shadow_directory_to_the_runtime(tmp_path: Path) -> Non
     shadow.mkdir()
     stub = _write_stub(tmp_path, sleep=0.2)
     proc = _run(tmp_path, ["start", "runtime", "human", "--mode", "game", "--frames", "1",
-                           "--shadow", str(shadow), "--logs"],
+                           "--no-safe-mode", "--shadow", str(shadow), "--logs"],
                 {"IGI1VM_RUNNER": str(stub)})
     assert proc.returncode == 0, proc.stderr
     assert f"shadow: {shadow}" in proc.stdout
@@ -319,7 +320,7 @@ def test_start_passes_the_shadow_directory_to_the_runtime(tmp_path: Path) -> Non
 def test_start_rejects_a_missing_shadow_directory(tmp_path: Path) -> None:
     _write_ini(tmp_path)
     missing = tmp_path / "no-such-shadow"
-    proc = _run(tmp_path, ["start", "runtime", "human", "--mode", "game", "--shadow", str(missing)],
+    proc = _run(tmp_path, ["start", "runtime", "human", "--mode", "game", "--no-safe-mode", "--shadow", str(missing)],
                 {"IGI1VM_RUNNER": "/bin/true"})
     assert proc.returncode == 2
     assert "shadow directory not found" in proc.stderr
@@ -333,7 +334,7 @@ def test_restart_reuses_the_recorded_shadow_directory(tmp_path: Path) -> None:
     stub = _write_stub(tmp_path, sleep=30)
     runner_env = {"IGI1VM_RUNNER": str(stub)}
     try:
-        started = _run(tmp_path, ["start", "runtime", "human", "--mode", "game", "--shadow", str(shadow)],
+        started = _run(tmp_path, ["start", "runtime", "human", "--mode", "game", "--no-safe-mode", "--shadow", str(shadow)],
                        runner_env)
         assert started.returncode == 0, started.stderr
         first_pid = _start_pid(started.stdout)

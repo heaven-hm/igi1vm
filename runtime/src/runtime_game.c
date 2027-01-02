@@ -62,19 +62,20 @@ int rt_game_configure(void)
     const RtVmSection *section = rt_vm_section();
     if (!section) {
         snprintf(g_game_error, sizeof(g_game_error),
-                 "kind = game needs a [<name>] section in igi1vm.ini");
+                 "kind = game or ai needs a [<name>] section in igi1vm.ini");
         return -1;
     }
     if (section->level <= 0) {
         snprintf(g_game_error, sizeof(g_game_error),
-                 "section [%s] kind = game names no mission: add 'level = <n>'", section->name);
+                 "section [%s] kind = %s names no mission: add 'level = <n>'", section->name,
+                 section->kind);
         return -1;
     }
     if (!rt_shadow_configured()) {
         snprintf(g_game_error, sizeof(g_game_error),
-                 "section [%s] kind = game needs a shadow directory (--shadow <dir>): the game "
+                 "section [%s] kind = %s needs a shadow directory (--shadow <dir>): the game "
                  "loads the edited files from there and its own writes land there, never in the "
-                 "game install", section->name);
+                 "game install", section->name, section->kind);
         return -1;
     }
 

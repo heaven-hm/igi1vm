@@ -41,17 +41,15 @@
  * same HUD object's drawing natives directly.
  */
 #include "runtime.h"
-#include "runtime_shadow.h"
+#include "viewer_weapon.h"
 #include "viewer.h"
+#include "viewer_weapon.h"
 #include "igi.h"
 #include "us_guest_types.h"
 
-#include <ctype.h>
-#include <dirent.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdint.h>
-#include <stdlib.h>
 #include <string.h>
 
 /* StatusScreen members (StatusScreen_Create): the 2D scene, the power bar's
@@ -301,28 +299,6 @@ static uint32_t viewer_hud_weapon_icon(int weapon_id)
     }
 }
 
-/* Resolve the section's weapon through the game's own weapon definitions:
- * a numeric value is the weapon id (`WeaponType_Find`), anything else is the
- * weapon's model key (`WeaponType_FindByKey`). */
-static uint32_t viewer_hud_find_weapon(const char *weapon)
-{
-    if (!weapon || !weapon[0])
-        return 0u;
-    int numeric = 1;
-    for (const char *character = weapon; *character; character++) {
-        if (!isdigit((unsigned char)*character)) {
-            numeric = 0;
-            break;
-        }
-    }
-    if (numeric) {
-        uint32_t weapon_id = (uint32_t)atoi(weapon);
-        return viewer_hud_call("WeaponType_Find", 1, &weapon_id);
-    }
-    uint32_t key = scratch_strdup_permanent(weapon);
-    return viewer_hud_call("WeaponType_FindByKey", 1, &key);
-}
-
 /* The name the game's HUD shows for a weapon: the localized resource
  * `weapons_strings_s<id>` when the language resource holds it, else the
  * definition's own display name (Gun_HudHandler's fallback). */
@@ -338,102 +314,6 @@ static uint32_t viewer_hud_weapon_name(const GuestWeaponType *type)
     return (uint32_t)igi_guest_addr((const void *)(type->displayName));
 }
 
-static int viewer_hud_equals_ignore_case(const char *left, const char *right)
-{
-    while (*left && *right) {
-        if (tolower((unsigned char)*left) != tolower((unsigned char)*right))
-            return 0;
-        left++;
-        right++;
-    }
-    return *left == '\0' && *right == '\0';
-}
-
-/* The WEAPONS/<name>/WEAPON.QVM folder name in a script path, or "" when the
- * path names no weapon definition script. */
-static void viewer_hud_weapon_folder_from_path(const char *path, char *folder, size_t folder_size)
-{
-    folder[0] = '\0';
-    if (!path || !path[0] || folder_size == 0)
-        return;
-    const char *segment = path;
-    while (*segment) {
-        const char *slash = strchr(segment, '/');
-        const char *backslash = strchr(segment, '\\');
-        const char *end = slash;
-        if (backslash && (!end || backslash < end))
-            end = backslash;
-        if (!end)
-            end = segment + strlen(segment);
-        size_t length = (size_t)(end - segment);
-        if (length == 7 && strncasecmp(segment, "WEAPONS", 7) == 0 && *end) {
-            const char *name = end + 1;
-            const char *name_end = name;
-            while (*name_end && *name_end != '/' && *name_end != '\\')
-                name_end++;
-            size_t name_length = (size_t)(name_end - name);
-            if (name_length > 0 && name_length < folder_size) {
-                memcpy(folder, name, name_length);
-                folder[name_length] = '\0';
-            }
-            return;
-        }
-        if (!*end)
-            break;
-        segment = end + 1;
-    }
-}
-
-/* The WEAPONS/<name>/WEAPON.QVM staged in the shadow directory is the edited
- * file the run shows; its folder names the weapon definition. */
-static int viewer_hud_weapon_folder_from_shadow(char *folder, size_t folder_size)
-{
-    const char *shadow = rt_shadow_dir();
-    if (!shadow || !shadow[0] || folder_size == 0)
-        return 0;
-    char weapons[RT_SHADOW_PATH_MAX + 16];
-    snprintf(weapons, sizeof(weapons), "%s/WEAPONS", shadow);
-    DIR *directory = opendir(weapons);
-    if (!directory)
-        return 0;
-    int found = 0;
-    struct dirent *entry;
-    while (!found && (entry = readdir(directory)) != NULL) {
-        if (entry->d_name[0] == '.')
-            continue;
-        char script[RT_SHADOW_PATH_MAX + 280];
-        snprintf(script, sizeof(script), "%s/%s/WEAPON.QVM", weapons, entry->d_name);
-        FILE *probe = fopen(script, "rb");
-        if (probe != NULL) {
-            fclose(probe);
-            snprintf(folder, folder_size, "%s", entry->d_name);
-            found = 1;
-        }
-    }
-    closedir(directory);
-    return found;
-}
-
-/* The loaded weapon definition whose DefineWeaponType name is
- * WEAPON_ID_<folder> (the game's own naming for the folder a weapon script
- * lives in). */
-static uint32_t viewer_hud_weapon_from_folder(const char *folder)
-{
-    char wanted[160];
-    snprintf(wanted, sizeof(wanted), "WEAPON_ID_%s", folder);
-    uint32_t count = viewer_hud_call("WeaponType_GetCount", 0, NULL);
-    for (uint32_t index = 0; index < count; index++) {
-        uint32_t index_argument = index;
-        uint32_t entry = viewer_hud_call("WeaponType_Get", 1, &index_argument);
-        if (entry == 0u)
-            continue;
-        const GuestWeaponType *type = (const GuestWeaponType *)igi_ptr((uintptr_t)entry);
-        if (viewer_hud_equals_ignore_case(type->name, wanted))
-            return entry;
-    }
-    return 0u;
-}
-
 void viewer_hud_start(void)
 {
     const ViewerConfig *config = viewer_config();
@@ -447,7 +327,7 @@ void viewer_hud_start(void)
     viewer_hud_call("ComputerRes_Load", 0, NULL);
     /* The weapon definitions the weapon HUD resolves through (the menu flow
      * loads them; the viewer has no flow). */
-    viewer_hud_call("WeaponType_LoadAll", 0, NULL);
+    viewer_weapon_load_all();
 
     /* StatusScreen_New runs the game's own StatusScreen_Create: it loads the
      * STATUSSCREEN sprites (power bar, weapon icons) and creates the HUD's
@@ -464,17 +344,17 @@ void viewer_hud_start(void)
      * definition as WEAPON_ID_<NAME>. */
     uint32_t weapon_type = 0u;
     if (config->hud_weapon && config->hud_weapon[0]) {
-        weapon_type = viewer_hud_find_weapon(config->hud_weapon);
+        weapon_type = viewer_weapon_find(config->hud_weapon);
         if (weapon_type == 0u)
             viewer_hud_log("no weapon definition for '%s' (weapon id or model key)",
                            config->hud_weapon);
     } else {
         char folder[128] = "";
-        viewer_hud_weapon_folder_from_path(config->script, folder, sizeof(folder));
+        viewer_weapon_folder_from_path(config->script, folder, sizeof(folder));
         if (!folder[0])
-            viewer_hud_weapon_folder_from_shadow(folder, sizeof(folder));
+            viewer_weapon_folder_from_shadow(folder, sizeof(folder));
         if (folder[0]) {
-            weapon_type = viewer_hud_weapon_from_folder(folder);
+            weapon_type = viewer_weapon_from_folder(folder);
             if (weapon_type == 0u)
                 viewer_hud_log("no weapon definition loaded for the folder '%s' being run", folder);
         } else {

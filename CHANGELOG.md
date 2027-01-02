@@ -5,7 +5,6 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-
 ### Fixed
 
 - **The viewer says why a model it cannot draw is not drawn.** `005_01_1` is a
@@ -69,6 +68,25 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   captures both views and `tests/test_viewer_human_section.py` pins the
   section's keys and the wiring.
 
+- **Viewer: a level's geometry and the places its OBJECTS script makes
+  (`kind = level`).** The section names the mission (`level`, default 1) and
+  the OBJECTS script it runs (`script`, the file that was selected or edited —
+  resolved through the game's file layer, so the shadow directory's copy is the
+  one loaded; the mission's own `OBJECTS.QVM` only when the section names
+  none). The viewer loads the level the way the game's own level start does
+  and without the mission flow — the terrain (`World_LoadTextures`,
+  `Terrain_Load`), the mission's common and level model containers
+  (`ModelFile_Load`, `Level_SetModels`), the terrain's cull masks
+  (`DynCube_BuildMasks`) and the sprites/textures/definition tables the object
+  create handlers read — then runs the OBJECTS script in the game's script VM
+  (`Level_Load` over a `Level_New` task). Every `Task_New` runs its task type's
+  create handler, the handler registers the object with the loaded world, and
+  the viewport draws the terrain and the places it made. The camera defaults to
+  an overview of the player start (`task id 0`) and the section's own camera
+  keys override it. `tests/test_viewer_level.py` captures the level with its
+  places, then runs again with an edited OBJECTS.QVM in the shadow directory
+  and asserts the frame changes; `tests/test_viewer_section_kinds.py` pins the
+  presentation row.
 - **VM Runtime playable mode (`kind = game`).** A section with `kind = game`
   and `level = 3` boots the real game: the mission goes onto the guest command
   line as the retail `level3` token that `Game_Init` (0x00415B10) parses into

@@ -118,7 +118,7 @@ static int vm_parse_file(FILE *file, const char *path, RtVmSection *sections,
         if (strcmp(key, "kind") == 0)
             snprintf(current->kind, sizeof(current->kind), "%s", value);
         else if (strcmp(key, "weapon") == 0)
-            snprintf(current->hud_weapon, sizeof(current->hud_weapon), "%s", value);
+            snprintf(current->weapon, sizeof(current->weapon), "%s", value);
         else if (strcmp(key, "ammo") == 0)
             current->hud_ammo = atoi(value);
         else if (strcmp(key, "mag") == 0)

@@ -100,6 +100,12 @@
  * game's own model view box does. */
 #define VIEWER_FRAME_DISTANCE_SCALE 1.04
 #define VIEWER_FRAME_FILL 0.9
+/* A model's geometry can reach past its own bound radius enough to fall inside
+ * the renderer's near clip at the radius-derived distance: the AK47 definition's
+ * casing model (113_01_1, bound radius 61.69) is an empty clear colour at 64 and
+ * draws at 250, while the 192.79-radius prop 108_04_1 already draws at 200.  A
+ * floor keeps the smallest models outside the near clip. */
+#define VIEWER_FRAME_MIN_DISTANCE 250.0
 #define VIEWER_FRAME_ELEVATION_DEG 20.0
 /* The renderer drops a model whose eye distance is past its own draw distance:
  * a level mesh of radius 8453 (210_01_1) draws at 6000 and is gone at 8000. */
@@ -418,6 +424,8 @@ static uint32_t viewer_scene_place_camera(const ViewerSceneConfig *config, uint3
 
     if (config->auto_frame) {
         double distance = (double)radius * VIEWER_FRAME_DISTANCE_SCALE;
+        if (distance < VIEWER_FRAME_MIN_DISTANCE)
+            distance = VIEWER_FRAME_MIN_DISTANCE;
         if (distance > VIEWER_FRAME_MAX_DISTANCE)
             distance = VIEWER_FRAME_MAX_DISTANCE;
         const double elevation = VIEWER_FRAME_ELEVATION_DEG * 3.14159265358979323846 / 180.0;

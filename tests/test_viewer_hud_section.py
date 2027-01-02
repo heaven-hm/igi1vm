@@ -53,7 +53,8 @@ def test_the_hud_defaults_come_from_the_game_not_a_placeholder() -> None:
     assert "config->hud_health >= 0 ? config->hud_health : 100" in source, (
         "an absent health must default to the game's full starting health, not 0%"
     )
-    assert "WEAPON_ID_%s" in source, (
+    weapon_source = (ROOT / "runtime/src/viewer_weapon.c").read_text()
+    assert "WEAPON_ID_%s" in weapon_source, (
         "an absent weapon must resolve from the WEAPONS/<name> file being run"
     )
     assert "strcmp(key, \"health\")" not in source
@@ -62,7 +63,7 @@ def test_the_hud_defaults_come_from_the_game_not_a_placeholder() -> None:
 
 def test_the_section_values_reach_the_viewer_configuration() -> None:
     section_header = (ROOT / "runtime/include/runtime_vm.h").read_text()
-    for field in ("hud_weapon", "hud_ammo", "hud_mag", "hud_health"):
+    for field in ("weapon", "hud_ammo", "hud_mag", "hud_health"):
         assert field in section_header, f"RtVmSection does not carry {field}"
     parser = (ROOT / "runtime/src/runtime_vm.c").read_text()
     for key in ("weapon", "ammo", "mag", "health"):
@@ -75,7 +76,7 @@ def test_the_section_values_reach_the_viewer_configuration() -> None:
         "the viewer does not resolve the section kind through the presentation table"
     )
     assert "g_viewer.presentation->shows_hud" in viewer, "the viewer does not recognise the HUD presentation"
-    for field in ("section->hud_weapon", "section->hud_ammo", "section->hud_mag", "section->hud_health"):
+    for field in ("section->weapon", "section->hud_ammo", "section->hud_mag", "section->hud_health"):
         assert field in viewer, f"the viewer drops {field}"
 
 

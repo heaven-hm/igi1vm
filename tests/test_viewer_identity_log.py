@@ -49,11 +49,12 @@ static int emit(const char *ini_path, const char *name, int from_ini)
     config.human = config.presentation->selection == VIEWER_KIND_HUMAN;
     config.human_view_third = strcmp(section->human_view, "first") != 0;
     config.human_anim = section->human_anim;
-    config.hud_weapon = section->hud_weapon;
+    config.hud_weapon = section->weapon;
     config.hud_ammo = section->hud_ammo;
     config.hud_mag = section->hud_mag;
     config.hud_health = section->hud_health;
     config.sound = section->asset;
+    config.weapon = section->weapon;
     config.message = section->asset;
     config.script = section->script;
     config.level = section->level;
@@ -133,6 +134,17 @@ def test_the_line_names_the_file_supplied_section_kind_and_weapon(
     assert "kind hud -> HUD view" in line
     assert "weapon '4' ammo 30 mag 120 health 55" in line
     assert f"identity from {ini} [hud]" in line
+
+
+def test_the_line_names_the_weapon_sound_section_and_its_weapon(
+    identity_binary: Path, tmp_path: Path
+) -> None:
+    ini = tmp_path / "igi1vm.ini"
+    ini.write_text("[ak47]\nkind = weapon\nweapon = 5\n")
+    line = _run(identity_binary, ini, "ak47", "ini")
+    assert "kind weapon -> weapon in hand view" in line
+    assert "shows weapon '5' view third" in line
+    assert f"identity from {ini} [ak47]" in line
 
 
 def test_the_line_names_the_file_supplied_model_source_files(
