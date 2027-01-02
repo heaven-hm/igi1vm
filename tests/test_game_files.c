@@ -271,6 +271,40 @@ int main(void)
         fprintf(stderr, "IGI_GAME_PATH '%s' is not a directory\n", IGI_GAME_PATH);
         return 1;
     }
+
+    /* The retail weapon scripts define the ids and model keys the game's
+       WeaponType_Find and WeaponType_FindByKey use. */
+    static const struct {
+        const char *relative_path;
+        int id;
+        const char *key;
+    } retail_weapons[] = {
+        { "WEAPONS/AK47/WEAPON.QVM", 5, "100_01_1" },
+        { "WEAPONS/M16A2/WEAPON.QVM", 4, "108_01_1" },
+        { "WEAPONS/DESERTEAGLE/WEAPON.QVM", 3, "106_01_1" },
+    };
+    for (size_t index = 0;
+         index < sizeof retail_weapons / sizeof retail_weapons[0]; index++) {
+        char weapon_path[2048];
+        snprintf(weapon_path, sizeof weapon_path, "%s/%s", IGI_GAME_PATH,
+                 retail_weapons[index].relative_path);
+        igi1vm_weapon_info weapon;
+        char weapon_error[512] = "";
+        if (igi1vm_resolve_weapon_id(weapon_path, &weapon, weapon_error,
+                                     sizeof weapon_error) != IGI1VM_OK) {
+            fprintf(stderr, "FAIL: %s: weapon resolver: %s\n", weapon_path,
+                    weapon_error);
+            return 1;
+        }
+        if (weapon.id != retail_weapons[index].id ||
+            strcmp(weapon.key, retail_weapons[index].key) != 0) {
+            fprintf(stderr, "FAIL: %s: resolved id %d key '%s'\n", weapon_path,
+                    (int)weapon.id, weapon.key);
+            return 1;
+        }
+        printf("PASS %s -> weapon id %d key %s\n", weapon_path,
+               (int)weapon.id, weapon.key);
+    }
     char scratch_dir[128];
     snprintf(scratch_dir, sizeof scratch_dir, "/tmp/igi1vm-game-tests-%ld",
              (long)getpid());

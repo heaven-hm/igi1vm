@@ -87,6 +87,13 @@ static int compile_qsc_on_guest_stack(void *argument)
         replace_extension(request->input_qsc_path, ".qvm", output_path,
                           sizeof output_path);
 
+    if (!output_file_is_writable(output_path, request->error_message,
+                                 request->error_message_size)) {
+        free(source);
+        request->status = IGI1VM_ERROR_IO;
+        return 0;
+    }
+
     char assembly_path[1024];
     snprintf(assembly_path, sizeof assembly_path, "%s.qas", output_path);
 

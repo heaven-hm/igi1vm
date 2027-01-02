@@ -185,6 +185,12 @@ static int compile_on_guest_stack(void *argument)
         replace_extension(request->input_text_path, ".qvm", output_path,
                           sizeof output_path);
 
+    if (!output_file_is_writable(output_path, request->error_message,
+                                 request->error_message_size)) {
+        request->status = IGI1VM_ERROR_IO;
+        return 0;
+    }
+
     char input_game_path[1024];
     char output_game_path[1024];
     game_path(request->input_text_path, input_game_path, sizeof input_game_path);
