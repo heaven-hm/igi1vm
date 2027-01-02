@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "igi1vm.h"
+#include "igi1vm_ini.h"
 #include "gtk_document.h"
 #include "runtime_view.h"
 #include "script_types.h"
@@ -511,6 +512,15 @@ int main(int argc, char **argv)
     char rt_ak47[IGI_GTK_PATH_CHARS];
     snprintf(rt_ak47, sizeof(rt_ak47), "%s/WEAPONS/AK47", rt_game_dir);
     mkdir(rt_ak47, 0700);
+    char rt_missions[IGI_GTK_PATH_CHARS];
+    snprintf(rt_missions, sizeof(rt_missions), "%s/MISSIONS", rt_game_dir);
+    mkdir(rt_missions, 0700);
+    char rt_common[IGI_GTK_PATH_CHARS];
+    snprintf(rt_common, sizeof(rt_common), "%s/COMMON", rt_game_dir);
+    mkdir(rt_common, 0700);
+    char rt_exe[IGI_GTK_PATH_CHARS];
+    snprintf(rt_exe, sizeof(rt_exe), "%s/IGI.EXE", rt_game_dir);
+    write_text(rt_exe, "MZ");
     write_text(rt_compiled, "LOOP-COMPILED-IMAGE");
     setenv("IGI_GAME_PATH", rt_game_dir, 1);
     char rt_dir[IGI_GTK_PATH_CHARS] = "";
@@ -519,6 +529,68 @@ int main(int argc, char **argv)
                                sizeof(rt_message)) == 1 &&
               strcmp(rt_dir, rt_game_dir) == 0,
           "the game folder resolves from IGI_GAME_PATH");
+
+    /* The [runtime] game_path setting wins over the environment, persists in
+     * the ini, and a folder without the game is reported, not used. */
+    char rt_setting_ini[IGI_GTK_PATH_CHARS];
+    snprintf(rt_setting_ini, sizeof(rt_setting_ini),
+             "/tmp/igi1vm_gtk_setting_game.ini");
+    remove(rt_setting_ini);
+    CHECK(igi1vm_settings_set_game_path(rt_setting_ini, rt_game_dir, rt_message,
+                                        sizeof(rt_message)) == 1,
+          "a valid IGI folder is accepted as the game path setting");
+    char rt_saved[IGI_GTK_PATH_CHARS] = "";
+    CHECK(igi1vm_settings_read_value(rt_setting_ini, "runtime", "game_path",
+                                     rt_saved, sizeof(rt_saved)) == 1 &&
+              strcmp(rt_saved, rt_game_dir) == 0,
+          "the game path setting persists in igi1vm.ini");
+    CHECK(igi1vm_settings_set_game_path(rt_setting_ini, "/tmp", rt_message,
+                                        sizeof(rt_message)) == 0 &&
+              strstr(rt_message, "IGI.EXE") != NULL,
+          "a folder without IGI.EXE is refused with a clear reason");
+    CHECK(igi1vm_settings_read_value(rt_setting_ini, "runtime", "game_path",
+                                     rt_saved, sizeof(rt_saved)) == 1 &&
+              strcmp(rt_saved, rt_game_dir) == 0,
+          "a refused folder leaves the saved setting untouched");
+
+    char rt_other_dir[IGI_GTK_PATH_CHARS];
+    snprintf(rt_other_dir, sizeof(rt_other_dir), "/tmp/igi1vm_gtk_other_game");
+    mkdir(rt_other_dir, 0700);
+    char rt_other_weapons[IGI_GTK_PATH_CHARS];
+    snprintf(rt_other_weapons, sizeof(rt_other_weapons), "%s/WEAPONS",
+             rt_other_dir);
+    mkdir(rt_other_weapons, 0700);
+    char rt_other_missions[IGI_GTK_PATH_CHARS];
+    snprintf(rt_other_missions, sizeof(rt_other_missions), "%s/MISSIONS",
+             rt_other_dir);
+    mkdir(rt_other_missions, 0700);
+    char rt_other_common[IGI_GTK_PATH_CHARS];
+    snprintf(rt_other_common, sizeof(rt_other_common), "%s/COMMON",
+             rt_other_dir);
+    mkdir(rt_other_common, 0700);
+    char rt_other_exe[IGI_GTK_PATH_CHARS];
+    snprintf(rt_other_exe, sizeof(rt_other_exe), "%s/IGI.EXE", rt_other_dir);
+    write_text(rt_other_exe, "MZ");
+    setenv("IGI_GAME_PATH", rt_other_dir, 1);
+    rt_dir[0] = '\0';
+    CHECK(igi_runtime_game_dir(rt_setting_ini, rt_dir, sizeof(rt_dir),
+                               rt_message, sizeof(rt_message)) == 1 &&
+              strcmp(rt_dir, rt_game_dir) == 0,
+          "the ini game_path setting resolves ahead of IGI_GAME_PATH");
+    write_text(rt_setting_ini, "[runtime]\ngame_path = /tmp\n");
+    rt_dir[0] = '\0';
+    rt_message[0] = '\0';
+    CHECK(igi_runtime_game_dir(rt_setting_ini, rt_dir, sizeof(rt_dir),
+                               rt_message, sizeof(rt_message)) == 0 &&
+              strstr(rt_message, "IGI.EXE") != NULL,
+          "a configured folder that is not an IGI install is reported, not replaced by the environment");
+    remove(rt_setting_ini);
+    remove(rt_other_exe);
+    rmdir(rt_other_common);
+    rmdir(rt_other_missions);
+    rmdir(rt_other_weapons);
+    rmdir(rt_other_dir);
+    setenv("IGI_GAME_PATH", rt_game_dir, 1);
     char rt_shadow[IGI_GTK_PATH_CHARS];
     CHECK(igi_runtime_make_shadow(rt_shadow, sizeof(rt_shadow)) == 1,
           "a shadow directory can be created");
@@ -561,6 +633,9 @@ int main(int argc, char **argv)
     rmdir(rt_shadow);
     rmdir(rt_ak47);
     rmdir(rt_weapons);
+    rmdir(rt_missions);
+    rmdir(rt_common);
+    remove(rt_exe);
     rmdir(rt_game_dir);
 
     /* Section kinds: the catalog lists every kind the runtime knows, and a
@@ -1277,6 +1352,17 @@ int main(int argc, char **argv)
         const char *play_pid = "/tmp/igi1vm_playable_pid.txt";
         const char *play_shot = "/tmp/igi1vm_playable_shot.png";
         mkdir(play_game_dir, 0700);
+        {
+            char folder[IGI_GTK_PATH_CHARS];
+            snprintf(folder, sizeof(folder), "%s/WEAPONS", play_game_dir);
+            mkdir(folder, 0700);
+            snprintf(folder, sizeof(folder), "%s/MISSIONS", play_game_dir);
+            mkdir(folder, 0700);
+            snprintf(folder, sizeof(folder), "%s/COMMON", play_game_dir);
+            mkdir(folder, 0700);
+            snprintf(folder, sizeof(folder), "%s/IGI.EXE", play_game_dir);
+            write_text(folder, "MZ");
+        }
         remove(play_script);
         remove(play_ini);
         remove(play_fake);
@@ -1374,7 +1460,145 @@ int main(int argc, char **argv)
         remove(play_args);
         remove(play_pid);
         remove(play_shot);
+        {
+            char folder[IGI_GTK_PATH_CHARS];
+            snprintf(folder, sizeof(folder), "%s/IGI.EXE", play_game_dir);
+            remove(folder);
+            snprintf(folder, sizeof(folder), "%s/WEAPONS", play_game_dir);
+            rmdir(folder);
+            snprintf(folder, sizeof(folder), "%s/MISSIONS", play_game_dir);
+            rmdir(folder);
+            snprintf(folder, sizeof(folder), "%s/COMMON", play_game_dir);
+            rmdir(folder);
+        }
         rmdir(play_game_dir);
+    }
+
+    /* The CLI saves the setting and the GUI, started with no environment
+     * variable, draws the runtime from it after a restart. */
+    if (access(gui_path, X_OK) == 0) {
+        const char *setting_dir = "/tmp/igi1vm_setting_game";
+        const char *setting_ini = "/tmp/igi1vm_setting_game.ini";
+        const char *setting_script = "/tmp/igi1vm_setting_game/config.qas";
+        const char *setting_shot = "/tmp/igi1vm_setting_shot.png";
+        const char *setting_fake = "/tmp/igi1vm_setting_runtime.sh";
+        const char *setting_args = "/tmp/igi1vm_setting_args.txt";
+        const char *setting_out = "/tmp/igi1vm_setting_out.txt";
+        char cli_path[IGI_GTK_PATH_CHARS];
+        snprintf(cli_path, sizeof(cli_path), "%s", gui_path);
+        {
+            char *tail = strstr(cli_path, "igi1vm-gui");
+            if (tail != NULL)
+                snprintf(tail, (size_t)(cli_path + sizeof(cli_path) - tail),
+                         "igi1vm");
+        }
+        char folder[IGI_GTK_PATH_CHARS];
+        mkdir(setting_dir, 0700);
+        snprintf(folder, sizeof(folder), "%s/WEAPONS", setting_dir);
+        mkdir(folder, 0700);
+        snprintf(folder, sizeof(folder), "%s/MISSIONS", setting_dir);
+        mkdir(folder, 0700);
+        snprintf(folder, sizeof(folder), "%s/COMMON", setting_dir);
+        mkdir(folder, 0700);
+        snprintf(folder, sizeof(folder), "%s/IGI.EXE", setting_dir);
+        write_text(folder, "MZ");
+        write_text(setting_script, "PUSH 1\nPOP\nBRK\n");
+        write_text(setting_ini, "[viewer]\nkind = script\n");
+        remove(setting_args);
+        remove(setting_out);
+        remove(setting_shot);
+        remove(setting_args);
+        remove(setting_ini);
+        write_text(setting_ini, "[viewer]\nkind = script\n");
+        snprintf(gui_command, sizeof(gui_command),
+                 "env -u IGI_GAME_PATH -u IGI_DIR -u IGI_PATH '%s' settings "
+                 "game-path '%s' --ini '%s' > '%s' 2>&1",
+                 cli_path, setting_dir, setting_ini, setting_out);
+        int status = system(gui_command);
+        char *cli_text = read_text(setting_out);
+        CHECK(status == 0 && cli_text != NULL &&
+                  strstr(cli_text, "game path set to") != NULL &&
+                  strstr(cli_text, setting_dir) != NULL,
+              "the CLI validates and saves the game path setting");
+        free(cli_text);
+        snprintf(gui_command, sizeof(gui_command),
+                 "env -u IGI_GAME_PATH -u IGI_DIR -u IGI_PATH '%s' settings show "
+                 "--ini '%s' > '%s' 2>&1",
+                 cli_path, setting_ini, setting_out);
+        status = system(gui_command);
+        cli_text = read_text(setting_out);
+        CHECK(status == 0 && cli_text != NULL &&
+                  strstr(cli_text, setting_dir) != NULL,
+              "the CLI shows the saved and resolved game path");
+        free(cli_text);
+        snprintf(gui_command, sizeof(gui_command),
+                 "env -u IGI_GAME_PATH -u IGI_DIR -u IGI_PATH '%s' settings "
+                 "game-path /tmp --ini '%s' > '%s' 2>&1",
+                 cli_path, setting_ini, setting_out);
+        status = system(gui_command);
+        char saved_setting[IGI_GTK_PATH_CHARS] = "";
+        CHECK(status != 0 &&
+                  igi_gtk_settings_read_value(setting_ini, "runtime", "game_path",
+                                              saved_setting,
+                                              sizeof(saved_setting)) == 1 &&
+                  strcmp(saved_setting, setting_dir) == 0,
+              "the CLI refuses a folder without the game and keeps the saved setting");
+        write_text(setting_fake,
+                   "#!/bin/sh\necho \"$@\" > /tmp/igi1vm_setting_args.txt\n"
+                   "exit 0\n");
+        chmod(setting_fake, 0755);
+        snprintf(gui_command, sizeof(gui_command),
+                 "env -u IGI_GAME_PATH -u IGI_DIR -u IGI_PATH "
+                 "IGI1VM_RUNTIME='%s' IGI1VM_INI='%s' GTK_A11Y=none '%s' '%s' "
+                 "--script-type script --actions vm-start --frames 20 "
+                 "--dump-output-at 5 --shot '%s' > '%s' 2>&1",
+                 setting_fake, setting_ini, gui_path, setting_script,
+                 setting_shot, setting_out);
+        status = system(gui_command);
+        char *runtime_args = read_text(setting_args);
+        char *gui_text = read_text(setting_out);
+        CHECK(status == 0 && runtime_args != NULL &&
+                  strstr(runtime_args, "--game-dir") != NULL &&
+                  strstr(runtime_args, setting_dir) != NULL,
+              "the GUI draws the runtime from the saved setting after a restart with no env var");
+        CHECK(gui_text != NULL &&
+                  strstr(gui_text, "runtime: game path") != NULL &&
+                  strstr(gui_text, setting_dir) != NULL,
+              "the VM run reports the resolved game path");
+        free(runtime_args);
+        free(gui_text);
+        write_text(setting_args, "");
+        remove(setting_args);
+        snprintf(gui_command, sizeof(gui_command),
+                 "env -u IGI_GAME_PATH -u IGI_DIR -u IGI_PATH "
+                 "IGI1VM_RUNTIME='%s' IGI1VM_INI='%s' GTK_A11Y=none '%s' '%s' "
+                 "--script-type script --console 'start runtime console' "
+                 "--frames 20 --shot '%s' > '%s' 2>&1",
+                 setting_fake, setting_ini, gui_path, setting_script,
+                 setting_shot, setting_out);
+        status = system(gui_command);
+        runtime_args = read_text(setting_args);
+        CHECK(status == 0 && runtime_args != NULL &&
+                  strstr(runtime_args, "--mode console") != NULL &&
+                  strstr(runtime_args, "--game-dir") != NULL &&
+                  strstr(runtime_args, setting_dir) != NULL,
+              "a console run takes the game path from the saved setting with no env var");
+        free(runtime_args);
+        remove(setting_fake);
+        remove(setting_args);
+        remove(setting_out);
+        remove(setting_shot);
+        remove(setting_script);
+        remove(setting_ini);
+        snprintf(folder, sizeof(folder), "%s/IGI.EXE", setting_dir);
+        remove(folder);
+        snprintf(folder, sizeof(folder), "%s/WEAPONS", setting_dir);
+        rmdir(folder);
+        snprintf(folder, sizeof(folder), "%s/MISSIONS", setting_dir);
+        rmdir(folder);
+        snprintf(folder, sizeof(folder), "%s/COMMON", setting_dir);
+        rmdir(folder);
+        rmdir(setting_dir);
     }
 
     unsetenv("IGI1VM_INI");

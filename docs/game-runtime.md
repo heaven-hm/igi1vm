@@ -21,11 +21,15 @@ The VM Runtime has two modes: `console` (no UI window, logs only) and `game`
 detached; `--logs` follows its log.
 
 ```sh
+# Save the game path once (setting, not an environment variable)
+igi1vm settings game-path ~/Downloads/IGI
+igi1vm settings show
+
 # Start the viewer's section in console mode; --logs follows the runtime log
-igi1vm start runtime model --mode console --frames 30 --logs --game-dir ~/Downloads/IGI
+igi1vm start runtime model --mode console --frames 30 --logs
 
 # Start it with the game window instead
-igi1vm start runtime model --mode game --game-dir ~/Downloads/IGI
+igi1vm start runtime model --mode game
 
 # Lifecycle of a running instance
 igi1vm ps
@@ -43,6 +47,10 @@ igi1vm --viewer model --frames 30 --capture shot.png --game-dir ~/Downloads/IGI
 
 The shipped viewer sections carry only their `kind` (and a description); the
 game's own definitions supply the model, weapon and HUD values at run time.
+Every command resolves the game folder from the `[runtime] game_path` setting
+first and only then from `IGI_GAME_PATH`; an explicit `--game-dir` overrides
+both. A configured folder that is not an IGI install is reported instead of
+failing later.
 
 ## Model packs (a `.mtp` and an edited copy)
 

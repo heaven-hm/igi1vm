@@ -75,7 +75,16 @@ blank screen.
 
 ## Settings
 
-**Settings** (Ctrl+,) lists every VM Runtime section kind (`model`, `human`,
+**Settings** (Ctrl+,) starts with the **Game path** setting: the Project I.G.I.
+install folder every runtime kind, script section and console run uses. Type a
+folder or press **Browse...** to choose one; the folder is validated (it must
+contain `IGI.EXE` with the `WEAPONS`, `MISSIONS` and `COMMON` game folders) and
+saved to `[runtime] game_path` in `igi1vm.ini` as soon as it is accepted. A
+wrong folder is refused with the reason in the dialog, and the current resolved
+path is shown below the field and in the OUTPUT line when the VM runs. The
+setting survives a restart and the environment variable is not needed.
+
+**Settings** also lists every VM Runtime section kind (`model`, `human`,
 `hud`, `sound`, `script`, `status`, `game`) with the section that carries it,
 and **Switch to [section]** / **Add section** switches `[runtime] active` to
 that section, adding `[<kind>]` with `kind = <kind>` when none exists. A
