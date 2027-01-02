@@ -27,12 +27,14 @@ runtime through libunicorn.
 
 - [Overview](#overview)
 - [Features](#features)
+- [Languages](#languages)
 - [Install and Build](#install-and-build)
 - [Usage](#usage)
 - [How It Works](#how-it-works)
 - [VM Specification](#specification)
 - [Verification](#verification)
 - [GUI](#gui)
+- [Branches](#branches)
 - [License](#license)
 
 <a id="features"></a>
@@ -54,32 +56,65 @@ runtime through libunicorn.
 | **Stub-native sandbox** | `--mode stub` resolves every script identifier to a recording stub and logs each call with evaluated arguments; VM-level verification only. |
 | **GTK4 virtual machine** | **Project IGI - VM**, a GTK4 + GtkSourceView window that loads and runs the original recovered source through the game's own code: script view with syntax highlighting, compile QSC, decompile, find/replace, OUTPUT log, VM inspector and opcodes, the VM menu with live session controls, the live VM Runtime screen, and settings persisted in `igi1vm.ini`. |
 
+<a id="languages"></a>
+
+## 🧩 Languages
+
+| Part | Language | Compiled with |
+| --- | --- | --- |
+| GUI — **Project IGI - VM** (`gui/`, the GTK4 + GtkSourceView window) | C-Plus (C+) | C-Plus 0.5.0 compiler |
+| Core VM, CLI, host shim and tests (`recovered/`, `src/`, `shim/`, `tests/`) | C (C11 / decompiled C) | C-Plus 0.5.0 compiler in `--legacy-c` mode |
+| Game Runtime engine (`extern/igi-engine`, upstream submodule) | C11 | system C compiler (`ENGINE_CC`, default `cc`) |
+
+The GUI is written in the C-Plus language (C+), so it is built with the
+C-Plus 0.5.0 compiler. The core library, the CLI and the test binaries are C;
+they are compiled with the same C-Plus 0.5.0 compiler, which preserves the C
+ABI.
+
 <a id="install-and-build"></a>
 
 ## 🔧 Install and Build
 
-Requirements: the **C-Plus 0.5.0** compiler, libunicorn for the hybrid runtime
-(`brew install unicorn`), and, for the **Project IGI - VM** GTK4 window, GTK4 and
-GtkSourceView5 (`brew install gtk4 gtksourceview`). The one `igi1vm` binary
-also carries the VM Runtime: the engine submodule (`extern/igi-engine` →
-`heaven-hm/project-igi-reversed`) needs SDL2 (`brew install sdl2`) and the
-system C compiler. The recovered VM runtime and the GUI are compiled with the
-C-Plus compiler. On macOS/arm64 the recovered sources compile at `-O0` to
-preserve the decompiled frame layout.
+### Build requirements
+
+- **C-Plus 0.5.0 compiler and its SDK.** Download
+  [`cplus-sdk-0.5.0.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-sdk-0.5.0.zip)
+  from the release assets and extract it. The compiler (`bin/c+`) is inside the
+  SDK archive — there is no separate compiler download. `build.sh` checks that
+  the compiler reports 0.5.0 and stops otherwise; it never falls back to the
+  system compiler.
+- **libunicorn** for the hybrid runtime (`brew install unicorn`).
+- **GTK4 and GtkSourceView 5** for the **Project IGI - VM** window
+  (`brew install gtk4 gtksourceview`); set `IGI1VM_SKIP_GUI=1` to build only
+  the core, CLI and tests.
+- **SDL2** for the Game Runtime engine (`brew install sdl2`), plus the system
+  C compiler for that upstream C11 submodule.
+- **US retail `IGI.EXE`** at build time, because the dispatch table and guest
+  data are generated from it (`$IGI1VM_RETAIL_EXE` or `~/Downloads/IGI/IGI.EXE`).
+
+On macOS/arm64 the recovered sources compile at `-O0` to preserve the
+decompiled frame layout.
+
+Exact steps:
 
 ```sh
-git clone --recurse-submodules https://github.com/heaven-hm/igi1vm.git
-cd igi1vm
+# 1. Download and extract the C-Plus 0.5.0 compiler + SDK from the release
+curl -LO https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-sdk-0.5.0.zip
+unzip cplus-sdk-0.5.0.zip
 
-CPLUS_SDK=/path/to/cplus-sdk-0.5.0 ./build.sh   # builds build/igi1vm and build/igi1vm-gui
+# 2. Clone the project with its engine submodule
+git clone --recurse-submodules https://github.com/heaven-hm/project-igi-vm.git
+cd project-igi-vm
+
+# 3. Build with the extracted SDK (builds build/igi1vm, build/igi1vm-gui and the tests)
+CPLUS_SDK="$PWD/../cplus-sdk-0.5.0" ./build.sh
 
 ./build/igi1vm -v
 ```
 
-`build.sh` locates the compiler through `CPLUS_SDK` (an installed C-Plus 0.5.0
-SDK) or `CPLUS_BIN` (a `c+` binary), defaulting to
-`~/.capy/work/cplus-sdk-0.5.0`. If the compiler is missing or reports a version
-other than 0.5.0 the build stops — it never falls back to the system compiler.
+`build.sh` locates the compiler through `CPLUS_SDK` (an extracted C-Plus 0.5.0
+SDK directory) or `CPLUS_BIN` (a `c+` binary), defaulting to
+`~/.capy/work/cplus-sdk-0.5.0`.
 
 The recovered natives are decompiled C and compile in C-Plus's legacy-C mode
 with the code-generation flags the recovery was written for; the GUI
@@ -164,11 +199,17 @@ to C callers as `igi1vm_decompile_qsc` and `igi1vm_compile_qsc` in
 
 The same binary runs the VM Runtime viewer — a visual runtime that shows the
 one thing a section names (a model, a sound or a status message) in the game's
-own renderer; it never boots a level or starts a mission. The sections live in
-the same `igi1vm.ini`: a block with a `kind`; the target (asset, weapon,
-script) comes from the run or from the game's own definitions, never from a
-section default. The GUI builds the `[viewer]` section from the compiled
-script; a CLI run names the section it runs.
+own renderer; a viewer section never boots a level or starts a mission. The
+sections live in the same `igi1vm.ini`: a block with a `kind`; the target
+(asset, weapon, script) comes from the run or from the game's own definitions,
+never from a section default. The GUI builds the `[viewer]` section from the
+compiled script; a CLI run names the section it runs.
+
+A section with `kind = game` is the **playable mode**: the real game on the
+section's `level`, with its own 30 FPS loop, input and HUD, and a shadow folder
+holding the edited files the game loads. The GUI's Script Type `Game` starts it
+and Start VM gives it no frame or time budget — it stays up until Stop is
+pressed or the window closes. Only a viewer section is a bounded capture run.
 
 ```sh
 # Start the viewer's section detached; --logs follows the runtime log
@@ -389,6 +430,21 @@ EOF
 # -> viewer-hud: ... weapon 3 'DEagle' clip ... ammo ... ; hud.png shows that weapon
 ```
 
+The id can also come from the image itself: pass a compiled weapon image with
+`--script` and the shared resolver supplies its `DefineWeaponType` weapon id,
+with no `weapon` key in the ini:
+
+```sh
+cat > hud.ini <<'EOF'
+[hud]
+kind = hud
+EOF
+./build/igi1vm --viewer hud --ini hud.ini --game-dir ~/Downloads/IGI \
+    --script WEAPONS/M16A2/WEAPON.QVM --frames 2 --logs
+# -> viewer-hud: ... weapon 4 'M16 A2' ...
+# AK47 resolves 5 and DESERTEAGLE resolves 3 the same way
+```
+
 
 ```sh
 ./build/igi1vm-gui                                    # open the window
@@ -495,6 +551,15 @@ byte-identically.
 model where one exists; with `--oracle-cases N` it also runs the same code
 through the retail `Qvm_Run` in Unicorn and compares pc, sp, error code, stack
 values and stack types. `--seed` makes every sweep reproducible.
+
+<a id="branches"></a>
+
+## 🌿 Branches
+
+| Branch | Purpose |
+| --- | --- |
+| `main` | The stable VM tree |
+| `develop` | The latest updated work |
 
 <a id="license"></a>
 

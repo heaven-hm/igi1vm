@@ -5,10 +5,12 @@
  * content sniffing, QSC compile, QVM decompile, theme persistence and the
  * status-bar text) so the editor behaviour is verified without a display.
  */
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "igi1vm.h"
@@ -838,6 +840,117 @@ int main(int argc, char **argv)
     }
     remove(console_out);
     remove(console_shot);
+    /* Playable kind: Start VM launches the real game with no frame or time
+     * budget and no capture, and the run stays up until the window closes.
+     * A fake runtime records its own argv and stays alive until killed. */
+    if (access(gui_path, X_OK) == 0) {
+        const char *play_game_dir = "/tmp/igi1vm_playable_game";
+        const char *play_script = "/tmp/igi1vm_playable_game/game_playable.qas";
+        const char *play_ini = "/tmp/igi1vm_playable.ini";
+        const char *play_fake = "/tmp/igi1vm_playable_runtime.sh";
+        const char *play_args = "/tmp/igi1vm_playable_args.txt";
+        const char *play_pid = "/tmp/igi1vm_playable_pid.txt";
+        const char *play_shot = "/tmp/igi1vm_playable_shot.png";
+        mkdir(play_game_dir, 0700);
+        remove(play_script);
+        remove(play_ini);
+        remove(play_fake);
+        remove(play_args);
+        remove(play_pid);
+        remove(play_shot);
+        write_text(play_script, "PUSH 1\nPOP\nBRK\n");
+        write_text(play_ini,
+                   "[viewer]\nkind = script\nframes = 5\nseconds = 0\n"
+                   "capture = /tmp/igi1vm_playable_old.png\n\n"
+                   "[runtime]\ngame_path = ${IGI_GAME_PATH}\n");
+        write_text(play_fake,
+                   "#!/bin/sh\n"
+                   "printf '%s\\n' \"$@\" > /tmp/igi1vm_playable_args.txt\n"
+                   "echo $$ > /tmp/igi1vm_playable_pid.txt\n"
+                   "trap 'exit 0' TERM\n"
+                   "while :; do sleep 1; done\n");
+        chmod(play_fake, 0755);
+        pid_t gui_pid = fork();
+        if (gui_pid == 0) {
+            setenv("GTK_A11Y", "none", 1);
+            setenv("IGI1VM_RUNTIME", play_fake, 1);
+            setenv("IGI1VM_INI", play_ini, 1);
+            setenv("IGI_GAME_PATH", play_game_dir, 1);
+            execl(gui_path, gui_path, play_script, "--actions", "run",
+                  "--shot", play_shot, "--frames", "60", (char *)NULL);
+            _exit(127);
+        }
+        int alive_mid = 0;
+        int recorded = 0;
+        char *args_text = NULL;
+        for (int wait_step = 0; wait_step < 30; wait_step++) {
+            usleep(100000);
+            if (args_text == NULL)
+                args_text = read_text(play_args);
+            if (wait_step >= 10 && args_text != NULL) {
+                char *pid_text = read_text(play_pid);
+                if (pid_text != NULL) {
+                    long runtime_pid = atol(pid_text);
+                    alive_mid = runtime_pid > 0 && kill((pid_t)runtime_pid, 0) == 0;
+                    free(pid_text);
+                    recorded = 1;
+                }
+                break;
+            }
+        }
+        CHECK(recorded && args_text != NULL, "the playable runtime was started");
+        CHECK(args_text != NULL && strstr(args_text, "--viewer") != NULL,
+              "the playable runtime gets the viewer section");
+        CHECK(args_text != NULL && strstr(args_text, "--frames") == NULL,
+              "the playable runtime passes no frame budget");
+        CHECK(args_text != NULL && strstr(args_text, "--capture") == NULL,
+              "the playable runtime passes no capture");
+        CHECK(alive_mid, "the playable runtime is still running while the VM is up");
+        int gui_status = 0;
+        for (int wait_step = 0; wait_step < 100; wait_step++) {
+            if (waitpid(gui_pid, &gui_status, WNOHANG) == gui_pid)
+                break;
+            usleep(100000);
+        }
+        CHECK(WIFEXITED(gui_status) && WEXITSTATUS(gui_status) == 0,
+              "the GUI exits cleanly after the playable run");
+        int child_gone = 0;
+        for (int wait_step = 0; wait_step < 30 && !child_gone; wait_step++) {
+            char *pid_text = read_text(play_pid);
+            long runtime_pid = pid_text != NULL ? atol(pid_text) : 0;
+            free(pid_text);
+            if (runtime_pid > 0 && kill((pid_t)runtime_pid, 0) != 0)
+                child_gone = 1;
+            else
+                usleep(100000);
+        }
+        CHECK(child_gone, "closing the GUI window ends the playable runtime");
+        char saved_value[IGI_GTK_INI_VALUE_CHARS] = "";
+        CHECK(igi_gtk_settings_read_value(play_ini, "viewer", "frames", saved_value,
+                                          sizeof(saved_value)) == 1 &&
+              strcmp(saved_value, "0") == 0,
+              "Start VM writes a zero frame budget for the playable kind");
+        CHECK(igi_gtk_settings_read_value(play_ini, "viewer", "seconds", saved_value,
+                                          sizeof(saved_value)) == 1 &&
+              strcmp(saved_value, "0") == 0,
+              "Start VM writes a zero time budget for the playable kind");
+        CHECK(igi_gtk_settings_read_value(play_ini, "viewer", "level", saved_value,
+                                          sizeof(saved_value)) == 1 &&
+              strcmp(saved_value, "1") == 0,
+              "Start VM gives the playable section a mission");
+        CHECK(igi_gtk_settings_read_value(play_ini, "viewer", "capture", saved_value,
+                                          sizeof(saved_value)) == 0 ||
+              saved_value[0] == '\0',
+              "Start VM clears the playable section's capture");
+        free(args_text);
+        remove(play_script);
+        remove(play_ini);
+        remove(play_fake);
+        remove(play_args);
+        remove(play_pid);
+        remove(play_shot);
+        rmdir(play_game_dir);
+    }
 
     unsetenv("IGI1VM_INI");
     remove(qsc_path);
