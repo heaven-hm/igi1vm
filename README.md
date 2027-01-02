@@ -15,8 +15,8 @@
 The **IGI Virtual Machine** is the runtime system for Project I.G.I. (2000)
 QVM scripts. It opens QVM files so you can view them, manipulate them in the
 built-in editor, and run them on the recovered IGI VM. It also ships the
-**Game Runtime**, which shows your edits in the game quickly — a model, HUD,
-sound, status message or the playable game — without running the full game.
+**VM Runtime**, which shows your edits in the game quickly — a model, HUD,
+sound, status message, level, weapon or the playable game.
 
 ## Table of Contents
 
