@@ -1240,6 +1240,34 @@ def matrix_runtime_cli(m: Matrix) -> None:
           f"rc={rc}", rc == 0,
           "igi1vm --viewer model --frames 1 --shadow <dir> --game-dir <corpus> --ini kinds.ini")
 
+    # A run started from a supplied compiled file takes its identity from that
+    # file: the section's hardcoded `weapon = 5` (AK47) must not decide the HUD
+    # when the supplied image is M16A2 (weapon id 4).
+    hud_trap_ini = m.work / "hud-ini-default.ini"
+    hud_trap_ini.write_text(
+        "[runtime]\n"
+        "active = hud-trap\n\n"
+        "[hud-trap]\n"
+        "kind = hud\n"
+        "weapon = 5\n"
+        "mag = 120\n"
+        "health = 55\n"
+        "frames = 2\n")
+    rc, out, err = m.cli(
+        ["--viewer", "hud-trap", "--ini", str(hud_trap_ini),
+         "--game-dir", str(m.game_root), "--frames", "2",
+         "--script", "LOCAL:WEAPONS/M16A2/WEAPON.QVM"],
+        cwd=empty, timeout=120)
+    hud_log = out + err
+    from_compiled = "weapon 4 'M16 A2'" in hud_log
+    from_ini_default = "weapon 5 'AK47'" in hud_log
+    m.add(g, "supplied weapon file decides the HUD weapon (not the ini default)",
+          "HUD reports weapon 4 'M16 A2' from the supplied M16A2 image, not weapon 5 'AK47' from the ini",
+          f"rc={rc}, file_identity={from_compiled}, ini_default={from_ini_default}",
+          rc == 0 and from_compiled and not from_ini_default,
+          "igi1vm --viewer hud-trap --script LOCAL:WEAPONS/M16A2/WEAPON.QVM "
+          "--ini hud-ini-default.ini --game-dir <corpus>")
+
 
 def matrix_gui(m: Matrix) -> None:
     g = "GUI"
@@ -1297,6 +1325,53 @@ def matrix_gui(m: Matrix) -> None:
     # decompiled image and run it.
     m.gui_case(g, "open valid qvm", ["--qvm", str(config), "--actions", "run"],
                0, "Decompiled", "rc=0, OUTPUT shows Decompiled and Run")
+
+    # A run started from a compiled file takes its weapon identity from that
+    # file, never from the ini's hardcoded default: the trap section names
+    # AK47 (weapon 5), the compiled M16A2 file defines weapon 4.
+    gui_ini = m.work / "igi1vm.ini"
+    previous_ini = gui_ini.read_text() if gui_ini.exists() else None
+    gui_ini.write_text(
+        "[runtime]\n"
+        "active = viewer\n"
+        f"game_path = {m.game_root}\n\n"
+        "[viewer]\n"
+        "kind = script\n"
+        "weapon = 5\n"
+        "mag = 120\n"
+        "health = 55\n"
+        "asset = mapcomputer\n"
+        "model_dir = LOCAL:MISSIONS/location0/COMMON/\n"
+        "model_file = location0\n"
+        "width = 320\n"
+        "height = 240\n"
+        "frames = 2\n")
+    shot_path = m.work / "gui-run-identity.png"
+    output_path = m.work / "gui-run-identity.txt"
+    for stale in (shot_path, output_path):
+        stale.unlink(missing_ok=True)
+    m16_image = m.game_root / "WEAPONS" / "M16A2" / "WEAPON.QVM"
+    command = [str(m.gui), "--qvm", str(m16_image),
+               "--actions", "compile,vm-start", "--shot", str(shot_path),
+               "--output", str(output_path), "--frames", "40"]
+    rc, out, err = m.run(command, cwd=m.work, timeout=150)
+    log = output_path.read_text() if output_path.exists() else ""
+    ini_text = gui_ini.read_text() if gui_ini.exists() else ""
+    file_identity = (
+        "weapon 4" in log or "WEAPON_ID_M16A2" in log or "M16 A2" in log or
+        re.search(r"\[viewer\][^\[]*?\bweapon\s*=\s*4\b", ini_text, re.S) is not None)
+    ini_default_used = "weapon 5" in log or "AK47" in log
+    shot_ok = shot_path.exists() and shot_path.stat().st_size > 1000
+    m.add(g, "GUI run from a weapon file uses its own identity (not the ini default)",
+          "compiled M16A2 file runs as weapon 4 (M16 A2), never the ini's weapon 5 (AK47)",
+          f"rc={rc}, file_identity={file_identity}, ini_default={ini_default_used}, "
+          f"shot={shot_ok}",
+          rc == 0 and file_identity and not ini_default_used and shot_ok,
+          " ".join(str(c) for c in command), str(shot_path))
+    if previous_ini is not None:
+        gui_ini.write_text(previous_ini)
+    else:
+        gui_ini.unlink(missing_ok=True)
 
 
 # ---- main -----------------------------------------------------------------
