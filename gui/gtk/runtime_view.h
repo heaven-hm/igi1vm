@@ -45,15 +45,6 @@ int igi_runtime_game_dir(const char *ini_path, char *directory,
                          size_t directory_size, char *message,
                          size_t message_size);
 
-/* Point the model view of `section` at the compiled script: its model key
- * becomes the asset (or the script's base name when no key is referenced)
- * and the .mtp container beside the compiled file gives model_dir and
- * model_file.  Returns 1 when model identity values were written. */
-int igi_runtime_apply_model_identity(const char *ini_path, const char *section,
-                                     const char *image_path,
-                                     const char *origin_path,
-                                     const char *game_dir);
-
 /* Create a fresh scratch shadow directory (TMPDIR/igi1vm-shadow-XXXXXX). */
 int igi_runtime_make_shadow(char *directory, size_t directory_size);
 
@@ -65,5 +56,16 @@ int igi_runtime_prepare_shadow(const char *game_dir, const char *origin_path,
                                const char *shadow_dir, char *relative,
                                size_t relative_size, char *message,
                                size_t message_size);
+
+/* Fill the run's viewer `section` from the compiled image: its `kind`, the
+ * `script` at the game-relative path (LOCAL:<relative_script>, left empty for
+ * a `hud` run whose weapon definitions the HUD loads itself) and the `weapon`
+ * the image's DefineWeaponType call declares (cleared when it declares none,
+ * so no previous or ini default decides the run).  Returns 1 when the image
+ * declares a weapon and writes its id into `weapon`. */
+int igi_runtime_section_prepare_run(const char *ini_path, const char *section,
+                                    const char *kind, const char *relative_script,
+                                    const char *compiled_image, char *weapon,
+                                    size_t weapon_size);
 
 #endif

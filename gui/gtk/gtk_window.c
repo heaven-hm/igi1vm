@@ -83,6 +83,7 @@ struct IgiGtkWindow {
     char runtime_program[IGI_GTK_PATH_CHARS];
     char runtime_shadow_dir[IGI_GTK_PATH_CHARS];
     char runtime_section[64];
+    char runtime_summary[384];
     char runtime_status[256];
     int runtime_active;
     int runtime_refresh;
@@ -1323,27 +1324,8 @@ static int runtime_screen_start(IgiGtkWindow *self)
     }
 
     snprintf(self->runtime_section, sizeof(self->runtime_section), "%s", "viewer");
-    if (self->script_kind[0] == '\0') {
-        const char *origin = tab->document.origin_path[0] != '\0'
-                                 ? tab->document.origin_path
-                                 : tab->document.source_path;
-        const IgiScriptType *type = igi_script_type_at(igi_script_type_for_path(origin));
-        if (type != NULL)
-            snprintf(self->script_kind, sizeof(self->script_kind), "%s", type->kind);
-    }
-    igi_gtk_settings_write_value(ini_path, "viewer", "kind", self->script_kind);
-    /* The HUD view shows the weapon the opened weapon definition declares, so
-     * the section's `weapon` follows the script rather than the previous one. */
-    if (strcmp(self->script_kind, "hud") == 0) {
-        igi1vm_weapon_info weapon;
-        char weapon_message[IGI_GTK_MESSAGE_CHARS] = "";
-        if (igi1vm_resolve_weapon_id(tab->document.image_path, &weapon,
-                                     weapon_message, sizeof weapon_message) == IGI1VM_OK) {
-            char weapon_value[32];
-            snprintf(weapon_value, sizeof weapon_value, "%d", (int)weapon.id);
-            igi_gtk_settings_write_value(ini_path, "viewer", "weapon", weapon_value);
-        }
-    }
+    if (self->script_kind[0] == '\0')
+        snprintf(self->script_kind, sizeof(self->script_kind), "%s", "script");
 
     char game_dir[IGI_GTK_PATH_CHARS];
     char message[IGI_GTK_MESSAGE_CHARS] = "";
@@ -1352,16 +1334,6 @@ static int runtime_screen_start(IgiGtkWindow *self)
         log_level(self, IGI_OUTPUT_WARN, message);
         runtime_screen_status(self, "runtime: no game folder");
         return 1;
-    }
-    if (strcmp(self->script_kind, "model") == 0) {
-        const char *origin = tab->document.origin_path[0] != '\0'
-                                 ? tab->document.origin_path
-                                 : tab->document.source_path;
-        if (igi_runtime_apply_model_identity(ini_path, "viewer",
-                                             tab->document.image_path, origin,
-                                             game_dir)) {
-            log_message(self, "runtime: model identity applied to [viewer]");
-        }
     }
     if (!igi_runtime_make_shadow(self->runtime_shadow_dir,
                                  sizeof(self->runtime_shadow_dir))) {
@@ -1382,11 +1354,38 @@ static int runtime_screen_start(IgiGtkWindow *self)
         }
     }
 
+    /* The run's section comes from the compiled script, never from an ini
+     * default: the script the person compiled is the one that runs, and the
+     * weapon it defines is the weapon the HUD draws. */
+    char weapon[16] = "";
+    igi_runtime_section_prepare_run(ini_path, self->runtime_section,
+                                    self->script_kind, relative,
+                                    tab->document.image_path, weapon,
+                                    sizeof(weapon));
+    if (weapon[0] != '\0')
+        snprintf(self->runtime_summary, sizeof(self->runtime_summary),
+                 "[%s] %s   weapon %s   %s", self->runtime_section,
+                 self->script_kind, weapon,
+                 relative[0] != '\0' ? relative : "(not in the game folder)");
+    else
+        snprintf(self->runtime_summary, sizeof(self->runtime_summary),
+                 "[%s] %s   %s", self->runtime_section, self->script_kind,
+                 relative[0] != '\0' ? relative : "(not in the game folder)");
+    {
+        char line[IGI_GTK_MESSAGE_CHARS];
+        snprintf(line, sizeof(line), "runtime: running %s", self->runtime_summary);
+        log_message(self, line);
+    }
+
     self->runtime_active = 1;
     self->runtime_refresh = 1;
     self->runtime_error = 0;
     self->runtime_pid = 0;
-    runtime_screen_status(self, "VM: RUNNING   runtime: viewer screen");
+    {
+        char status[400];
+        snprintf(status, sizeof(status), "VM: RUNNING   %s", self->runtime_summary);
+        runtime_screen_status(self, status);
+    }
     runtime_screen_spawn(self);
     return 1;
 }
@@ -1397,6 +1396,7 @@ static void runtime_screen_stop(IgiGtkWindow *self)
     self->runtime_active = 0;
     self->runtime_refresh = 0;
     self->runtime_error = 0;
+    self->runtime_summary[0] = '\0';
     if (self->runtime_status[0] == '\0' ||
         strncmp(self->runtime_status, "VM: ERROR", 9) == 0)
         runtime_screen_status(self, "");
@@ -1415,7 +1415,13 @@ static void runtime_screen_resume(IgiGtkWindow *self)
     if (!self->runtime_active || self->runtime_error)
         return;
     self->runtime_refresh = 1;
-    runtime_screen_status(self, "VM: RUNNING   runtime: viewer screen");
+    {
+        char status[400];
+        snprintf(status, sizeof(status), "VM: RUNNING   %s",
+                 self->runtime_summary[0] != '\0' ? self->runtime_summary
+                                                   : "runtime: viewer screen");
+        runtime_screen_status(self, status);
+    }
     runtime_screen_spawn(self);
 }
 

@@ -4,7 +4,6 @@
 #include "runtime_view.h"
 
 #include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,8 +11,8 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include "gtk_document.h"
 #include "igi1vm.h"
+#include "gtk_document.h"
 
 /* The section kinds the Game Runtime dispatches on.  The Settings dialog
  * lists all of them so a section of any kind can be added or switched. */
@@ -297,96 +296,51 @@ int igi_runtime_prepare_shadow(const char *game_dir, const char *origin_path,
     return 1;
 }
 
-/* ---- compiled model script identity ------------------------------------- */
-
-static const char *file_name_part(const char *path)
+/* Write the run's viewer section from the compiled image: its kind, the
+ * game-relative path of the compiled image (as a LOCAL: script the runtime
+ * loads through the shadow directory) and the weapon the image's
+ * DefineWeaponType call declares, resolved through the game's own image
+ * reader.  A previous run's script and weapon are cleared when the image
+ * declares none, so no earlier section value decides the run.
+ *
+ * A `hud` run names no script: the HUD's WeaponType_LoadAll loads the weapon
+ * definitions itself (the shadowed compiled image is the one it reads), and a
+ * viewer script run sets the QVM-only flag, which would make that load fail.
+ * Returns 1 and writes the weapon id into `weapon` when the image declares
+ * one. */
+int igi_runtime_section_prepare_run(const char *ini_path, const char *section,
+                                    const char *kind, const char *relative_script,
+                                    const char *compiled_image, char *weapon,
+                                    size_t weapon_size)
 {
-    const char *slash = path != NULL ? strrchr(path, '/') : NULL;
-    return slash != NULL ? slash + 1 : (path != NULL ? path : "");
-}
-
-static void path_directory(const char *path, char *out, size_t size)
-{
-    snprintf(out, size, "%s", path != NULL ? path : "");
-    char *slash = strrchr(out, '/');
-    if (slash != NULL)
-        *slash = '\0';
-}
-
-static void strip_file_extension(char *name)
-{
-    char *dot = strrchr(name, '.');
-    if (dot != NULL)
-        *dot = '\0';
-}
-
-/* The model container beside the compiled script: its directory (as the
- * game's LOCAL: resource path) and the .mtp base name. */
-static int sibling_model_container(const char *origin_path, const char *game_dir,
-                                   char *model_dir, size_t model_dir_size,
-                                   char *model_file, size_t model_file_size)
-{
-    if (origin_path == NULL || origin_path[0] == '\0' || game_dir == NULL ||
-        game_dir[0] == '\0')
+    if (weapon != NULL && weapon_size > 0)
+        weapon[0] = '\0';
+    if (ini_path == NULL || section == NULL || section[0] == '\0')
         return 0;
-    char directory[IGI_GTK_PATH_CHARS];
-    path_directory(origin_path, directory, sizeof directory);
-    size_t game_length = strlen(game_dir);
-    while (game_length > 1 && game_dir[game_length - 1] == '/')
-        game_length--;
-    if (strncmp(directory, game_dir, game_length) != 0 ||
-        (directory[game_length] != '/' && directory[game_length] != '\0'))
+    if (kind != NULL && kind[0] != '\0' &&
+        !igi_runtime_section_switch(ini_path, section, kind))
         return 0;
-    DIR *handle = opendir(directory);
-    if (handle == NULL)
+    int hud_kind = kind != NULL && strcmp(kind, "hud") == 0;
+    char script_value[IGI_GTK_PATH_CHARS + 16];
+    if (!hud_kind && relative_script != NULL && relative_script[0] != '\0')
+        snprintf(script_value, sizeof(script_value), "LOCAL:%s", relative_script);
+    else
+        script_value[0] = '\0';
+    if (!igi_gtk_settings_write_value(ini_path, section, "script", script_value))
         return 0;
-    int found = 0;
-    struct dirent *entry;
-    while (!found && (entry = readdir(handle)) != NULL) {
-        if (!ends_with_ci(entry->d_name, ".mtp"))
-            continue;
-        snprintf(model_file, model_file_size, "%s", entry->d_name);
-        strip_file_extension(model_file);
-        found = 1;
+    int has_weapon = 0;
+    if (compiled_image != NULL && compiled_image[0] != '\0') {
+        igi1vm_weapon_info info;
+        char weapon_message[128] = "";
+        if (igi1vm_resolve_weapon_id(compiled_image, &info, weapon_message,
+                                     sizeof(weapon_message)) == IGI1VM_OK) {
+            has_weapon = 1;
+            if (weapon != NULL && weapon_size > 0)
+                snprintf(weapon, weapon_size, "%d", (int)info.id);
+        }
     }
-    closedir(handle);
-    if (!found)
+    if (!igi_gtk_settings_write_value(ini_path, section, "weapon",
+                                      has_weapon ? weapon : ""))
         return 0;
-    const char *inside = directory + game_length;
-    if (inside[0] == '/')
-        inside++;
-    snprintf(model_dir, model_dir_size, "LOCAL:%s%s", inside,
-             inside[0] != '\0' ? "/" : "");
-    return 1;
-}
-
-int igi_runtime_apply_model_identity(const char *ini_path, const char *section,
-                                     const char *image_path,
-                                     const char *origin_path,
-                                     const char *game_dir)
-{
-    if (ini_path == NULL || section == NULL || image_path == NULL ||
-        image_path[0] == '\0')
-        return 0;
-    char asset[128] = "";
-    char message[IGI_GTK_MESSAGE_CHARS] = "";
-    if (igi1vm_resolve_model_asset(image_path, asset, sizeof asset, message,
-                                   sizeof message) != IGI1VM_OK) {
-        snprintf(asset, sizeof asset, "%s", file_name_part(origin_path));
-        strip_file_extension(asset);
-    }
-    int applied = 0;
-    if (asset[0] != '\0' &&
-        igi_gtk_settings_write_value(ini_path, section, "asset", asset))
-        applied = 1;
-    char model_dir[IGI_GTK_PATH_CHARS];
-    char model_file[IGI_GTK_PATH_CHARS];
-    if (sibling_model_container(origin_path, game_dir, model_dir,
-                                sizeof model_dir, model_file,
-                                sizeof model_file)) {
-        igi_gtk_settings_write_value(ini_path, section, "model_dir", model_dir);
-        igi_gtk_settings_write_value(ini_path, section, "model_file", model_file);
-        applied = 1;
-    }
-    return applied;
+    return has_weapon ? 1 : 0;
 }
