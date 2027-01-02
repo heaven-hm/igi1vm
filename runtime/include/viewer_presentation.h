@@ -8,6 +8,9 @@
  *   hud            the HUD view (weapon, ammo, health), no 3D scene
  *   sound          the section's sound alone, no HUD
  *   script         the section's asset with its script run first, no HUD
+ *   level          a mission's level geometry with the objects its OBJECTS
+ *                  script places on it (the section's script, or the mission's
+ *                  own OBJECTS.QVM when it names none)
  *   status / message the section's status message, no HUD
  *   game           playable mode: the real game runs
  *
@@ -28,6 +31,7 @@ typedef enum ViewerKind {
     VIEWER_KIND_HUD,
     VIEWER_KIND_SOUND,
     VIEWER_KIND_SCRIPT,
+    VIEWER_KIND_LEVEL,
     VIEWER_KIND_STATUS,
     VIEWER_KIND_GAME
 } ViewerKind;

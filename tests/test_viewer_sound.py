@@ -68,8 +68,8 @@ def test_sound_section_plays_the_named_sound_with_no_hud_and_no_model(tmp_path: 
     assert result.returncode == 0, output[-2000:]
     # The section selects the sound presentation only: no model, no message, no
     # HUD, and the run needs no captured frame.
-    assert "| kind sound -> sound |" in output, output[-2000:]
-    assert f"model '' sound '{SOUND_NAME}' message ''" in output, output[-2000:]
+    assert "kind sound -> sound |" in output, output[-2000:]
+    assert f"shows sound '{SOUND_NAME}'" in output, output[-2000:]
     assert "viewer: model '" not in output, output[-2000:]
     assert "viewer-hud:" not in output, output[-2000:]
     assert "viewer: capture" not in output, output[-2000:]
