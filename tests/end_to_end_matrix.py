@@ -1240,6 +1240,54 @@ def matrix_runtime_cli(m: Matrix) -> None:
           f"rc={rc}", rc == 0,
           "igi1vm --viewer model --frames 1 --shadow <dir> --game-dir <corpus> --ini kinds.ini")
 
+def matrix_hud_weapon(m: Matrix) -> None:
+    """A compiled weapon image passed to the CLI resolves its own weapon id."""
+    g = "HUDWEAPON"
+    empty = m.work / "empty-hudweapon"
+    empty.mkdir(parents=True, exist_ok=True)
+    ini = m.work / "hud-weapon.ini"
+    ini.write_text(
+        "[runtime]\n"
+        "active = hud\n"
+        "[hud]\n"
+        "kind = hud\n"
+        "ammo = 10\n"
+        "mag = 20\n"
+        "health = 55\n"
+        "width = 320\n"
+        "height = 240\n"
+        "frames = 2\n"
+    )
+
+    def viewer(*extra):
+        return m.cli(["--viewer", "hud", "--ini", str(ini), "--game-dir",
+                      str(m.game_root), "--frames", "2"] + list(extra),
+                     cwd=empty, timeout=120)
+
+    for name, weapon_id in (
+        ("AK47", 5),
+        ("M16A2", 4),
+        ("DESERTEAGLE", 3),
+    ):
+        script = f"WEAPONS/{name}/WEAPON.QVM"
+        rc, out, err = viewer("--script", script)
+        text = out + err
+        expected = f"weapon {weapon_id} '"
+        m.add(g, f"{name} image resolves its own weapon id",
+              f"rc=0, HUD reports weapon {weapon_id}",
+              f"rc={rc}, found={expected in text}",
+              rc == 0 and expected in text,
+              f"igi1vm --viewer hud --script {script} --game-dir <corpus> --ini hud-weapon.ini")
+
+    rc, out, err = viewer()
+    text = out + err
+    no_weapon = "no weapon definition" in text
+    m.add(g, "no weapon image and no weapon key draws no default",
+          "rc=0, HUD reports no weapon definition",
+          f"rc={rc}, no_weapon={no_weapon}",
+          rc == 0 and no_weapon,
+          "igi1vm --viewer hud --game-dir <corpus> --ini hud-weapon.ini")
+
 
 def matrix_gui(m: Matrix) -> None:
     g = "GUI"
@@ -1307,7 +1355,7 @@ def main() -> int:
     parser.add_argument("--gui", type=Path, default=DEFAULT_GUI)
     parser.add_argument("--game-dir", type=Path, default=DEFAULT_GAME)
     parser.add_argument("--corpus", type=Path, default=DEFAULT_CORPUS)
-    parser.add_argument("--only", default="", help="comma-separated groups: CLI,INI,GAMEFILES,EDGE,EDITS,RUNTIME,GUI")
+    parser.add_argument("--only", default="", help="comma-separated groups: CLI,INI,GAMEFILES,EDGE,EDITS,RUNTIME,HUDWEAPON,GUI")
     parser.add_argument("--rebuild-corpus", action="store_true")
     parser.add_argument("--quick", action="store_true", help="sample the game files (25)")
     parser.add_argument("--json", type=Path, default=None)
@@ -1344,6 +1392,7 @@ def main() -> int:
         "EDGE": matrix_malformed,
         "EDITS": matrix_edits,
         "RUNTIME": matrix_runtime_cli,
+        "HUDWEAPON": matrix_hud_weapon,
         "GUI": matrix_gui,
     }
     for name, runner in runners.items():

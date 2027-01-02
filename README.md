@@ -365,6 +365,21 @@ EOF
 # -> viewer-hud: ... weapon 3 'DEagle' clip ... ammo ... ; hud.png shows that weapon
 ```
 
+The id can also come from the image itself: pass a compiled weapon image with
+`--script` and the shared resolver supplies its `DefineWeaponType` weapon id,
+with no `weapon` key in the ini:
+
+```sh
+cat > hud.ini <<'EOF'
+[hud]
+kind = hud
+EOF
+./build/igi1vm --viewer hud --ini hud.ini --game-dir ~/Downloads/IGI \
+    --script WEAPONS/M16A2/WEAPON.QVM --frames 2 --logs
+# -> viewer-hud: ... weapon 4 'M16 A2' ...
+# AK47 resolves 5 and DESERTEAGLE resolves 3 the same way
+```
+
 
 ```sh
 ./build/igi1vm-gui                                    # open the window
