@@ -1219,10 +1219,15 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
         argv[count++] = "--shadow";
         argv[count++] = self->runtime_shadow_dir;
     }
-    argv[count++] = "--frames";
-    argv[count++] = "2";
-    argv[count++] = "--capture";
-    argv[count++] = self->screen_frame_path;
+    /* The playable kind is the real game's own loop: it gets no frame budget
+     * and no capture, so it stays up until the person presses Stop or closes
+     * the window.  A viewer section is a bounded capture run. */
+    if (!igi_runtime_kind_is_playable(self->script_kind)) {
+        argv[count++] = "--frames";
+        argv[count++] = "2";
+        argv[count++] = "--capture";
+        argv[count++] = self->screen_frame_path;
+    }
     argv[count++] = "--logs";
     argv[count] = NULL;
 
@@ -1281,6 +1286,14 @@ static gboolean runtime_poll_tick(gpointer user_data)
         self->runtime_error = 1;
         self->runtime_refresh = 0;
         runtime_screen_status(self, "VM: ERROR   runtime failed - see OUTPUT");
+        self->runtime_poll_timer = 0;
+        return G_SOURCE_REMOVE;
+    }
+    if (igi_runtime_kind_is_playable(self->script_kind)) {
+        /* The game's own loop ended: the person closed the game window. */
+        self->runtime_active = 0;
+        self->runtime_refresh = 0;
+        runtime_screen_status(self, "VM: STOPPED   playable game closed");
         self->runtime_poll_timer = 0;
         return G_SOURCE_REMOVE;
     }
@@ -1377,11 +1390,27 @@ static int runtime_screen_start(IgiGtkWindow *self)
         log_message(self, line);
     }
 
+    /* The playable kind runs the real game: the section needs a mission
+     * (`level`) and no frame or time budget, so the game's own loop stays up
+     * until the person presses Stop or closes the window. */
+    if (igi_runtime_kind_is_playable(self->script_kind)) {
+        char level_value[32] = "";
+        if (!igi_gtk_settings_read_value(ini_path, "viewer", "level", level_value,
+                                         sizeof(level_value)) ||
+            atoi(level_value) <= 0)
+            igi_gtk_settings_write_value(ini_path, "viewer", "level", "1");
+        igi_gtk_settings_write_value(ini_path, "viewer", "frames", "0");
+        igi_gtk_settings_write_value(ini_path, "viewer", "seconds", "0");
+        igi_gtk_settings_write_value(ini_path, "viewer", "capture", "");
+    }
+
     self->runtime_active = 1;
-    self->runtime_refresh = 1;
+    self->runtime_refresh = igi_runtime_kind_is_playable(self->script_kind) ? 0 : 1;
     self->runtime_error = 0;
     self->runtime_pid = 0;
-    {
+    if (igi_runtime_kind_is_playable(self->script_kind)) {
+        runtime_screen_status(self, "VM: RUNNING   runtime: playable mode");
+    } else {
         char status[400];
         snprintf(status, sizeof(status), "VM: RUNNING   %s", self->runtime_summary);
         runtime_screen_status(self, status);
@@ -1414,8 +1443,10 @@ static void runtime_screen_resume(IgiGtkWindow *self)
 {
     if (!self->runtime_active || self->runtime_error)
         return;
-    self->runtime_refresh = 1;
-    {
+    self->runtime_refresh = igi_runtime_kind_is_playable(self->script_kind) ? 0 : 1;
+    if (igi_runtime_kind_is_playable(self->script_kind)) {
+        runtime_screen_status(self, "VM: RUNNING   runtime: playable mode");
+    } else {
         char status[400];
         snprintf(status, sizeof(status), "VM: RUNNING   %s",
                  self->runtime_summary[0] != '\0' ? self->runtime_summary

@@ -26,15 +26,7 @@ the explorer tree scan) so it can be tested without a display.
 cc -std=c11 -Iinclude -Igui/gtk tests/test_gtk_panels.c \
    gui/gtk/panel_model.c -o build/test_gtk_panels
 ./build/test_gtk_panels
-
-cc -std=c11 -Iinclude -Igui/gtk gui/gtk/panels_demo.c gui/gtk/panel_*.c \
-   $(pkg-config --cflags --libs gtk4) -o build/panels_demo
-./build/panels_demo --root <folder> --screenshot panels.png
 ```
-
-`panels_demo` shows all four panels with representative data and exits after
-capturing the window when `--screenshot <file>.png` is given.  `--filter`
-pre-fills the opcode search box, `--delay-ms` sets the capture delay.
 
 ## Wiring the inspector
 

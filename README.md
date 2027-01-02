@@ -33,6 +33,7 @@ runtime through libunicorn.
 - [VM Specification](#specification)
 - [Verification](#verification)
 - [GUI](#gui)
+- [Branches](#branches)
 - [License](#license)
 
 <a id="features"></a>
@@ -164,11 +165,17 @@ to C callers as `igi1vm_decompile_qsc` and `igi1vm_compile_qsc` in
 
 The same binary runs the Game Runtime viewer — a visual runtime that shows the
 one thing a section names (a model, a sound or a status message) in the game's
-own renderer; it never boots a level or starts a mission. The sections live in
-the same `igi1vm.ini`: a block with a `kind`; the target (asset, weapon,
-script) comes from the run or from the game's own definitions, never from a
-section default. The GUI builds the `[viewer]` section from the compiled
-script; a CLI run names the section it runs.
+own renderer; a viewer section never boots a level or starts a mission. The
+sections live in the same `igi1vm.ini`: a block with a `kind`; the target
+(asset, weapon, script) comes from the run or from the game's own definitions,
+never from a section default. The GUI builds the `[viewer]` section from the
+compiled script; a CLI run names the section it runs.
+
+A section with `kind = game` is the **playable mode**: the real game on the
+section's `level`, with its own 30 FPS loop, input and HUD, and a shadow folder
+holding the edited files the game loads. The GUI's Script Type `Game` starts it
+and Start VM gives it no frame or time budget — it stays up until Stop is
+pressed or the window closes. Only a viewer section is a bounded capture run.
 
 ```sh
 # Start the viewer's section detached; --logs follows the runtime log
@@ -365,6 +372,21 @@ EOF
 # -> viewer-hud: ... weapon 3 'DEagle' clip ... ammo ... ; hud.png shows that weapon
 ```
 
+The id can also come from the image itself: pass a compiled weapon image with
+`--script` and the shared resolver supplies its `DefineWeaponType` weapon id,
+with no `weapon` key in the ini:
+
+```sh
+cat > hud.ini <<'EOF'
+[hud]
+kind = hud
+EOF
+./build/igi1vm --viewer hud --ini hud.ini --game-dir ~/Downloads/IGI \
+    --script WEAPONS/M16A2/WEAPON.QVM --frames 2 --logs
+# -> viewer-hud: ... weapon 4 'M16 A2' ...
+# AK47 resolves 5 and DESERTEAGLE resolves 3 the same way
+```
+
 
 ```sh
 ./build/igi1vm-gui                                    # open the window
@@ -469,6 +491,15 @@ byte-identically.
 model where one exists; with `--oracle-cases N` it also runs the same code
 through the retail `Qvm_Run` in Unicorn and compares pc, sp, error code, stack
 values and stack types. `--seed` makes every sweep reproducible.
+
+<a id="branches"></a>
+
+## 🌿 Branches
+
+| Branch | Purpose |
+| --- | --- |
+| `main` | The stable VM tree |
+| `develop` | The latest updated work |
 
 <a id="license"></a>
 

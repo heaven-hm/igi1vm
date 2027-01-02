@@ -50,6 +50,11 @@ const IgiRuntimeKind *igi_runtime_kind_find(const char *kind)
     return NULL;
 }
 
+int igi_runtime_kind_is_playable(const char *kind)
+{
+    return kind != NULL && strcmp(kind, "game") == 0;
+}
+
 static void set_message(char *message, size_t size, const char *text)
 {
     if (message != NULL && size > 0)
