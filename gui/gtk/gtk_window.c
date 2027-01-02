@@ -1326,6 +1326,16 @@ static int runtime_screen_start(IgiGtkWindow *self)
     if (self->script_kind[0] == '\0')
         snprintf(self->script_kind, sizeof(self->script_kind), "%s", "script");
     igi_gtk_settings_write_value(ini_path, "viewer", "kind", self->script_kind);
+    /* The HUD view shows the weapon the opened weapon definition declares, so
+     * the section's `weapon` follows the script rather than the previous one. */
+    if (strcmp(self->script_kind, "hud") == 0) {
+        int weapon_id = 0;
+        if (igi_script_weapon_id(tab->document.text, &weapon_id)) {
+            char weapon_value[32];
+            snprintf(weapon_value, sizeof(weapon_value), "%d", weapon_id);
+            igi_gtk_settings_write_value(ini_path, "viewer", "weapon", weapon_value);
+        }
+    }
 
     char game_dir[IGI_GTK_PATH_CHARS];
     char message[IGI_GTK_MESSAGE_CHARS] = "";

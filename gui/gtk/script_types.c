@@ -57,6 +57,33 @@ int igi_script_type_for_kind(const char *kind)
     return -1;
 }
 
+int igi_script_weapon_id(const char *text, int *weapon_id)
+{
+    if (text == NULL || weapon_id == NULL)
+        return 0;
+    const char *cursor = text;
+    while ((cursor = strstr(cursor, "DefineWeaponType")) != NULL) {
+        cursor += strlen("DefineWeaponType");
+        while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n')
+            cursor++;
+        if (*cursor != '(')
+            continue;
+        cursor++;
+        while (*cursor == ' ' || *cursor == '\t' || *cursor == '\r' || *cursor == '\n')
+            cursor++;
+        if (!isdigit((unsigned char)*cursor))
+            continue;
+        long value = 0;
+        while (isdigit((unsigned char)*cursor)) {
+            value = value * 10 + (*cursor - '0');
+            cursor++;
+        }
+        *weapon_id = (int)value;
+        return 1;
+    }
+    return 0;
+}
+
 static int contains_ci(const char *text, const char *needle)
 {
     size_t text_length = strlen(text);
