@@ -338,6 +338,8 @@ if true; then
 fi
 
 if [ "${1:-}" = "test" ]; then
+    echo "== test_no_demo_values"
+    python3 "$ROOT/tests/test_no_demo_values.py"
     echo "== igi1vm_tests"
     "$BUILD/igi1vm_tests"
     echo "== igi1vm_negative_tests"

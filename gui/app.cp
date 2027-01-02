@@ -1544,7 +1544,17 @@ int GuiApp::run(int argc, char **argv)
     this->explorer = GuiExplorer();
     this->explorer.init();
     this->show_explorer = 1;
-    this->explorer.set_root("/Users/haseeb-mir/Downloads/IGI");
+    const char *game_root = getenv("IGI_GAME_PATH");
+    char fallback_root[GUI_PATH_CHARS];
+    if (game_root == NULL || game_root[0] == '\0') {
+        const char *home = getenv("HOME");
+        if (home != NULL && home[0] != '\0') {
+            snprintf(fallback_root, sizeof(fallback_root), "%s/Downloads/IGI", home);
+            game_root = fallback_root;
+        }
+    }
+    if (game_root != NULL && game_root[0] != '\0')
+        this->explorer.set_root(game_root);
     GuiEditor *editor = &this->documents[this->active_tab];
     for (int index = 1; index < argc; index++) {
         if (strcmp(argv[index], "--qvm") == 0 && index + 1 < argc)
