@@ -22,6 +22,7 @@ sound, status message or the playable game — without running the full game.
 
 - [Overview](#overview)
 - [Features](#features)
+- [Downloads](#downloads)
 - [Build](#build)
 - [Quick Start](#quick-start)
 - [Docs](#docs)
@@ -34,11 +35,21 @@ sound, status message or the playable game — without running the full game.
 - **Game Runtime** — viewer kinds `model`, `human`, `hud`, `sound`, `status` and `script`, and `igi1vm start runtime --mode console|game`; a shadow directory makes the edited file the one that loads, and it never runs the full game
 - **Recovered VM** — executes scripts through the game's own recovered code, standalone with test stubs or with your retail `IGI.EXE`
 
+## Downloads
+
+Release assets for macOS arm64:
+
+- [`igi1vm-0.1.0-macos-arm64.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/igi1vm-0.1.0-macos-arm64.zip) — prebuilt `igi1vm` and `igi1vm-gui` with `igi1vm.ini`; unzip and run the VM without building.
+- [`cplus-compiler-0.5.0-macos-arm64.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-compiler-0.5.0-macos-arm64.zip) — the C-Plus 0.5.0 compiler binary (`c+`) alone.
+- [`cplus-sdk-0.5.0.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-sdk-0.5.0.zip) — the C-Plus 0.5.0 SDK (`bin/c+`, headers, libraries, runtime, stdlib, `third_party/`); required to build from source.
+
 ## Build
 
-The toolchain and the GUI are built with the **C-Plus 0.5.0 compiler and SDK**.
-Download [`cplus-sdk-0.5.0.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-sdk-0.5.0.zip)
-from the release assets — the compiler is inside the SDK.
+Building from source uses the **C-Plus 0.5.0 SDK** from
+[`cplus-sdk-0.5.0.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-sdk-0.5.0.zip);
+the compiler `bin/c+` is inside it. The standalone
+[`cplus-compiler-0.5.0-macos-arm64.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-compiler-0.5.0-macos-arm64.zip)
+asset carries only that binary.
 
 ```sh
 curl -LO https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-sdk-0.5.0.zip
