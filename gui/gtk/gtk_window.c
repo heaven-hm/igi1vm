@@ -2095,12 +2095,13 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     gtk_widget_set_margin_bottom(type_bar, 4);
     GtkWidget *type_caption = gtk_label_new("Script type");
     gtk_box_append(GTK_BOX(type_bar), type_caption);
-    const char *type_labels[16];
+    const char *type_labels[17];
     int type_count = igi_script_type_count();
     if (type_count > 16)
         type_count = 16;
     for (int index = 0; index < type_count; index++)
         type_labels[index] = igi_script_type_at(index)->label;
+    type_labels[type_count] = NULL;
     GtkStringList *type_model = gtk_string_list_new(type_labels);
     self->script_type_dropdown = gtk_drop_down_new(G_LIST_MODEL(type_model), NULL);
     g_signal_connect(self->script_type_dropdown, "notify::selected",
@@ -2259,6 +2260,25 @@ int igi_gtk_window_save_screenshot(IgiGtkWindow *window, const char *path)
     int saved = gdk_texture_save_to_png(texture, path);
     g_object_unref(texture);
     return saved;
+}
+
+int igi_gtk_window_write_output(IgiGtkWindow *window, const char *path)
+{
+    if (window == NULL || path == NULL || window->output_panel == NULL)
+        return 0;
+    const IgiOutputLog *log = igi_output_panel_log(window->output_panel);
+    if (log == NULL)
+        return 0;
+    FILE *stream = fopen(path, "w");
+    if (stream == NULL)
+        return 0;
+    for (size_t index = 0; index < log->count; index++) {
+        const IgiOutputEntry *entry = &log->entries[index];
+        fprintf(stream, "#%04llu  %s\n", (unsigned long long)entry->sequence,
+                entry->text);
+    }
+    fclose(stream);
+    return 1;
 }
 
 void igi_gtk_window_install_accelerators(GtkApplication *application)

@@ -46,6 +46,11 @@ int igi1vm_logging_enabled(void);
 /* Copy a printf-style message into the caller's error buffer. */
 void set_error(char *buffer, size_t size, const char *format, ...);
 
+/* Validate a LOOP header and table layout (version 8.5/8.7, sections within
+ * the file, non-empty code).  Returns 1 when usable, 0 with error set. */
+int igi1vm_check_image_layout(const uint8_t *bytes, size_t length,
+                              char *error, size_t error_size);
+
 /* Load a whole file into a host malloc'd buffer.  A trailing NUL is added for
  * text files; the caller frees the returned block. */
 void *read_entire_file(const char *path, size_t *length, char *error,

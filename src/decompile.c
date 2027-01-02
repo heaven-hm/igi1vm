@@ -59,6 +59,27 @@ static int decompile_on_guest_stack(void *argument)
     const char *output_guest = (const char *)guest_text(output_game_path);
     const char *write_mode = (const char *)guest_text("wb");
 
+    {
+        size_t probe_length = 0;
+        void *probe_bytes = read_entire_file(request->input_qvm_path, &probe_length,
+                                             request->error_message,
+                                             request->error_message_size);
+        if (probe_bytes == NULL) {
+            request->status = IGI1VM_ERROR_IO;
+            return 0;
+        }
+        char layout_error[512] = "";
+        if (!igi1vm_check_image_layout((const uint8_t *)probe_bytes, probe_length,
+                                       layout_error, sizeof layout_error)) {
+            free(probe_bytes);
+            set_error(request->error_message, request->error_message_size,
+                      "'%s': %s", request->input_qvm_path, layout_error);
+            request->status = IGI1VM_ERROR_DECOMPILE;
+            return 0;
+        }
+        free(probe_bytes);
+    }
+
     if (setjmp(igi1vm_fatal_jump) != 0) {
         set_error(request->error_message, request->error_message_size, "%s",
                   igi1vm_last_recovered_error());

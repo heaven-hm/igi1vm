@@ -152,6 +152,13 @@ if true; then
     # rewrites), so they run on a staged copy and never touch the submodule.
     if [ ! -f "$ENGINE_STAMP" ] || [ "$(cat "$ENGINE_STAMP")" != "$ENGINE_HEAD" ] || [ ! -f "$ENGINE_GEN/src_dispatch.c" ]; then
         echo "== staging and generating the Game Runtime engine ($ENGINE_HEAD)"
+        # rsync -a keeps each unchanged source's mtime, so an object built
+        # against the previous head's headers would look up to date after a
+        # submodule pin bump (measured: a changed ViewerConfig layout left
+        # viewer_audio_status.o reading the wrong struct offsets and killed
+        # the model viewer). A new head rebuilds every engine object.
+        rm -rf "$ENGINE_OBJ"
+        mkdir -p "$ENGINE_OBJ/core" "$ENGINE_OBJ/src"
         rsync -a --delete --exclude .git "$ENGINE_SRC/" "$ENGINE/"
         python3 "$ENGINE/tools/gen_src_bridge.py" "$RETAIL_EXE" "$ENGINE_GEN" > "$ENGINE_GEN/bridge.log" 2>&1 || {
             tail -20 "$ENGINE_GEN/bridge.log"; exit 1; }

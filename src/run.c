@@ -31,15 +31,12 @@ static int validate_image_for_run(const char *path, char *error,
                   path);
         return 0;
     }
-    uint32_t code_offset = read_u32(bytes, 0x2c);
-    uint32_t code_size = read_u32(bytes, 0x30);
-    if ((size_t)code_offset + code_size > length || code_size == 0) {
+    if (!igi1vm_check_image_layout(bytes, length, error, error_size)) {
         free(bytes);
-        set_error(error, error_size,
-                  "'%s' has a code section outside the image (%u+%u of %zu bytes)",
-                  path, code_offset, code_size, length);
         return 0;
     }
+    uint32_t code_offset = read_u32(bytes, 0x2c);
+    uint32_t code_size = read_u32(bytes, 0x30);
     const uint8_t *code = bytes + code_offset;
     uint32_t pc = 0;
     int has_control_flow = 0;
@@ -63,6 +60,17 @@ static int validate_image_for_run(const char *path, char *error,
         if (opcode == 0x14 || opcode == 0x15 || opcode == 0x16 ||
             opcode == 0x18 || opcode == 0x2f)
             has_control_flow = 1;
+        if (opcode == 0x14 || opcode == 0x15 || opcode == 0x16 ||
+            opcode == 0x2f) {
+            int64_t target = (int64_t)pc + 5 + (int32_t)read_u32(code, pc + 1);
+            if (target < 0 || target > (int64_t)code_size) {
+                free(bytes);
+                set_error(error, error_size,
+                          "'%s' has a branch target outside the code section at code offset 0x%08X",
+                          path, pc);
+                return 0;
+            }
+        }
         pc += step;
     }
     if (!has_control_flow) {

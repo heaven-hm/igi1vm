@@ -3,6 +3,7 @@
  *
  *   igi1vm-gui [--qsc FILE | --qvm FILE | FILE] [--theme dark|light]
  *              [--actions NAME[,NAME...]] [--shot FILE.png] [--frames N]
+ *              [--output FILE]
  */
 #include <gtk/gtk.h>
 #include <stdio.h>
@@ -16,6 +17,7 @@ typedef struct LaunchOptions {
     GPtrArray *open_paths;
     const char *theme;
     const char *shot_path;
+    const char *output_path;
     const char *actions;
     char program_path[1024];
     int frames;
@@ -33,7 +35,7 @@ static void print_usage(void)
     printf("Project IGI - VM (GTK4 + GtkSourceView)\n"
            "usage: igi1vm-gui [FILE ...] [--run] [--theme dark|light]\n"
            "                  [--actions NAME,...] [--shot FILE.png] [--frames N]\n"
-           "                  [--version] [--help]\n");
+           "                  [--output FILE] [--version] [--help]\n");
 }
 
 static int parse_arguments(int argc, char **argv, LaunchOptions *options)
@@ -64,6 +66,10 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
             options->shot_path = argv[++index];
             continue;
         }
+        if (strcmp(argument, "--output") == 0 && index + 1 < argc) {
+            options->output_path = argv[++index];
+            continue;
+        }
         if (strcmp(argument, "--run") == 0) {
             options->run_after_open = 1;
             continue;
@@ -89,10 +95,14 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
 static gboolean finish_screenshot(gpointer user_data)
 {
     LaunchState *state = (LaunchState *)user_data;
-    if (igi_gtk_window_save_screenshot(state->window, state->options.shot_path))
-        printf("captured %s\n", state->options.shot_path);
-    else
-        fprintf(stderr, "igi1vm-gui: could not capture %s\n", state->options.shot_path);
+    if (state->options.output_path != NULL)
+        igi_gtk_window_write_output(state->window, state->options.output_path);
+    if (state->options.shot_path != NULL) {
+        if (igi_gtk_window_save_screenshot(state->window, state->options.shot_path))
+            printf("captured %s\n", state->options.shot_path);
+        else
+            fprintf(stderr, "igi1vm-gui: could not capture %s\n", state->options.shot_path);
+    }
     g_application_quit(G_APPLICATION(state->application));
     return G_SOURCE_REMOVE;
 }
@@ -126,7 +136,7 @@ static void on_activate(GtkApplication *application, gpointer user_data)
         g_strfreev(parts);
         g_free(names);
     }
-    if (state->options.shot_path != NULL) {
+    if (state->options.shot_path != NULL || state->options.output_path != NULL) {
         int delay = state->options.frames > 0 ? state->options.frames * 50 : 900;
         if (delay < 300)
             delay = 300;

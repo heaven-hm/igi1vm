@@ -217,6 +217,37 @@ int main(void)
           "out-of-range string index reports VM error 15");
     remove("/tmp/igi1vm_neg_stringindex.qvm");
 
+    /* Unsupported image version. */
+    make_image(buffer, code_one, sizeof code_one);
+    put_u32(buffer, 8, 9);
+    write_bytes("/tmp/igi1vm_neg_version.qvm", buffer, size);
+    memset(error, 0, sizeof error);
+    CHECK(igi1vm_run("/tmp/igi1vm_neg_version.qvm", (char *)error,
+                     sizeof error) != IGI1VM_OK,
+          "unsupported QVM version is rejected");
+    remove("/tmp/igi1vm_neg_version.qvm");
+
+    /* String table outside the file. */
+    make_image(buffer, code_one, sizeof code_one);
+    put_u32(buffer, 0x1C, 0x100000);
+    put_u32(buffer, 0x24, 12);
+    write_bytes("/tmp/igi1vm_neg_table.qvm", buffer, size);
+    memset(error, 0, sizeof error);
+    CHECK(igi1vm_run("/tmp/igi1vm_neg_table.qvm", (char *)error,
+                     sizeof error) != IGI1VM_OK,
+          "out-of-range string table is rejected");
+    remove("/tmp/igi1vm_neg_table.qvm");
+
+    /* Branch target outside the code section. */
+    uint8_t bad_branch[] = {0x14, 0x00, 0x00, 0x10, 0x00};
+    size = make_image(buffer, bad_branch, sizeof bad_branch);
+    write_bytes("/tmp/igi1vm_neg_branch.qvm", buffer, size);
+    memset(error, 0, sizeof error);
+    CHECK(igi1vm_run("/tmp/igi1vm_neg_branch.qvm", (char *)error,
+                     sizeof error) != IGI1VM_OK,
+          "out-of-range branch target is rejected");
+    remove("/tmp/igi1vm_neg_branch.qvm");
+
     snprintf(message, sizeof message, "negative suite complete (%d failures)", failures);
     printf("%s\n", message);
     return failures == 0 ? 0 : 1;
