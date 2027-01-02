@@ -46,6 +46,7 @@ runtime through libunicorn.
 | **QSC decompiler** | `igi1vm --qsc` lifts a `.qvm` image back into readable QSC script source (calls, arithmetic, `if`/`else`, `while`, strings, floats) from the image's instruction stream; `igi1vm_compile_qsc` compiles QSC back with the recovered `QscGen_Compile` (`0x004BBCB0`) and `QvmAsm_Assemble` (`0x004BB270`), so QVM to QSC to QVM round-trips byte for byte on the retail corpus. |
 | **Virtual machine** | `Qvm_Load`, `Qvm_Run` and `Qvm_Execute` (`0x004BD220`, `0x004BD080`, `0x004BCFD0`) execute bytecode on the original 32-bit stack machine with the original opcode handlers, symbol resolution and error paths. |
 | **Inspector** | Prints the `LOOP` header, identifier and string tables, and a decoded instruction count. |
+| **Weapon id resolver** | Reads the weapon id and model key from a compiled weapon image's `DefineWeaponType` call: the id `WeaponType_Find` matches and the key `WeaponType_FindByKey` compares. |
 | **q3asm-style CLI** | Familiar `-o`, `-d`, `-r`, `-i` and `-L` flags, plus subcommands for scripts and automation. |
 | **C API** | A small stable interface in `include/igi1vm.h` shared by the CLI and GUI. |
 | **Runtime profiles** | `igi1vm.ini` holds one section per environment/subsystem (`weapon`, `player`, `ui`, `mission`, `sound`, ...); `--section <name>` selects it. |
@@ -131,6 +132,9 @@ igi1vm -r script.qvm
 # Inspect the image header, tables and code summary
 igi1vm -i config.qvm
 
+# Resolve the weapon id and model key a weapon image defines
+igi1vm weapon WEAPONS/AK47/WEAPON.QVM
+
 # Disassemble with byte offsets for reading
 igi1vm -d -L config.qvm
 ```
@@ -143,6 +147,7 @@ igi1vm decompile config.qvm -o config.qas
 igi1vm qsc       config.qvm -o config.qsc
 igi1vm run       script.qvm
 igi1vm inspect   config.qvm
+igi1vm weapon    WEAPONS/AK47/WEAPON.QVM
 igi1vm version
 ```
 
@@ -326,7 +331,11 @@ strip with its keyboard shortcut.
   staged at the same relative path under the game folder, so the runtime runs
   the edited script instead of the game install's stale copy. A `kind = hud`
   viewer section draws the game's HUD from the weapon definitions the runtime
-  loads; a `kind = model` section draws the named model with the free camera.
+  loads; starting the VM from an opened weapon definition script writes the
+  weapon id its `DefineWeaponType(...)` call declares into the `[viewer]`
+  section's `weapon` key, so the HUD shows the Desert Eagle, the AK47 or
+  whichever weapon is open rather than the one configured before. A
+  `kind = model` section draws the named model with the free camera.
 * **Playable Start has no frame budget** — when the Script Type is Game
   (`kind = game`, playable mode) **Start** launches the runtime without a
   `--frames` limit or a capture path, so the game keeps running until **Stop**

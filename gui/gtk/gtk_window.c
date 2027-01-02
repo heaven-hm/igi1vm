@@ -594,6 +594,32 @@ static void script_type_apply(IgiGtkWindow *self, int index, int write_ini)
     }
 }
 
+/* The weapon image's DefineWeaponType arguments name the weapon the game's
+ * WeaponType_Find / WeaponType_FindByKey look up.  Point the active viewer
+ * section's weapon at that weapon so the Weapon section presents this image's
+ * HUD, and report the resolved identity in OUTPUT. */
+static void resolve_weapon_for_tab(IgiGtkWindow *self, IgiGtkTab *tab)
+{
+    if (tab == NULL || tab->document.image_path[0] == '\0')
+        return;
+    igi1vm_weapon_info weapon;
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (igi1vm_resolve_weapon_id(tab->document.image_path, &weapon, message,
+                                 sizeof message) != IGI1VM_OK) {
+        log_message(self, message);
+        return;
+    }
+    char ini_path[IGI_GTK_PATH_CHARS];
+    igi_gtk_settings_path(ini_path, sizeof ini_path);
+    char weapon_text[32];
+    snprintf(weapon_text, sizeof weapon_text, "%d", (int)weapon.id);
+    igi_gtk_settings_write_value(ini_path, "viewer", "weapon", weapon_text);
+    char line[256];
+    snprintf(line, sizeof line, "Weapon: id %d, key %s (from %s)",
+             (int)weapon.id, weapon.key, base_name(tab->document.image_path));
+    log_message(self, line);
+}
+
 static void script_type_follow_tab(IgiGtkWindow *self)
 {
     IgiGtkTab *tab = active_tab(self);
@@ -606,6 +632,8 @@ static void script_type_follow_tab(IgiGtkWindow *self)
         return;
     int index = igi_script_type_for_path(path);
     script_type_apply(self, index, 1);
+    if (index == 0)
+        resolve_weapon_for_tab(self, tab);
 }
 
 static void on_script_type_changed(GObject *object, GParamSpec *spec, gpointer user_data)
@@ -884,6 +912,8 @@ static void action_compile(GSimpleAction *action, GVariant *parameter, gpointer 
     char message[IGI_GTK_MESSAGE_CHARS] = "";
     igi_gtk_document_compile(&tab->document, NULL, message, sizeof(message));
     log_message(self, message);
+    if (self->script_type_index == 0 && tab->document.has_image)
+        resolve_weapon_for_tab(self, tab);
     update_inspector(self);
     update_status(self);
 }
@@ -1337,6 +1367,18 @@ static int runtime_screen_start(IgiGtkWindow *self)
     if (self->script_kind[0] == '\0')
         snprintf(self->script_kind, sizeof(self->script_kind), "%s", "script");
     igi_gtk_settings_write_value(ini_path, "viewer", "kind", self->script_kind);
+    /* The HUD view shows the weapon the opened weapon definition declares, so
+     * the section's `weapon` follows the script rather than the previous one. */
+    if (strcmp(self->script_kind, "hud") == 0) {
+        igi1vm_weapon_info weapon;
+        char weapon_message[IGI_GTK_MESSAGE_CHARS] = "";
+        if (igi1vm_resolve_weapon_id(tab->document.image_path, &weapon,
+                                     weapon_message, sizeof weapon_message) == IGI1VM_OK) {
+            char weapon_value[32];
+            snprintf(weapon_value, sizeof weapon_value, "%d", (int)weapon.id);
+            igi_gtk_settings_write_value(ini_path, "viewer", "weapon", weapon_value);
+        }
+    }
 
     char game_dir[IGI_GTK_PATH_CHARS];
     char message[IGI_GTK_MESSAGE_CHARS] = "";

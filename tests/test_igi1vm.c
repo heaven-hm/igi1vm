@@ -149,6 +149,66 @@ int main(void)
     /* Inspection reports the image header. */
     assert(igi1vm_inspect(binary_path, error, sizeof error) == IGI1VM_OK);
 
+    /* The weapon resolver reads the id and model key from the image's
+       DefineWeaponType call: the id is WeaponType_Find's key and the model
+       key is what WeaponType_FindByKey compares. */
+    const char *weapon_source = "/tmp/igi1vm_test_weapon.qsc";
+    const char *weapon_image = "/tmp/igi1vm_test_weapon.qvm";
+    write_text(weapon_source,
+               "DefineWeaponType(7, \"WEAPON_ID_TEST\", \"Test\", \"Test\", \"Test\", "
+               "0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, "
+               "\"test_key\", \"test_second\", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);\n");
+    assert(igi1vm_compile_qsc(weapon_source, weapon_image, error, sizeof error) == IGI1VM_OK);
+    igi1vm_weapon_info weapon;
+    error[0] = '\0';
+    assert(igi1vm_resolve_weapon_id(weapon_image, &weapon, error, sizeof error) == IGI1VM_OK);
+    assert(weapon.id == 7 && strcmp(weapon.key, "test_key") == 0);
+    write_text(source_path, "PUSH 1\nBRK\n");
+    assert(igi1vm_compile(source_path, binary_path, error, sizeof error) == IGI1VM_OK);
+    error[0] = '\0';
+    assert(igi1vm_resolve_weapon_id(binary_path, &weapon, error, sizeof error) != IGI1VM_OK);
+    assert(strstr(error, "DefineWeaponType") != NULL);
+
+    /* Retail weapon images resolve to the values their definitions carry. */
+    {
+        static const struct {
+            const char *relative_path;
+            int id;
+            const char *key;
+        } retail_weapons[] = {
+            { "WEAPONS/AK47/WEAPON.QVM", 5, "100_01_1" },
+            { "WEAPONS/M16A2/WEAPON.QVM", 4, "108_01_1" },
+            { "WEAPONS/DESERTEAGLE/WEAPON.QVM", 3, "106_01_1" },
+        };
+        const char *game_root = getenv("IGI_GAME_PATH");
+        char default_game_root[1024];
+        if (game_root == NULL || game_root[0] == '\0') {
+            const char *home = getenv("HOME");
+            snprintf(default_game_root, sizeof default_game_root, "%s/Downloads/IGI",
+                     home != NULL ? home : "");
+            game_root = default_game_root;
+        }
+        int checked = 0;
+        for (size_t index = 0;
+             index < sizeof retail_weapons / sizeof retail_weapons[0]; index++) {
+            char retail_path[1600];
+            snprintf(retail_path, sizeof retail_path, "%s/%s", game_root,
+                     retail_weapons[index].relative_path);
+            FILE *probe = fopen(retail_path, "rb");
+            if (probe == NULL)
+                continue;
+            fclose(probe);
+            error[0] = '\0';
+            assert(igi1vm_resolve_weapon_id(retail_path, &weapon, error,
+                                            sizeof error) == IGI1VM_OK);
+            assert(weapon.id == retail_weapons[index].id);
+            assert(strcmp(weapon.key, retail_weapons[index].key) == 0);
+            checked++;
+        }
+        if (checked != 0)
+            assert(checked == (int)(sizeof retail_weapons / sizeof retail_weapons[0]));
+    }
+
     /* A live session pauses after every instruction and exposes the stack. */
     write_text(source_path, "PUSH 1234\nPUSH1\nADD\nBRK\n");
     assert(igi1vm_compile(source_path, binary_path, error, sizeof error) == IGI1VM_OK);

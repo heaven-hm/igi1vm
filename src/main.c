@@ -21,6 +21,7 @@ static void print_usage(FILE *stream)
         "  igi1vm --qsc <input.qvm> [-o out.qsc]  decompile to QSC script text\n"
         "  igi1vm -r <input.qvm>                 execute with the recovered VM\n"
         "  igi1vm -i <input.qvm>                 print header, tables and code info\n"
+        "  igi1vm weapon <input.qvm>             resolve the weapon id and model key\n"
         "  igi1vm -v | -h                        version / this help\n"
         "\n"
         "Options:\n"
@@ -43,7 +44,7 @@ static void print_usage(FILE *stream)
         "Subcommands (equivalent to the modes above):\n"
         "  compile <in.qas> [out.qvm]     decompile <in.qvm> [out.qas]\n"
         "  qsc <in.qvm> [out.qsc]         run <in.qvm>        inspect <in.qvm>\n"
-        "  version                        help\n"
+        "  weapon <in.qvm>                version             help\n"
         "\n"
         "Game Runtime (the linked engine; sections come from the same igi1vm.ini):\n"
         "  igi1vm start runtime-game <name> [--frames N] [--logs]\n"
@@ -70,7 +71,8 @@ typedef enum command_mode {
     MODE_DISASSEMBLE,
     MODE_QSC,
     MODE_RUN,
-    MODE_INSPECT
+    MODE_INSPECT,
+    MODE_WEAPON
 } command_mode;
 
 int main(int argc, char **argv)
@@ -122,6 +124,9 @@ int main(int argc, char **argv)
         mode_set = 1;
     } else if (strcmp(command, "inspect") == 0) {
         mode = MODE_INSPECT;
+        mode_set = 1;
+    } else if (strcmp(command, "weapon") == 0) {
+        mode = MODE_WEAPON;
         mode_set = 1;
     }
 
@@ -310,6 +315,12 @@ int main(int argc, char **argv)
         fprintf(stderr, "igi1vm: stub-calls=%d mode=%s\n",
                 igi1vm_script_native_call_count(),
                 igi1vm_script_runtime_mode());
+    } else if (mode == MODE_WEAPON) {
+        igi1vm_weapon_info weapon;
+        status = igi1vm_resolve_weapon_id(input_path, &weapon, error, sizeof error);
+        if (status == IGI1VM_OK)
+            printf("weapon %s: id=%d key=%s\n", input_path, (int)weapon.id,
+                   weapon.key);
     } else {
         status = igi1vm_inspect(input_path, error, sizeof error);
     }
