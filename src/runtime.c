@@ -13,6 +13,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "igi.h"
 #include "igi1vm.h"
@@ -140,6 +141,55 @@ void *read_entire_file(const char *path, size_t *length, char *error,
         *length = got;
     return bytes;
 #endif
+}
+
+/* A recovered writer opens its output with fopen and faults when that returns
+ * NULL, so the missing output directory is reported here as an I/O error.  A
+ * probe file beside the output tests writability without truncating an
+ * existing image. */
+int output_file_is_writable(const char *path, char *error, size_t error_size)
+{
+    if (path == NULL || path[0] == '\0') {
+        set_error(error, error_size, "no output file given");
+        return 0;
+    }
+    char directory[1024];
+    const char *separator = strrchr(path, '/');
+#ifdef _WIN32
+    const char *windows_separator = strrchr(path, '\\');
+    if (windows_separator != NULL &&
+        (separator == NULL || windows_separator > separator))
+        separator = windows_separator;
+#endif
+    if (separator == NULL) {
+        snprintf(directory, sizeof directory, ".");
+    } else if (separator == path) {
+        snprintf(directory, sizeof directory, "/");
+    } else {
+        size_t length = (size_t)(separator - path);
+        if (length >= sizeof directory)
+            length = sizeof directory - 1;
+        memcpy(directory, path, length);
+        directory[length] = '\0';
+    }
+    struct stat status;
+    if (stat(directory, &status) != 0 || !S_ISDIR(status.st_mode)) {
+        set_error(error, error_size,
+                  "cannot write '%s': directory '%s' does not exist", path,
+                  directory);
+        return 0;
+    }
+    char probe_path[1100];
+    snprintf(probe_path, sizeof probe_path, "%s.igi1vm-write-probe", path);
+    FILE *probe = fopen(probe_path, "wb");
+    if (probe == NULL) {
+        set_error(error, error_size, "cannot write '%s': %s", path,
+                  strerror(errno));
+        return 0;
+    }
+    fclose(probe);
+    remove(probe_path);
+    return 1;
 }
 
 const char *game_path(const char *host_path, char *buffer,

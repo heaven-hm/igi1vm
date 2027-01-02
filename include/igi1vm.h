@@ -120,6 +120,25 @@ igi1vm_status igi1vm_read_image_info(const char *input_qvm_path,
                                        char *error_message,
                                        size_t error_message_size);
 
+/* The weapon identity a compiled weapon script defines: `id` is the id
+ * WeaponType_Find matches against the WeaponType table and `key` is the model
+ * key WeaponType_FindByKey compares (WeaponType.key, +0x61C).  Both come from
+ * the arguments of the image's DefineWeaponType call. */
+#define IGI1VM_WEAPON_KEY_CHARS 32
+
+typedef struct igi1vm_weapon_info {
+    int32_t id;
+    char key[IGI1VM_WEAPON_KEY_CHARS];
+} igi1vm_weapon_info;
+
+/* Resolve the weapon id and model key a compiled weapon QVM image defines.
+ * Returns IGI1VM_ERROR_ARGUMENT when the image has no DefineWeaponType call
+ * or its id/key arguments are not constants. */
+igi1vm_status igi1vm_resolve_weapon_id(const char *input_qvm_path,
+                                       igi1vm_weapon_info *weapon,
+                                       char *error_message,
+                                       size_t error_message_size);
+
 /* Load and run a .qvm, then capture the final VM state and operand stack into
  * `snapshot`.  `snapshot` is filled even when execution returns an error. */
 igi1vm_status igi1vm_run_snapshot(const char *input_qvm_path,

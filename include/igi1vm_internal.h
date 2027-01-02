@@ -56,6 +56,12 @@ int igi1vm_check_image_layout(const uint8_t *bytes, size_t length,
 void *read_entire_file(const char *path, size_t *length, char *error,
                        size_t error_size);
 
+/* Confirm the directory holding an output file exists and is writable before
+ * a recovered writer opens the path.  A recovered fopen that fails returns
+ * NULL and the writer then faults on it, so the directory has to be reported
+ * as an I/O error here.  Returns 0 with a message when it cannot. */
+int output_file_is_writable(const char *path, char *error, size_t error_size);
+
 /* Map the 4 GiB-aligned guest image; call before anything touches g_mem. */
 void igi1vm_guest_mapping_init(void);
 uintptr_t igi1vm_guest_stack_top(void);
