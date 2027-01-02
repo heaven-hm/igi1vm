@@ -27,6 +27,7 @@ static const IgiRuntimeKind g_runtime_kinds[] = {
     { "level", "Level geometry with its OBJECTS places" },
     { "game", "Playable game mode" },
     { "status", "Status message" },
+    { "vehicle", "A level's placed vehicle (its OBJECTS place and vehicle script)" },
 };
 
 int igi_runtime_kind_count(void)
@@ -77,6 +78,9 @@ const char *const *igi_runtime_kind_keys(const char *kind)
     static const char *const status_keys[] = { "asset", NULL };
     static const char *const level_keys[] = { "level", "script", NULL };
     static const char *const game_keys[] = { "level", NULL };
+    static const char *const vehicle_keys[] = {
+        "level", "asset", "script", NULL
+    };
     if (kind == NULL)
         return NULL;
     if (strcmp(kind, "model") == 0)
@@ -95,6 +99,8 @@ const char *const *igi_runtime_kind_keys(const char *kind)
         return level_keys;
     if (strcmp(kind, "game") == 0)
         return game_keys;
+    if (strcmp(kind, "vehicle") == 0)
+        return vehicle_keys;
     return NULL;
 }
 
@@ -1118,6 +1124,48 @@ int igi_runtime_section_prepare_identity(const char *ini_path,
         if (level[0] != '\0' &&
             !write_section_value(ini_path, section, "level", level))
             return 0;
+    } else if (strcmp(kind, "vehicle") == 0) {
+        /* The vehicle kind loads the mission named by `level` and runs its
+         * OBJECTS script, so the picked file only has to say which level it
+         * belongs to: the LEVELn folder in its path names both the mission and
+         * the OBJECTS.QVM the run reads. */
+        const char *scan = relative_script != NULL ? relative_script : "";
+        const char *level_dir = NULL;
+        for (; *scan != '\0'; scan++) {
+            if ((scan[0] == 'L' || scan[0] == 'l') &&
+                (scan[1] == 'E' || scan[1] == 'e') &&
+                (scan[2] == 'V' || scan[2] == 'v') &&
+                (scan[3] == 'E' || scan[3] == 'e') &&
+                (scan[4] == 'L' || scan[4] == 'l') &&
+                scan[5] >= '0' && scan[5] <= '9') {
+                level_dir = scan;
+                break;
+            }
+        }
+        if (!igi_runtime_number_argument_from_script(script_text, "DefineMission",
+                                                     level, sizeof(level)) &&
+            level_dir != NULL) {
+            const char *digit = level_dir + 5;
+            size_t length = 0;
+            while (digit[length] >= '0' && digit[length] <= '9' &&
+                   length + 1 < sizeof(level))
+                length++;
+            memcpy(level, digit, length);
+            level[length] = '\0';
+        }
+        if (level[0] != '\0' &&
+            !write_section_value(ini_path, section, "level", level))
+            return 0;
+        if (level_dir != NULL) {
+            const char *end = level_dir + 5;
+            while (*end >= '0' && *end <= '9')
+                end++;
+            char level_script[IGI_GTK_PATH_CHARS + 16];
+            snprintf(level_script, sizeof(level_script), "LOCAL:%.*s/OBJECTS.QVM",
+                     (int)(end - relative_script), relative_script);
+            if (!write_section_value(ini_path, section, "script", level_script))
+                return 0;
+        }
     }
 
     if (summary != NULL && summary_size > 0) {

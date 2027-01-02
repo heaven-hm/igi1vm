@@ -21,11 +21,13 @@ static const IgiScriptType script_types[] = {
     { "Config", "script", "Config script view" },
     { "Game", "game", "Playable mode (level boot)" },
     { "Status", "status", "Status message view" },
+    { "Vehicle", "vehicle", "Vehicle placement view (a level's placed vehicle)" },
     { "Script/misc", "script", "Script view" },
 };
 
 static const char *const script_kinds[] = {
     "model", "hud", "human", "sound", "script", "level", "game", "status",
+    "vehicle",
 };
 
 int igi_script_type_count(void)
@@ -105,6 +107,8 @@ int igi_script_type_for_path(const char *path)
     if (contains_ci(path, "/ai/") || starts_with_ci(base, "ai") ||
         contains_ci(base, "ai_settings"))
         return 2; /* AI */
+    if (contains_ci(path, "/physicsobj/"))
+        return 10; /* Vehicle */
     if (contains_ci(path, "/missions/") || contains_ci(path, "/level") ||
         starts_with_ci(base, "mission") || starts_with_ci(base, "objects"))
         return 6; /* Map/Level */
