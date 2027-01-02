@@ -1,13 +1,21 @@
 # Build
 
+## Prebuilt binaries
+
+Prebuilt `igi1vm` and `igi1vm-gui` are attached to the release as
+[`igi1vm-0.1.0-macos-arm64.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/igi1vm-0.1.0-macos-arm64.zip);
+unzip and run without building.
+
 ## Requirements
 
 - **C-Plus 0.5.0 compiler and its SDK.** Download
   [`cplus-sdk-0.5.0.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-sdk-0.5.0.zip)
-  from the release assets and extract it. The compiler (`bin/c+`) is inside the
-  SDK archive — there is no separate compiler download. `build.sh` checks that
-  the compiler reports 0.5.0 and stops otherwise; it never falls back to the
-  system compiler.
+  from the release assets and extract it; the archive holds the compiler
+  (`bin/c+`) plus the headers, libraries, runtime, stdlib and `third_party/`
+  files the build needs. The compiler binary is also published alone as
+  [`cplus-compiler-0.5.0-macos-arm64.zip`](https://github.com/heaven-hm/project-igi-vm/releases/latest/download/cplus-compiler-0.5.0-macos-arm64.zip).
+  `build.sh` checks that the compiler reports 0.5.0 and stops otherwise; it
+  never falls back to the system compiler.
 - **libunicorn** for the hybrid runtime (`brew install unicorn`).
 - **GTK4 and GtkSourceView 5** for the **Project IGI - VM** window
   (`brew install gtk4 gtksourceview`); set `IGI1VM_SKIP_GUI=1` to build only

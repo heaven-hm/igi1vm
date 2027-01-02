@@ -79,3 +79,7 @@ EOF
 ```
 
 The GUI does the same for you — see [gui.md](gui.md).
+
+Every section kind — `model`, `human`, `hud`, `sound`, `status`, `script`,
+`level`, `weapon` and `game` — with its ini keys, command, what appears and its
+limits is in [runtime-kinds.md](runtime-kinds.md).
