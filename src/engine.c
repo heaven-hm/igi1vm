@@ -1,5 +1,5 @@
 /*
- * igi1vm - routing between the QVM toolchain and the linked Game Runtime
+ * igi1vm - routing between the QVM toolchain and the linked VM Runtime
  * engine.
  *
  * One binary serves both surfaces.  The engine's command line is the Game

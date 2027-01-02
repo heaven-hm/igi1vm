@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 Game Runtime bridge implementation.
+ * igi1vm GTK4 VM Runtime bridge implementation.
  */
 #include "runtime_view.h"
 
@@ -15,7 +15,7 @@
 #include "igi1vm.h"
 #include "gtk_document.h"
 
-/* The section kinds the Game Runtime dispatches on.  The Settings dialog
+/* The section kinds the VM Runtime dispatches on.  The Settings dialog
  * lists all of them so a section of any kind can be added or switched. */
 static const IgiRuntimeKind g_runtime_kinds[] = {
     { "model", "3D model view" },

@@ -262,6 +262,9 @@ int main(int argc, char **argv)
     igi_gtk_document_release(&unnamed);
     igi_gtk_document_release(&document);
 
+    remove(ini_path);
+    CHECK(strcmp(igi_gtk_settings_load_theme(), "light") == 0,
+          "the default theme is light when no setting is saved");
     write_text(ini_path, "[weapon]\nscript = weapons.qvm\n\n[gui]\ntheme = dark\nkeep = yes\n");
     setenv("IGI1VM_INI", ini_path, 1);
     CHECK(strcmp(igi_gtk_settings_load_theme(), "dark") == 0,
@@ -590,7 +593,7 @@ int main(int argc, char **argv)
     CHECK(igi_runtime_kind_is_playable("game") == 1 &&
               igi_runtime_kind_is_playable("hud") == 0 &&
               igi_runtime_kind_is_playable(NULL) == 0,
-          "the playable kind runs the game, viewer kinds are bounded captures");
+          "the playable kind runs without a frame budget, viewer kinds capture");
     CHECK(igi_runtime_kind_at(-1) == NULL &&
               igi_runtime_kind_at(igi_runtime_kind_count()) == NULL,
           "out-of-range kind indexes return NULL");
@@ -917,7 +920,7 @@ int main(int argc, char **argv)
     }
     if (access(gui_path, X_OK) == 0) {
         snprintf(gui_command, sizeof(gui_command),
-                 "GTK_A11Y=none '%s' '%s' --actions compile,run --frames 10 --shot '%s' >/dev/null 2>&1",
+                 "GTK_A11Y=none '%s' '%s' --actions compile,run --frames 30 --shot '%s' >/dev/null 2>&1",
                  gui_path, broken_path, broken_shot);
         int status = system(gui_command);
         CHECK(status == 0 && access(broken_shot, R_OK) == 0,
@@ -926,6 +929,86 @@ int main(int argc, char **argv)
     remove(broken_path);
     remove(broken_shot);
 
+    /* While a viewer section runs, its log lines stream into OUTPUT. */
+    char game_path[IGI_GTK_PATH_CHARS];
+    const char *configured_game = getenv("IGI_GAME_PATH");
+    if (configured_game != NULL && configured_game[0] != '\0') {
+        snprintf(game_path, sizeof(game_path), "%s", configured_game);
+    } else {
+        const char *home = getenv("HOME");
+        snprintf(game_path, sizeof(game_path), "%s/Downloads/IGI",
+                 home != NULL ? home : "");
+    }
+    char weapon_path[IGI_GTK_PATH_CHARS * 2];
+    snprintf(weapon_path, sizeof(weapon_path), "%s/WEAPONS/AK47/WEAPON.QVM",
+             game_path);
+    const char *stream_out = "/tmp/igi1vm_gtk_stream.txt";
+    const char *stream_shot = "/tmp/igi1vm_gtk_stream.png";
+    if (access(gui_path, X_OK) == 0 && access(weapon_path, R_OK) == 0) {
+        remove(stream_out);
+        remove(stream_shot);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none '%s' '%s' --actions vm-start,show-screen --frames 120 "
+                 "--dump-output-at 25 --shot '%s' > '%s' 2>&1",
+                 gui_path, weapon_path, stream_shot, stream_out);
+        int status = system(gui_command);
+        char *stream_text = read_text(stream_out);
+        CHECK(status == 0 && stream_text != NULL &&
+                  strstr(stream_text, "IGI_OUTPUT_BEGIN") != NULL &&
+                  strstr(stream_text, "runtime: viewer: section") != NULL,
+              "the runtime's start line streams into OUTPUT while the VM runs");
+        CHECK(stream_text != NULL &&
+                  (strstr(stream_text, "runtime: viewer: frame") != NULL ||
+                   strstr(stream_text, "runtime: viewer-hud") != NULL),
+              "a runtime frame or asset line streams into OUTPUT while the VM runs");
+        free(stream_text);
+    }
+    remove(stream_out);
+    remove(stream_shot);
+
+    /* Console runtime mode starts the runtime headless without a capture. */
+    const char *fake_runtime = "/tmp/igi1vm_fake_runtime.sh";
+    const char *fake_args = "/tmp/igi1vm_fake_runtime_args.txt";
+    if (access(gui_path, X_OK) == 0 && access(weapon_path, R_OK) == 0) {
+        write_text(fake_runtime,
+                   "#!/bin/sh\necho \"$@\" > /tmp/igi1vm_fake_runtime_args.txt\nexit 0\n");
+        chmod(fake_runtime, 0755);
+        remove(fake_args);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none IGI1VM_RUNTIME='%s' '%s' '%s' --runtime-mode console "
+                 "--actions vm-start --frames 10 --shot /tmp/igi1vm_mode.png > /dev/null 2>&1",
+                 fake_runtime, gui_path, weapon_path);
+        int status = system(gui_command);
+        char *runtime_args = read_text(fake_args);
+        CHECK(status == 0 && runtime_args != NULL &&
+                  strstr(runtime_args, "--mode console") != NULL &&
+                  strstr(runtime_args, "--capture") == NULL,
+              "Console runtime mode runs the VM Runtime without a capture path");
+        free(runtime_args);
+    }
+    remove(fake_args);
+    remove(fake_runtime);
+
+    /* A console command shares the OUTPUT stream and reports its result. */
+    const char *console_out = "/tmp/igi1vm_gtk_console.txt";
+    const char *console_shot = "/tmp/igi1vm_gtk_console.png";
+    if (access(gui_path, X_OK) == 0) {
+        remove(console_out);
+        remove(console_shot);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none '%s' --console help --frames 5 --dump-output-at 1 "
+                 "--shot '%s' > '%s' 2>&1",
+                 gui_path, console_shot, console_out);
+        int status = system(gui_command);
+        char *console_text = read_text(console_out);
+        CHECK(status == 0 && console_text != NULL &&
+                  strstr(console_text, "igi1vm> help") != NULL &&
+                  strstr(console_text, "console help: compile") != NULL,
+              "a bottom-console command runs and reports into the shared OUTPUT stream");
+        free(console_text);
+    }
+    remove(console_out);
+    remove(console_shot);
     /* Playable kind: Start VM launches the real game with no frame or time
      * budget and no capture, and the run stays up until the window closes.
      * A fake runtime records its own argv and stays alive until killed. */

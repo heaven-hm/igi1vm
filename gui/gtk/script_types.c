@@ -6,7 +6,7 @@
 #include <ctype.h>
 #include <string.h>
 
-/* Every `kind` here is one the Game Runtime's presentation table dispatches.
+/* Every `kind` here is one the VM Runtime's presentation table dispatches.
  * A script type never selects a kind the runtime only knows through its
  * fallback: an unknown kind would silently present the default model, and
  * the file would stop deciding what the run shows. */

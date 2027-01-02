@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 settings dialog: lists the section kinds the Game Runtime
+ * igi1vm GTK4 settings dialog: lists the section kinds the VM Runtime
  * knows (so a section can be added or switched), edits igi1vm.ini key = value
  * rows and writes every change back to that same file.
  */

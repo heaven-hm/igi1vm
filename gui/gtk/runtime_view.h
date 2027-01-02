@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 Game Runtime bridge: resolves the runtime section and game
+ * igi1vm GTK4 VM Runtime bridge: resolves the runtime section and game
  * folder from igi1vm.ini, and stages the edited script image into a shadow
  * directory so the runtime reads the edited QVM instead of the game copy.
  */
@@ -22,6 +22,10 @@ const IgiRuntimeKind *igi_runtime_kind_at(int index);
 const IgiRuntimeKind *igi_runtime_kind_find(const char *kind);
 /* 1 for the playable kind (the real game: the game's own loop runs until the
  * window is closed or the VM is stopped). */
+int igi_runtime_kind_is_playable(const char *kind);
+
+/* 1 for kinds that run as a live session without a frame/time budget (the
+ * playable game mode), 0 for captured viewer frames. */
 int igi_runtime_kind_is_playable(const char *kind);
 
 /* The first section whose `kind` key equals `kind` (e.g. "hud"). */

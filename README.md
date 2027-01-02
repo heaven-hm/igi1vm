@@ -54,7 +54,7 @@ runtime through libunicorn.
 | **Runtime profiles** | `igi1vm.ini` holds one section per environment/subsystem (`weapon`, `player`, `ui`, `mission`, `sound`, ...); `--section <name>` selects it. |
 | **Hybrid runtime** | `--mode hybrid` loads `IGI.EXE` into the guest image, runs the game's script registrations, and dispatches script-native CALLs to the retail x86 implementations in libunicorn. |
 | **Stub-native sandbox** | `--mode stub` resolves every script identifier to a recording stub and logs each call with evaluated arguments; VM-level verification only. |
-| **GTK4 virtual machine** | **Project IGI - VM**, a GTK4 + GtkSourceView window that loads and runs the original recovered source through the game's own code: script view with syntax highlighting, compile QSC, decompile, find/replace, OUTPUT log, VM inspector and opcodes, the VM menu with live session controls, the live Game Runtime screen, and settings persisted in `igi1vm.ini`. |
+| **GTK4 virtual machine** | **Project IGI - VM**, a GTK4 + GtkSourceView window that loads and runs the original recovered source through the game's own code: script view with syntax highlighting, compile QSC, decompile, find/replace, OUTPUT log, VM inspector and opcodes, the VM menu with live session controls, the live VM Runtime screen, and settings persisted in `igi1vm.ini`. |
 
 <a id="languages"></a>
 
@@ -64,7 +64,7 @@ runtime through libunicorn.
 | --- | --- | --- |
 | GUI — **Project IGI - VM** (`gui/`, the GTK4 + GtkSourceView window) | C-Plus (C+) | C-Plus 0.5.0 compiler |
 | Core VM, CLI, host shim and tests (`recovered/`, `src/`, `shim/`, `tests/`) | C (C11 / decompiled C) | C-Plus 0.5.0 compiler in `--legacy-c` mode |
-| Game Runtime engine (`extern/igi-engine`, upstream submodule) | C11 | system C compiler (`ENGINE_CC`, default `cc`) |
+| VM Runtime engine (`extern/igi-engine`, upstream submodule) | C11 | system C compiler (`ENGINE_CC`, default `cc`) |
 
 The GUI is written in the C-Plus language (C+), so it is built with the
 C-Plus 0.5.0 compiler. The core library, the CLI and the test binaries are C;
@@ -87,7 +87,7 @@ ABI.
 - **GTK4 and GtkSourceView 5** for the **Project IGI - VM** window
   (`brew install gtk4 gtksourceview`); set `IGI1VM_SKIP_GUI=1` to build only
   the core, CLI and tests.
-- **SDL2** for the Game Runtime engine (`brew install sdl2`), plus the system
+- **SDL2** for the VM Runtime engine (`brew install sdl2`), plus the system
   C compiler for that upstream C11 submodule.
 - **US retail `IGI.EXE`** at build time, because the dispatch table and guest
   data are generated from it (`$IGI1VM_RETAIL_EXE` or `~/Downloads/IGI/IGI.EXE`).
@@ -120,7 +120,7 @@ The recovered natives are decompiled C and compile in C-Plus's legacy-C mode
 with the code-generation flags the recovery was written for; the GUI
 (`gui/app.cp`, `gui/model.cp`, `gui/model.hp`) is C-Plus.
 
-The Game Runtime engine at `extern/igi-engine` is built alongside the toolchain
+The VM Runtime engine at `extern/igi-engine` is built alongside the toolchain
 and linked into the same `igi1vm` executable. It is upstream C11 and is
 compiled with the system C compiler (`ENGINE_CC`, default `cc`): a few of its
 files use pointer arithmetic that the C-Plus 0.5.0 compiler rejects, and the
@@ -195,9 +195,9 @@ to C callers as `igi1vm_decompile_qsc` and `igi1vm_compile_qsc` in
 
 <a id="game-runtime"></a>
 
-## 🎬 Game Runtime (the linked engine)
+## 🎬 VM Runtime (the linked engine)
 
-The same binary runs the Game Runtime viewer — a visual runtime that shows the
+The same binary runs the VM Runtime viewer — a visual runtime that shows the
 one thing a section names (a model, a sound or a status message) in the game's
 own renderer; a viewer section never boots a level or starts a mission. The
 sections live in the same `igi1vm.ini`: a block with a `kind`; the target
@@ -367,7 +367,7 @@ strip with its keyboard shortcut.
   back to the default model view. **VM > Settings...** lists the runtime kinds
   next to every section so a section's `kind` can be switched there as well.
 * **VM session and live screen** — **Start** compiles the active script and
-  starts the VM; the Game Runtime draws the game's own screen for the running
+  starts the VM; the VM Runtime draws the game's own screen for the running
   session (the **Screen** tab shows its live frames and VM status, refreshed as
   the session runs, with **Open larger**). The runtime reads the compiled image
   through a **script shadow directory** (`--shadow`, #522): the edited QVM is
@@ -385,14 +385,39 @@ strip with its keyboard shortcut.
   default) and an edited clip size shows. The VM strip names the section and
   weapon it is running. A `kind = model` section draws the named model with
   the free camera.
+* **VM Runtime modes** — the VM Runtime selector next to Script Type chooses
+  **Game** (the runtime shows its window/screen) or **Console** (headless, no
+  UI window: the run is started with `--mode console`, `IGI_HEADLESS=1` and no
+  capture path, and its log lines go to the OUTPUT/console pane). The choice is
+  saved as `runtime_mode` in the `[viewer]` section of `igi1vm.ini` and can be
+  forced with `--runtime-mode game|console`. Viewer sections and playable runs
+  sit on top of these two modes.
+* **Playable Start has no frame budget** — when the Script Type is Game
+  (`kind = game`, playable mode) **Start** launches the runtime without a
+  `--frames` limit or a capture path, so the game keeps running until **Stop**
+  or the window closes; viewer sections keep their short capture run. While any
+  run is in progress the runtime's log lines — section start, display mode,
+  model/asset load, HUD values, frames and errors — stream live into **OUTPUT**
+  labelled `runtime: ...` and stay there after the run ends.
+* **Docked console panel** — the bottom panel carries an `igi1vm>` prompt under
+  OUTPUT (VS Code style, Ctrl+Up/Down history) with its scrollback printed in
+  place. Commands share the OUTPUT stream and the same verbs as the CLI:
+  `compile [file] [out]`, `decompile [qvm] [out]`, `qsc [qvm] [out]`,
+  `run [qvm]`, `inspect [qvm]`, `list-sections [ini]`,
+  `start runtime [--mode game|console]`, `stop`, `ps`, `pause`, `resume`,
+  `viewer list`, `viewer <section>`, `clear`, `version` and `help`.
+* **Light theme by default** — the GUI opens in the light theme; the dark theme
+  is still selectable from the menu or `--theme dark`, and the choice is saved
+  as `theme` in the `[gui]` section of `igi1vm.ini`.
+
 * **Errors stay visible** — a script compile error (bad syntax, bad opcode,
   broken config) stops the start with `runtime: ...` in the red OUTPUT line and
-  `VM: ERROR` in the status strip; a Game Runtime failure routes its log and
+  `VM: ERROR` in the status strip; a VM Runtime failure routes its log and
   return code into OUTPUT with the same `runtime:` label and keeps the window
   up. It never crashes, hangs or leaves a blank screen.
 * **Settings lists every section kind** — **Settings** (Ctrl+,) lists every
-  Game Runtime section kind (`model`, `human`, `hud`, `sound`, `script`,
-  `game`, `status`) with the section that carries it, and
+  VM Runtime section kind (`model`, `human`, `hud`, `sound`, `script`,
+  `game`, `config`, `map`, `status`) with the section that carries it, and
   **Switch to [section]** / **Add section** switches `[runtime] active` to that
   section, adding `[<kind>]` with `kind = <kind>` when none exists. Each
   section's `kind` row is a dropdown, so a section's kind can be switched too;
@@ -463,14 +488,16 @@ The C-Plus GUI model modules (`gui/model.cp`, `gui/editor.cp`,
 `./build/igi1vm_gui_tests`; the SDL3/Nuklear shell they were written for is no
 longer the shipped front end.
 
-**Project IGI - VM** with the panels mounted and the live Game Runtime screen,
+**Project IGI - VM** with the panels mounted and the live VM Runtime screen,
 captured with `--shot`:
 
-| Dark theme, QVM image open (decompiled QSC + inspector) | Light theme |
+| Light theme (default), QVM image open (decompiled QSC + console) | Dark theme |
 | --- | --- |
-| ![Project IGI - VM](assets/screenshots/gui-gtk4-editor.png) | ![Project IGI - VM light](assets/screenshots/gui-gtk4-editor-light.png) |
+| ![Project IGI - VM](assets/screenshots/gui-gtk4-editor.png) | ![Project IGI - VM dark](assets/screenshots/gui-gtk4-editor-dark.png) |
 
 ![Project IGI - VM live runtime screen](assets/screenshots/gui-gtk4.png)
+
+![Project IGI - VM bottom console panel](assets/screenshots/gui-gtk4-console.png)
 
 <a id="specification"></a>
 

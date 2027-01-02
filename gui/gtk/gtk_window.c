@@ -5,7 +5,7 @@
  * script view and runs it through the game's own code: each tab owns a
  * document (open / save / compile / decompile through the public C API in
  * include/igi1vm.h), and the window adds find/replace via GtkSourceSearch, an
- * OUTPUT log, a VM inspector, the live Game Runtime screen, and a dark/light
+ * OUTPUT log, a VM inspector, the live VM Runtime screen, and a dark/light
  * theme persisted in igi1vm.ini.
  */
 #include <gtk/gtk.h>
@@ -61,6 +61,9 @@ struct IgiGtkWindow {
     GtkWidget *search_count_label;
 
     GtkWidget *output_panel;
+    GtkWidget *console_entry;
+    GPtrArray *console_history;
+    int console_history_index;
     GtkWidget *explorer_panel;
     GtkWidget *inspector_panel;
     GtkWidget *opcodes_panel;
@@ -73,6 +76,8 @@ struct IgiGtkWindow {
 
     GtkWidget *vm_state_label;
     GtkWidget *script_type_dropdown;
+    GtkWidget *runtime_mode_dropdown;
+    char runtime_mode[16];
     GtkWidget *script_view_label;
     int script_type_index;
     int script_type_updating;
@@ -88,7 +93,7 @@ struct IgiGtkWindow {
     int runtime_active;
     int runtime_refresh;
     int runtime_error;
-    int runtime_noted;
+    long runtime_log_offset;
     GPid runtime_pid;
     guint runtime_poll_timer;
     GtkWindow *settings_window;
@@ -154,6 +159,22 @@ static void log_message(IgiGtkWindow *self, const char *message)
 void igi_gtk_window_log(IgiGtkWindow *window, const char *message)
 {
     log_message(window, message);
+}
+
+void igi_gtk_window_dump_output(IgiGtkWindow *window)
+{
+    if (window == NULL || window->output_panel == NULL)
+        return;
+    const IgiOutputLog *log = igi_output_panel_log(window->output_panel);
+    if (log == NULL)
+        return;
+    printf("IGI_OUTPUT_BEGIN\n");
+    for (size_t index = 0; index < log->count; index++) {
+        const IgiOutputEntry *entry = &log->entries[index];
+        printf("%s: %s\n", igi_output_level_name(entry->level), entry->text);
+    }
+    printf("IGI_OUTPUT_END\n");
+    fflush(stdout);
 }
 
 static void sync_document_from_buffer(IgiGtkTab *tab)
@@ -288,7 +309,7 @@ static void update_language(IgiGtkTab *tab)
 
 static void apply_style_scheme_to_buffer(IgiGtkWindow *self, GtkSourceBuffer *buffer)
 {
-    gboolean dark = g_strcmp0(self->theme, "light") != 0;
+    gboolean dark = g_strcmp0(self->theme, "dark") == 0;
     GtkSourceStyleSchemeManager *manager = gtk_source_style_scheme_manager_get_default();
     GtkSourceStyleScheme *scheme = gtk_source_style_scheme_manager_get_scheme(
         manager, dark ? "Adwaita-dark" : "Adwaita");
@@ -301,7 +322,7 @@ static void apply_style_scheme_to_buffer(IgiGtkWindow *self, GtkSourceBuffer *bu
 
 static void apply_style_scheme(IgiGtkWindow *self)
 {
-    gboolean dark = g_strcmp0(self->theme, "light") != 0;
+    gboolean dark = g_strcmp0(self->theme, "dark") == 0;
     for (guint index = 0; index < self->tabs->len; index++) {
         IgiGtkTab *tab = g_ptr_array_index(self->tabs, index);
         apply_style_scheme_to_buffer(self, tab->buffer);
@@ -328,13 +349,13 @@ void igi_gtk_window_set_theme(IgiGtkWindow *window, const char *theme)
     if (window == NULL)
         return;
     snprintf(window->theme, sizeof(window->theme), "%s",
-             theme != NULL && strcmp(theme, "light") == 0 ? "light" : "dark");
+             theme != NULL && strcmp(theme, "dark") == 0 ? "dark" : "light");
     apply_style_scheme(window);
 }
 
 const char *igi_gtk_window_theme(IgiGtkWindow *window)
 {
-    return window != NULL ? window->theme : "dark";
+    return window != NULL ? window->theme : "light";
 }
 
 static void show_search_bar(IgiGtkWindow *self, gboolean show)
@@ -540,6 +561,40 @@ static void on_tab_close_clicked(GtkButton *button, gpointer user_data)
     IgiGtkTab *tab = (IgiGtkTab *)user_data;
     if (tab->window != NULL)
         close_tab(tab->window, tab);
+}
+
+void igi_gtk_window_set_runtime_mode(IgiGtkWindow *self, const char *mode)
+{
+    if (self == NULL)
+        return;
+    const char *value = (mode != NULL && strcmp(mode, "console") == 0) ? "console" : "game";
+    snprintf(self->runtime_mode, sizeof(self->runtime_mode), "%s", value);
+    if (self->runtime_mode_dropdown != NULL) {
+        int selected = strcmp(value, "console") == 0 ? 1 : 0;
+        if (gtk_drop_down_get_selected(GTK_DROP_DOWN(self->runtime_mode_dropdown)) !=
+            (guint)selected)
+            gtk_drop_down_set_selected(GTK_DROP_DOWN(self->runtime_mode_dropdown),
+                                       (guint)selected);
+    }
+    char ini_path[IGI_GTK_PATH_CHARS];
+    igi_gtk_settings_path(ini_path, sizeof(ini_path));
+    igi_gtk_settings_write_value(ini_path, "viewer", "runtime_mode", value);
+}
+
+const char *igi_gtk_window_runtime_mode(IgiGtkWindow *self)
+{
+    if (self == NULL || self->runtime_mode[0] == '\0')
+        return "game";
+    return self->runtime_mode;
+}
+
+static void on_runtime_mode_changed(GtkDropDown *dropdown, GParamSpec *spec,
+                                    gpointer user_data)
+{
+    (void)spec;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    guint selected = gtk_drop_down_get_selected(dropdown);
+    igi_gtk_window_set_runtime_mode(self, selected == 1 ? "console" : "game");
 }
 
 static void script_type_set_selection(IgiGtkWindow *self, int index)
@@ -1073,7 +1128,7 @@ static void vm_refresh_preview(IgiGtkWindow *self)
         igi_screen_panel_show_file(self->screen_panel, self->screen_frame_path);
 }
 
-/* ---- Game Runtime live screen ------------------------------------------- */
+/* ---- VM Runtime live screen ------------------------------------------- */
 
 static int runtime_line_is_error(const char *line)
 {
@@ -1116,44 +1171,59 @@ static void runtime_screen_kill_child(IgiGtkWindow *self)
     }
 }
 
-/* Route the viewer's log lines into OUTPUT: errors always, the informative
- * viewer lines once per session. */
-static int runtime_drain_log(IgiGtkWindow *self)
+/* Stream the viewer's log into OUTPUT as it runs: each complete line is read
+ * once from the log file's current offset, labelled with the runtime source,
+ * and the lines stay in OUTPUT after the run ends. */
+static int runtime_stream_log(IgiGtkWindow *self)
 {
     if (self->screen_log_path[0] == '\0')
         return 0;
     FILE *stream = fopen(self->screen_log_path, "rb");
     if (stream == NULL)
         return 0;
+    if (fseek(stream, self->runtime_log_offset, SEEK_SET) != 0) {
+        fclose(stream);
+        return 0;
+    }
     int had_error = 0;
     char line[2048];
-    while (fgets(line, sizeof(line), stream) != NULL) {
-        size_t length = strlen(line);
-        while (length > 0 && (line[length - 1] == '\n' || line[length - 1] == '\r'))
-            line[--length] = '\0';
-        if (line[0] == '\0')
+    size_t used = 0;
+    long consumed = 0;
+    int byte = 0;
+    while ((byte = fgetc(stream)) != EOF) {
+        consumed++;
+        if (byte == '\r')
             continue;
-        int is_error = runtime_line_is_error(line);
-        if (is_error) {
-            had_error = 1;
+        if (byte == '\n') {
+            line[used] = '\0';
+            self->runtime_log_offset += consumed;
+            consumed = 0;
+            used = 0;
+            if (line[0] == '\0')
+                continue;
+            int is_error = runtime_line_is_error(line);
+            int informative = strncmp(line, "viewer", 6) == 0 ||
+                              strncmp(line, "runtime", 7) == 0 ||
+                              strncmp(line, "shadow", 6) == 0 ||
+                              strncmp(line, "script", 6) == 0 ||
+                              strncmp(line, "capture", 7) == 0 ||
+                              strncmp(line, "hud", 3) == 0;
+            if (!is_error && (line[0] == '[' || !informative))
+                continue;
             char message[IGI_GTK_MESSAGE_CHARS + 32];
             snprintf(message, sizeof(message), "runtime: %s", line);
-            log_level(self, IGI_OUTPUT_ERROR, message);
+            if (is_error) {
+                had_error = 1;
+                log_level(self, IGI_OUTPUT_ERROR, message);
+            } else {
+                log_message(self, message);
+            }
             continue;
         }
-        if (line[0] == '[')
-            continue;
-        int informative = strncmp(line, "viewer", 6) == 0 ||
-                          strncmp(line, "runtime", 7) == 0 ||
-                          strncmp(line, "shadow", 6) == 0;
-        if (informative && !self->runtime_noted) {
-            char message[IGI_GTK_MESSAGE_CHARS + 32];
-            snprintf(message, sizeof(message), "runtime: %s", line);
-            log_message(self, message);
-        }
+        if (used + 1 < sizeof(line))
+            line[used++] = (char)byte;
     }
     fclose(stream);
-    self->runtime_noted = 1;
     return had_error;
 }
 
@@ -1206,11 +1276,15 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
                  "%s/igi1vm-runtime-%ld.log", temp, (long)getpid());
     }
 
-    const char *argv[24];
+    int console_mode = strcmp(self->runtime_mode, "console") == 0;
+    int playable = igi_runtime_kind_is_playable(self->script_kind);
+    const char *argv[26];
     int count = 0;
     argv[count++] = program;
     argv[count++] = "--viewer";
     argv[count++] = self->runtime_section;
+    argv[count++] = "--mode";
+    argv[count++] = console_mode ? "console" : "game";
     argv[count++] = "--ini";
     argv[count++] = ini_path;
     argv[count++] = "--game-dir";
@@ -1221,8 +1295,9 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
     }
     /* The playable kind is the real game's own loop: it gets no frame budget
      * and no capture, so it stays up until the person presses Stop or closes
-     * the window.  A viewer section is a bounded capture run. */
-    if (!igi_runtime_kind_is_playable(self->script_kind)) {
+     * the window.  A viewer section is a bounded capture run, and a Console
+     * run has no capture path either. */
+    if (!playable && !console_mode) {
         argv[count++] = "--frames";
         argv[count++] = "2";
         argv[count++] = "--capture";
@@ -1230,7 +1305,12 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
     }
     argv[count++] = "--logs";
     argv[count] = NULL;
+    char **spawn_env = NULL;
+    if (console_mode) {
+        spawn_env = g_environ_setenv(g_get_environ(), "IGI_HEADLESS", "1", TRUE);
+    }
 
+    self->runtime_log_offset = 0;
     int log_fd = open(self->screen_log_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
     if (log_fd < 0) {
         log_level(self, IGI_OUTPUT_ERROR, "runtime: cannot create the runtime log file");
@@ -1239,13 +1319,15 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
     }
     GPid pid = 0;
     GError *error = NULL;
-    gboolean spawned = g_spawn_async_with_fds(NULL, (char **)argv, NULL,
+    gboolean spawned = g_spawn_async_with_fds(NULL, (char **)argv, spawn_env,
                                               G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL,
                                               &pid, -1, log_fd, log_fd, &error);
     close(log_fd);
+    if (spawn_env != NULL)
+        g_strfreev(spawn_env);
     if (!spawned) {
         log_level(self, IGI_OUTPUT_ERROR,
-                  error != NULL ? error->message : "runtime: cannot start the Game Runtime");
+                  error != NULL ? error->message : "runtime: cannot start the VM Runtime");
         if (error != NULL)
             g_error_free(error);
         self->runtime_error = 1;
@@ -1264,12 +1346,17 @@ static gboolean runtime_poll_tick(gpointer user_data)
         self->runtime_poll_timer = 0;
         return G_SOURCE_REMOVE;
     }
+    int streamed_error = runtime_stream_log(self);
+    if (streamed_error) {
+        self->runtime_error = 1;
+        runtime_screen_status(self, "VM: ERROR   runtime reported an error - see OUTPUT");
+    }
     int status = 0;
     pid_t done = waitpid(self->runtime_pid, &status, WNOHANG);
     if (done == 0)
         return G_SOURCE_CONTINUE;
     self->runtime_pid = 0;
-    int had_error = runtime_drain_log(self);
+    int had_error = runtime_stream_log(self) || streamed_error;
     int exit_ok = WIFEXITED(status) && WEXITSTATUS(status) == 0;
     if (!exit_ok) {
         char line[160];
@@ -1297,14 +1384,17 @@ static gboolean runtime_poll_tick(gpointer user_data)
         self->runtime_poll_timer = 0;
         return G_SOURCE_REMOVE;
     }
-    if (igi_screen_panel_show_file(self->screen_panel, self->screen_frame_path))
+    if (strcmp(self->runtime_mode, "console") != 0 &&
+        igi_screen_panel_show_file(self->screen_panel, self->screen_frame_path))
         vm_refresh_preview(self);
     if (self->runtime_refresh && self->runtime_active &&
         self->vm_state == IGI_VM_STATE_RUNNING && !self->runtime_error) {
         runtime_screen_spawn(self);
         return G_SOURCE_CONTINUE;
     }
-    runtime_screen_status(self, "runtime: screen shown");
+    runtime_screen_status(self, strcmp(self->runtime_mode, "console") == 0
+                                    ? "runtime: Console run finished"
+                                    : "runtime: screen shown");
     self->runtime_poll_timer = 0;
     return G_SOURCE_REMOVE;
 }
@@ -1322,7 +1412,6 @@ static int runtime_screen_start(IgiGtkWindow *self)
     self->runtime_active = 0;
     self->runtime_refresh = 0;
     self->runtime_error = 0;
-    self->runtime_noted = 0;
 
     sync_document_from_buffer(tab);
     char compile_message[IGI_GTK_MESSAGE_CHARS] = "";
@@ -1425,14 +1514,16 @@ static int runtime_screen_start(IgiGtkWindow *self)
     }
 
     self->runtime_active = 1;
-    self->runtime_refresh = igi_runtime_kind_is_playable(self->script_kind) ? 0 : 1;
+    int playable = igi_runtime_kind_is_playable(self->script_kind);
+    int console_mode = strcmp(self->runtime_mode, "console") == 0;
+    self->runtime_refresh = (playable || console_mode) ? 0 : 1;
     self->runtime_error = 0;
+    self->runtime_log_offset = 0;
     self->runtime_pid = 0;
-    if (igi_runtime_kind_is_playable(self->script_kind)) {
-        runtime_screen_status(self, "VM: RUNNING   runtime: playable mode");
-    } else {
-        char status[400];
-        snprintf(status, sizeof(status), "VM: RUNNING   %s", self->runtime_summary);
+    {
+        char status[512];
+        snprintf(status, sizeof(status), "VM: RUNNING   runtime: %s   %s",
+                 console_mode ? "Console" : "Game", self->runtime_summary);
         runtime_screen_status(self, status);
     }
     runtime_screen_spawn(self);
@@ -2157,6 +2248,275 @@ static void on_explorer_open(const char *path, gpointer user_data)
     igi_gtk_window_open_path((IgiGtkWindow *)user_data, path);
 }
 
+/* ---- console panel ------------------------------------------------------- */
+
+static void console_history_add(IgiGtkWindow *self, const char *command)
+{
+    if (self->console_history == NULL)
+        return;
+    if (self->console_history->len > 0) {
+        const char *last = g_ptr_array_index(self->console_history,
+                                             self->console_history->len - 1);
+        if (strcmp(last, command) == 0) {
+            self->console_history_index = (int)self->console_history->len;
+            return;
+        }
+    }
+    g_ptr_array_add(self->console_history, g_strdup(command));
+    self->console_history_index = (int)self->console_history->len;
+}
+
+static gboolean on_console_key(GtkEventControllerKey *controller, guint keyval,
+                               guint keycode, GdkModifierType state, gpointer user_data)
+{
+    (void)controller;
+    (void)keycode;
+    (void)state;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    if (self->console_history == NULL || self->console_history->len == 0)
+        return FALSE;
+    if (keyval == GDK_KEY_Up) {
+        if (self->console_history_index > 0)
+            self->console_history_index--;
+        const char *text = g_ptr_array_index(self->console_history,
+                                             self->console_history_index);
+        gtk_editable_set_text(GTK_EDITABLE(self->console_entry), text);
+        return TRUE;
+    }
+    if (keyval == GDK_KEY_Down) {
+        if (self->console_history_index < (int)self->console_history->len - 1) {
+            self->console_history_index++;
+            const char *text = g_ptr_array_index(self->console_history,
+                                                 self->console_history_index);
+            gtk_editable_set_text(GTK_EDITABLE(self->console_entry), text);
+        } else {
+            self->console_history_index = (int)self->console_history->len;
+            gtk_editable_set_text(GTK_EDITABLE(self->console_entry), "");
+        }
+        return TRUE;
+    }
+    return FALSE;
+}
+
+static void console_log(IgiGtkWindow *self, IgiOutputLevel level, const char *prefix,
+                        const char *text)
+{
+    char line[IGI_GTK_MESSAGE_CHARS + 256];
+    snprintf(line, sizeof(line), "console%s%s", prefix != NULL ? " " : "",
+             prefix != NULL ? prefix : "");
+    if (text != NULL && text[0] != '\0') {
+        size_t used = strlen(line);
+        snprintf(line + used, sizeof(line) - used, ": %s", text);
+    }
+    log_level(self, level, line);
+}
+
+static void console_run_command(IgiGtkWindow *self, const char *command)
+{
+    int argc = 0;
+    char **argv = NULL;
+    GError *error = NULL;
+    if (!g_shell_parse_argv(command, &argc, &argv, &error)) {
+        console_log(self, IGI_OUTPUT_ERROR, "error",
+                    error != NULL ? error->message : "cannot parse the command");
+        if (error != NULL)
+            g_error_free(error);
+        return;
+    }
+    if (argc == 0) {
+        g_strfreev(argv);
+        return;
+    }
+    const char *verb = argv[0];
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (strcmp(verb, "help") == 0) {
+        console_log(self, IGI_OUTPUT_INFO, "help",
+                    "compile [file] [out] | decompile [qvm] [out] | qsc [qvm] [out] | "
+                    "run [qvm] | inspect [qvm] | list-sections [ini] | "
+                    "start runtime [--mode game|console] | stop | ps | pause | resume | "
+                    "viewer list | viewer <section> | clear | version");
+    } else if (strcmp(verb, "clear") == 0) {
+        igi_output_panel_clear(self->output_panel);
+    } else if (strcmp(verb, "version") == 0) {
+        console_log(self, IGI_OUTPUT_INFO, "version", igi1vm_banner());
+    } else if (strcmp(verb, "start") == 0) {
+        if (argc >= 2 && strcmp(argv[1], "runtime") == 0) {
+            for (int index = 2; index < argc; index++) {
+                if (strcmp(argv[index], "--mode") == 0 && index + 1 < argc) {
+                    igi_gtk_window_set_runtime_mode(self, argv[++index]);
+                } else if (strcmp(argv[index], "game") == 0 ||
+                           strcmp(argv[index], "console") == 0) {
+                    igi_gtk_window_set_runtime_mode(self, argv[index]);
+                }
+            }
+        }
+        action_vm_start(NULL, NULL, self);
+    } else if (strcmp(verb, "stop") == 0) {
+        action_vm_stop(NULL, NULL, self);
+    } else if (strcmp(verb, "pause") == 0) {
+        action_vm_pause(NULL, NULL, self);
+    } else if (strcmp(verb, "resume") == 0) {
+        action_vm_resume(NULL, NULL, self);
+    } else if (strcmp(verb, "ps") == 0 ||
+               (strcmp(verb, "runtime") == 0 && argc >= 2 && strcmp(argv[1], "ps") == 0)) {
+        char program[IGI_GTK_PATH_CHARS];
+        runtime_program_path(self, program, sizeof(program));
+        char *ps_argv[] = { program, "ps", NULL };
+        char *ps_out = NULL;
+        char *ps_err = NULL;
+        int ps_status = 0;
+        GError *ps_error = NULL;
+        if (g_spawn_sync(NULL, ps_argv, NULL, G_SPAWN_DEFAULT, NULL, NULL,
+                         &ps_out, &ps_err, &ps_status, &ps_error)) {
+            char *text = ps_out != NULL && ps_out[0] != '\0' ? ps_out : ps_err;
+            if (text != NULL && text[0] != '\0') {
+                size_t length = strlen(text);
+                while (length > 0 && (text[length - 1] == '\n' || text[length - 1] == '\r'))
+                    text[--length] = '\0';
+                log_message(self, text);
+            } else {
+                console_log(self, IGI_OUTPUT_INFO, "ps", "no runtimes");
+            }
+        } else {
+            console_log(self, IGI_OUTPUT_ERROR, "ps",
+                        ps_error != NULL ? ps_error->message : "failed");
+        }
+        if (ps_error != NULL)
+            g_error_free(ps_error);
+        g_free(ps_out);
+        g_free(ps_err);
+    } else if (strcmp(verb, "compile") == 0) {
+        if (argc < 2) {
+            action_compile(NULL, NULL, self);
+        } else {
+            const char *out = argc >= 3 ? argv[2] : NULL;
+            char resolved[IGI_GTK_PATH_CHARS] = "";
+            igi1vm_status status = igi1vm_gui_assemble(argv[1], out, resolved,
+                                                       sizeof(resolved), message,
+                                                       sizeof(message));
+            console_log(self, status == IGI1VM_OK ? IGI_OUTPUT_INFO : IGI_OUTPUT_ERROR,
+                        "compile", message[0] != '\0' ? message : (status == IGI1VM_OK ? resolved : "failed"));
+        }
+    } else if (strcmp(verb, "decompile") == 0) {
+        const char *input = argc >= 2 ? argv[1] : active_image_path(self);
+        if (input == NULL) {
+            console_log(self, IGI_OUTPUT_WARN, "decompile", "no image given");
+        } else {
+            char output[IGI_GTK_PATH_CHARS];
+            if (argc >= 3)
+                snprintf(output, sizeof(output), "%s", argv[2]);
+            else
+                igi1vm_gui_with_extension(input, ".qas", output, sizeof(output));
+            char resolved[IGI_GTK_PATH_CHARS] = "";
+            igi1vm_status status = igi1vm_gui_decompile(input, output, 0, resolved,
+                                                        sizeof(resolved), message,
+                                                        sizeof(message));
+            console_log(self, status == IGI1VM_OK ? IGI_OUTPUT_INFO : IGI_OUTPUT_ERROR,
+                        "decompile", message[0] != '\0' ? message : resolved);
+        }
+    } else if (strcmp(verb, "qsc") == 0) {
+        const char *input = argc >= 2 ? argv[1] : active_image_path(self);
+        if (input == NULL) {
+            console_log(self, IGI_OUTPUT_WARN, "qsc", "no image given");
+        } else {
+            char output[IGI_GTK_PATH_CHARS];
+            if (argc >= 3)
+                snprintf(output, sizeof(output), "%s", argv[2]);
+            else
+                igi1vm_gui_with_extension(input, ".qsc", output, sizeof(output));
+            char resolved[IGI_GTK_PATH_CHARS] = "";
+            igi1vm_status status = igi1vm_gui_decompile_qsc(input, output, resolved,
+                                                            sizeof(resolved), message,
+                                                            sizeof(message));
+            console_log(self, status == IGI1VM_OK ? IGI_OUTPUT_INFO : IGI_OUTPUT_ERROR,
+                        "qsc", message[0] != '\0' ? message : resolved);
+        }
+    } else if (strcmp(verb, "run") == 0) {
+        if (argc < 2) {
+            action_run(NULL, NULL, self);
+        } else {
+            igi1vm_status status = igi1vm_run(argv[1], message, sizeof(message));
+            console_log(self, status == IGI1VM_OK ? IGI_OUTPUT_INFO : IGI_OUTPUT_ERROR,
+                        "run", message[0] != '\0' ? message
+                                                    : (status == IGI1VM_OK ? "ok" : "failed"));
+        }
+    } else if (strcmp(verb, "inspect") == 0) {
+        const char *input = argc >= 2 ? argv[1] : active_image_path(self);
+        if (input == NULL) {
+            console_log(self, IGI_OUTPUT_WARN, "inspect", "no image given");
+        } else {
+            char *summary = g_malloc(8192);
+            igi1vm_status status = igi1vm_gui_inspect(input, summary, 8192, message,
+                                                      sizeof(message));
+            if (status == IGI1VM_OK)
+                log_message(self, summary);
+            else
+                console_log(self, IGI_OUTPUT_ERROR, "inspect",
+                            message[0] != '\0' ? message : "failed");
+            g_free(summary);
+        }
+    } else if (strcmp(verb, "list-sections") == 0 || strcmp(verb, "sections") == 0) {
+        char *summary = g_malloc(8192);
+        int count = igi1vm_gui_list_sections(argc >= 2 ? argv[1] : NULL, summary, 8192,
+                                             message, sizeof(message));
+        if (count >= 0)
+            log_message(self, summary);
+        else
+            console_log(self, IGI_OUTPUT_ERROR, "list-sections",
+                        message[0] != '\0' ? message : "failed");
+        g_free(summary);
+    } else if (strcmp(verb, "viewer") == 0) {
+        if (argc >= 2 && strcmp(argv[1], "list") == 0) {
+            char *summary = g_malloc(8192);
+            int count = igi1vm_gui_list_sections(NULL, summary, 8192, message,
+                                                 sizeof(message));
+            if (count >= 0)
+                log_message(self, summary);
+            else
+                console_log(self, IGI_OUTPUT_ERROR, "viewer",
+                            message[0] != '\0' ? message : "no sections");
+            g_free(summary);
+        } else if (argc >= 2) {
+            snprintf(self->runtime_section, sizeof(self->runtime_section), "%s", argv[1]);
+            runtime_screen_kill_child(self);
+            self->runtime_active = 1;
+            self->runtime_refresh = 0;
+            self->runtime_error = 0;
+            self->runtime_pid = 0;
+            runtime_screen_spawn(self);
+            console_log(self, IGI_OUTPUT_INFO, "viewer", argv[1]);
+        } else {
+            console_log(self, IGI_OUTPUT_WARN, "viewer", "use: viewer list | viewer <section>");
+        }
+    } else {
+        console_log(self, IGI_OUTPUT_ERROR, "unknown command", verb);
+    }
+    g_strfreev(argv);
+}
+
+void igi_gtk_window_console_command(IgiGtkWindow *self, const char *command)
+{
+    if (self == NULL || command == NULL)
+        return;
+    char *trimmed = g_strstrip(g_strdup(command));
+    if (trimmed[0] != '\0') {
+        char prompt[IGI_GTK_MESSAGE_CHARS];
+        snprintf(prompt, sizeof(prompt), "igi1vm> %s", trimmed);
+        log_message(self, prompt);
+        console_history_add(self, trimmed);
+        console_run_command(self, trimmed);
+    }
+    g_free(trimmed);
+}
+
+static void on_console_activate(GtkEntry *entry, gpointer user_data)
+{
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    const char *text = gtk_editable_get_text(GTK_EDITABLE(entry));
+    igi_gtk_window_console_command(self, text);
+    gtk_editable_set_text(GTK_EDITABLE(entry), "");
+}
+
 IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
 {
     install_language_directory();
@@ -2203,6 +2563,16 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_window_set_child(self->window, root);
 
+    snprintf(self->runtime_mode, sizeof(self->runtime_mode), "%s", "game");
+    {
+        char ini_path[IGI_GTK_PATH_CHARS];
+        char saved_mode[16] = "";
+        igi_gtk_settings_path(ini_path, sizeof(ini_path));
+        if (igi_gtk_settings_read_value(ini_path, "viewer", "runtime_mode", saved_mode,
+                                        sizeof(saved_mode)) == 1 &&
+            strcmp(saved_mode, "console") == 0)
+            snprintf(self->runtime_mode, sizeof(self->runtime_mode), "%s", "console");
+    }
     GtkWidget *type_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_widget_set_margin_start(type_bar, 8);
     gtk_widget_set_margin_end(type_bar, 8);
@@ -2222,6 +2592,17 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     g_signal_connect(self->script_type_dropdown, "notify::selected",
                      G_CALLBACK(on_script_type_changed), self);
     gtk_box_append(GTK_BOX(type_bar), self->script_type_dropdown);
+    GtkWidget *mode_caption = gtk_label_new("VM Runtime");
+    gtk_widget_set_margin_start(mode_caption, 16);
+    gtk_box_append(GTK_BOX(type_bar), mode_caption);
+    const char *mode_labels[] = { "Game", "Console", NULL };
+    GtkStringList *mode_model = gtk_string_list_new(mode_labels);
+    self->runtime_mode_dropdown = gtk_drop_down_new(G_LIST_MODEL(mode_model), NULL);
+    g_signal_connect(self->runtime_mode_dropdown, "notify::selected",
+                     G_CALLBACK(on_runtime_mode_changed), self);
+    if (strcmp(self->runtime_mode, "console") == 0)
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(self->runtime_mode_dropdown), 1);
+    gtk_box_append(GTK_BOX(type_bar), self->runtime_mode_dropdown);
     self->script_view_label = gtk_label_new("");
     gtk_label_set_xalign(GTK_LABEL(self->script_view_label), 0.0f);
     gtk_widget_add_css_class(self->script_view_label, "igi-dim");
@@ -2265,10 +2646,33 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     GtkWidget *search_bar = build_search_bar(self);
     gtk_box_append(GTK_BOX(root), search_bar);
 
+    GtkWidget *console_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     self->output_panel = igi_output_panel_new();
-    gtk_widget_set_size_request(self->output_panel, -1, 160);
-    gtk_paned_set_end_child(GTK_PANED(editor_paned), self->output_panel);
+    gtk_widget_set_size_request(self->output_panel, -1, 140);
+    gtk_widget_set_vexpand(self->output_panel, TRUE);
+    gtk_box_append(GTK_BOX(console_box), self->output_panel);
+    GtkWidget *prompt_row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
+    gtk_widget_set_margin_start(prompt_row, 8);
+    gtk_widget_set_margin_end(prompt_row, 8);
+    gtk_widget_set_margin_top(prompt_row, 4);
+    gtk_widget_set_margin_bottom(prompt_row, 4);
+    GtkWidget *prompt_label = gtk_label_new("igi1vm>");
+    gtk_widget_add_css_class(prompt_label, "igi-dim");
+    gtk_box_append(GTK_BOX(prompt_row), prompt_label);
+    self->console_entry = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(self->console_entry),
+                                   "Type a command (help)");
+    gtk_widget_set_hexpand(self->console_entry, TRUE);
+    g_signal_connect(self->console_entry, "activate", G_CALLBACK(on_console_activate), self);
+    GtkEventController *console_keys = gtk_event_controller_key_new();
+    g_signal_connect(console_keys, "key-pressed", G_CALLBACK(on_console_key), self);
+    gtk_widget_add_controller(self->console_entry, console_keys);
+    gtk_box_append(GTK_BOX(prompt_row), self->console_entry);
+    gtk_box_append(GTK_BOX(console_box), prompt_row);
+    gtk_paned_set_end_child(GTK_PANED(editor_paned), console_box);
     gtk_paned_set_resize_end_child(GTK_PANED(editor_paned), FALSE);
+    self->console_history = g_ptr_array_new_with_free_func(g_free);
+    self->console_history_index = 0;
 
     self->panel_area = gtk_notebook_new();
     gtk_widget_set_size_request(self->panel_area, 320, -1);
@@ -2458,6 +2862,8 @@ void igi_gtk_window_destroy(IgiGtkWindow *window)
     if (window == NULL)
         return;
     runtime_screen_kill_child(window);
+    if (window->console_history != NULL)
+        g_ptr_array_free(window->console_history, TRUE);
     vm_close_session(window);
     if (window->settings_window != NULL) {
         g_object_remove_weak_pointer(G_OBJECT(window->settings_window),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""End-to-end matrix for the igi1vm binary (QVM toolchain + Game Runtime).
+"""End-to-end matrix for the igi1vm binary (QVM toolchain + VM Runtime).
 
 Every input is copied into a scratch corpus first — all *.qas, *.qsc and *.qvm
 from the game folder, the repository fixtures, and the malformed variants this
