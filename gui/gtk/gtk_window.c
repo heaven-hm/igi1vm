@@ -1300,11 +1300,12 @@ static int runtime_screen_start(IgiGtkWindow *self)
      * the section's `weapon` follows the script rather than the previous one. */
     if (strcmp(self->script_kind, "hud") == 0) {
         int weapon_id = 0;
-        if (igi_script_weapon_id(tab->document.text, &weapon_id)) {
-            char weapon_value[32];
+        char weapon_value[32] = "";
+        if (igi_script_weapon_id(tab->document.text, &weapon_id))
             snprintf(weapon_value, sizeof(weapon_value), "%d", weapon_id);
-            igi_gtk_settings_write_value(ini_path, "viewer", "weapon", weapon_value);
-        }
+        /* A script that declares no weapon clears the previous id, so a stale
+         * weapon never decides what the HUD shows. */
+        igi_gtk_settings_write_value(ini_path, "viewer", "weapon", weapon_value);
     }
 
     char game_dir[IGI_GTK_PATH_CHARS];

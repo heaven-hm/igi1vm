@@ -417,8 +417,8 @@ def matrix_ini(m: Matrix) -> None:
 
     rc, out, err = m.cli(["--list-sections", "--ini", ini], cwd=empty)
     count = len([line for line in out.splitlines() if line.strip()])
-    m.add(g, "--list-sections", "rc=0, 16 sections listed (runtime, model, hud, viewer, 12 script sections)",
-          f"rc={rc}, sections={count}", rc == 0 and count == 16,
+    m.add(g, "--list-sections", "rc=0, 13 sections listed (runtime and 12 script sections)",
+          f"rc={rc}, sections={count}", rc == 0 and count == 13,
           f"igi1vm --list-sections --ini {ini}")
 
     rc, out, err = m.cli(["--list-sections", "--ini", m.work / "no-such.ini"],
@@ -433,14 +433,14 @@ def matrix_ini(m: Matrix) -> None:
                          env={"IGI1VM_INI": str(ini)})
     m.add(g, "--list-sections via IGI1VM_INI", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 16,
+          rc == 0 and len(out.splitlines()) == 13,
           f"IGI1VM_INI={ini} igi1vm --list-sections")
 
     shutil.copyfile(ini, cwd_dir / "igi1vm.ini")
     rc, out, err = m.cli(["--list-sections"], cwd=cwd_dir)
     m.add(g, "--list-sections default igi1vm.ini in cwd", "rc=0, sections listed",
           f"rc={rc}, lines={len(out.splitlines())}",
-          rc == 0 and len(out.splitlines()) == 16, "cd <dir-with-ini> && igi1vm --list-sections")
+          rc == 0 and len(out.splitlines()) == 13, "cd <dir-with-ini> && igi1vm --list-sections")
 
     script_sections = ["weapon", "player", "ui", "ai", "mission", "sound",
                        "magicobj", "material", "animtrigger", "physicsobj",

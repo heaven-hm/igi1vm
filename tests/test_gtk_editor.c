@@ -619,6 +619,27 @@ int main(int argc, char **argv)
     CHECK(sound_sections == 1, "ensuring the same kind twice adds one section");
     free(kinds_text);
 
+    /* A viewer section the app adds carries its kind and no placeholder
+     * weapon, health or magazine value: an unsupplied value is reported
+     * missing by the runtime instead of being filled by a default. */
+    write_text(kinds_ini, "[runtime]\nmode = stub\n");
+    CHECK(igi_runtime_section_ensure(kinds_ini, "hud", ensured,
+                                     sizeof(ensured)) == 1 &&
+              strcmp(ensured, "hud") == 0,
+          "a hud viewer section can be added to the configuration");
+    char default_value[IGI_GTK_INI_VALUE_CHARS] = "";
+    CHECK(igi_gtk_settings_read_value(kinds_ini, "hud", "weapon", default_value,
+                                      sizeof(default_value)) == 0 &&
+              igi_gtk_settings_read_value(kinds_ini, "hud", "health", default_value,
+                                          sizeof(default_value)) == 0 &&
+              igi_gtk_settings_read_value(kinds_ini, "hud", "mag", default_value,
+                                          sizeof(default_value)) == 0,
+          "an added viewer section carries no demo weapon, health or magazine");
+    CHECK(igi_gtk_settings_read_value(kinds_ini, "hud", "kind", default_value,
+                                      sizeof(default_value)) == 1 &&
+              strcmp(default_value, "hud") == 0,
+          "the added viewer section carries only its requested kind");
+
     write_text(kinds_ini,
                "[sound]\nmode = stub\nscript = sounds.qvm\n\n[runtime]\nmode = stub\n");
     CHECK(igi_runtime_section_ensure(kinds_ini, "sound", ensured,

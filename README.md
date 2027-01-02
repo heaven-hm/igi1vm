@@ -181,9 +181,11 @@ igi1vm runtime list
 igi1vm --viewer model --frames 30 --capture shot.png --game-dir ~/Downloads/IGI
 ```
 
-The shipped `[model]` section shows the mission control room's `mapcomputer`
-model (`asset = mapcomputer`, `model_dir = LOCAL:MISSIONS/location0/COMMON/`,
-`model_file = location0`, `width = 1280`, `height = 960`).
+The shipped `igi1vm.ini` carries the QVM toolchain's script sections and
+comments its viewer blocks as examples.  Add a viewer section of your own by
+kinding it and naming the asset (or weapon id) you want; a value you leave out
+is resolved from the game's own data or reported missing, never filled with a
+placeholder.
 
 <a id="sandbox"></a>
 
@@ -351,8 +353,11 @@ strip with its keyboard shortcut.
 ./build/igi1vm compile ak47.qsc -o shadow/WEAPONS/AK47/WEAPON.QVM
 ./build/igi1vm --viewer hud --ini igi1vm.ini --game-dir ~/Downloads/IGI \
     --shadow shadow --frames 3 --capture hud.png --logs
-# -> viewer-hud: ... weapon 5 'AK47' clip 45 ammo 45 ... ; hud.png shows 45/120
+# -> viewer-hud: ... weapon 5 'AK47' clip 45 ammo 45 ... ; hud.png shows 45
 ```
+The `hud` section above is your own: it names the weapon (`weapon = <id or
+model key>`), and every other value the HUD shows comes from that weapon's
+definition in the game's WEAPONS data.
 
 
 ```sh
