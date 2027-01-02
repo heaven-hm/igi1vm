@@ -459,6 +459,21 @@ int main(int argc, char **argv)
               igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
           "the Settings kind list carries the section kinds");
 
+    int declared_weapon = 0;
+    CHECK(igi_script_weapon_id("DefineWeaponType(3, \"WEAPON_ID_DESERTEAGLE\", \"DEagle\", ...);\n",
+                               &declared_weapon) == 1 && declared_weapon == 3,
+          "the weapon a script declares is the first DefineWeaponType argument (Desert Eagle 3)");
+    declared_weapon = 0;
+    CHECK(igi_script_weapon_id("DefineWeaponType(\n\t5, \"WEAPON_ID_AK47\", \"AK47\");\n",
+                               &declared_weapon) == 1 && declared_weapon == 5,
+          "whitespace between DefineWeaponType and its id still resolves the weapon");
+    declared_weapon = 0;
+    CHECK(igi_script_weapon_id("Task_New(2001, \"no weapon here\");\n", &declared_weapon) == 0,
+          "a script with no weapon definition declares no weapon id");
+    declared_weapon = 0;
+    CHECK(igi_script_weapon_id("DefineWeaponType()", &declared_weapon) == 0,
+          "an empty DefineWeaponType call declares no weapon id");
+
     const char *rt_ini_path = "/tmp/igi1vm_gtk_runtime.ini";
     const char *rt_game_dir = "/tmp/igi1vm_gtk_game";
     const char *rt_compiled = "/tmp/igi1vm_gtk_compiled.qvm";

@@ -326,7 +326,11 @@ strip with its keyboard shortcut.
   staged at the same relative path under the game folder, so the runtime runs
   the edited script instead of the game install's stale copy. A `kind = hud`
   viewer section draws the game's HUD from the weapon definitions the runtime
-  loads; a `kind = model` section draws the named model with the free camera.
+  loads; starting the VM from an opened weapon definition script writes the
+  weapon id its `DefineWeaponType(...)` call declares into the `[viewer]`
+  section's `weapon` key, so the HUD shows the Desert Eagle, the AK47 or
+  whichever weapon is open rather than the one configured before. A
+  `kind = model` section draws the named model with the free camera.
 * **Errors stay visible** — a script compile error (bad syntax, bad opcode,
   broken config) stops the start with `runtime: ...` in the red OUTPUT line and
   `VM: ERROR` in the status strip; a Game Runtime failure routes its log and
