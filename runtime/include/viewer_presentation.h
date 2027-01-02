@@ -15,6 +15,7 @@
  *                  script places on it (the section's script, or the mission's
  *                  own OBJECTS.QVM when it names none)
  *   status / message the section's status message, no HUD
+ *   menu           the game's own menu screen built from its menu script
  *   game           playable mode: the real game runs
  *   ai             guard AI: the real game runs its level and reports the
  *                  guards' AI state (state, health, view, patrol node, target)
@@ -41,6 +42,7 @@ typedef enum ViewerKind {
     VIEWER_KIND_SCRIPT,
     VIEWER_KIND_LEVEL,
     VIEWER_KIND_STATUS,
+    VIEWER_KIND_MENU,
     VIEWER_KIND_GAME,
     VIEWER_KIND_AI,
     VIEWER_KIND_VEHICLE
@@ -60,6 +62,7 @@ typedef struct ViewerPresentation {
     int shows_weapon_sounds;    /* the weapon definition's own sounds */
     int shows_message;          /* the section's status message */
     int runs_script;            /* run the section's script image first */
+    int shows_menu;             /* the game's own menu screen built from its script */
     int playable;               /* playable mode: the game's own Game_Start runs */
 } ViewerPresentation;
 

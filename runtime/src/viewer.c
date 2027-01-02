@@ -195,7 +195,8 @@ const ViewerConfig *viewer_config(void)
             g_viewer.model_file = section->model_file;
         }
         if (g_viewer.presentation->runs_script ||
-            g_viewer.presentation->selection == VIEWER_KIND_VEHICLE) {
+            g_viewer.presentation->selection == VIEWER_KIND_VEHICLE ||
+            g_viewer.presentation->shows_menu) {
             snprintf(g_viewer_script, sizeof(g_viewer_script), "%s", section->script);
             g_viewer.script = g_viewer_script;
         }
@@ -261,6 +262,16 @@ __attribute__((weak)) int viewer_human_start(const char *model)
 }
 
 __attribute__((weak)) void viewer_human_frame(void)
+{
+}
+
+__attribute__((weak)) int viewer_menu_start(const char *script)
+{
+    (void)script;
+    return 0;
+}
+
+__attribute__((weak)) void viewer_menu_frame(void)
 {
 }
 
@@ -410,6 +421,11 @@ int rt_viewer_game_start(Ctx *c, uint32_t esp, uint32_t ecx, uint32_t eax, uint6
         viewer_features_start();
     if (presentation->shows_hud)
         viewer_hud_start();
+    if (presentation->shows_menu) {
+        int built = viewer_menu_start(config->script);
+        viewer_print("viewer: menu '%s' %s", config->script ? config->script : "",
+                     built ? "built" : "not built");
+    }
 
     const int capture_wanted = config->capture && config->capture[0] && !runtime_cli_console_mode();
     if (config->capture && config->capture[0] && runtime_cli_console_mode())
@@ -431,6 +447,8 @@ int rt_viewer_game_start(Ctx *c, uint32_t esp, uint32_t ecx, uint32_t eax, uint6
             viewer_model_frame();
         if (presentation->shows_sound || presentation->shows_message || presentation->shows_weapon_sounds)
             viewer_features_frame();
+        if (presentation->shows_menu)
+            viewer_menu_frame();
         if (frame == frames - 1 && capture_wanted)
             render_request_capture(config->capture, capture_width, capture_height);
         guest_call(c, ADDR_DISPLAY_SWAP_BUFFERS, 0, NULL);

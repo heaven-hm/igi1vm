@@ -83,6 +83,8 @@ void viewer_hud_frame(void);                /* once per frame of a hud section *
 const char *viewer_casing_resolve(void);    /* the casing model the weapon definition names */
 int viewer_human_start(const char *model);  /* load the human model and build its object; 0 = not drawn */
 void viewer_human_frame(void);              /* draw one frame of the human model */
+int viewer_menu_start(const char *script);  /* build the game's menu screen from its script; 0 = not built */
+void viewer_menu_frame(void);               /* run and draw one frame of the menu screen */
 int viewer_level_start(const char *script); /* load the level and run its OBJECTS script; 0 = not drawn */
 void viewer_level_frame(void);              /* draw one frame of the level */
 int viewer_vehicle_start(const char *placement); /* place the level's vehicle task; 0 = not drawn */

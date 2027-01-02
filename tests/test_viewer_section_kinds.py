@@ -33,6 +33,7 @@ FLAGS = (
     "shows_weapon_sounds",
     "shows_message",
     "runs_script",
+    "shows_menu",
     "playable",
 )
 
@@ -93,6 +94,12 @@ EXPECTED = {
         "selection": "VIEWER_KIND_STATUS",
         "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0, "shows_casing": 0,
         "shows_sound": 0, "shows_weapon_sounds": 0, "shows_message": 1, "runs_script": 1, "playable": 0,
+    },
+    "menu": {
+        "selection": "VIEWER_KIND_MENU",
+        "shows_scene": 0, "free_camera": 0, "player_view": 0, "shows_hud": 0,
+        "shows_sound": 0, "shows_message": 0, "runs_script": 0, "shows_menu": 1,
+        "playable": 0,
     },
     "game": {
         "selection": "VIEWER_KIND_GAME",
@@ -277,12 +284,12 @@ int main(int argc, char **argv)
 {
     for (int index = 1; index < argc; index++) {
         const ViewerPresentation *presentation = viewer_presentation_for_kind(argv[index]);
-        printf("%s %s %d %d %d %d %d %d %d %d %d %d\n", argv[index], presentation->kind,
+        printf("%s %s %d %d %d %d %d %d %d %d %d %d %d\n", argv[index], presentation->kind,
                presentation->shows_scene, presentation->free_camera,
                presentation->player_view, presentation->shows_hud, presentation->shows_casing,
                presentation->shows_sound, presentation->shows_weapon_sounds,
                presentation->shows_message,
-               presentation->runs_script, presentation->playable);
+               presentation->runs_script, presentation->shows_menu, presentation->playable);
     }
     return 0;
 }
@@ -314,7 +321,7 @@ def test_the_selection_function_executes_each_kind(tmp_path: Path) -> None:
         assert fields[1] == selected, f"kind {kind} selected {fields[1]}, expected {selected}"
         if kind in EXPECTED:
             flags = [int(value) for value in fields[2:]]
-            expected = [EXPECTED[kind][flag] for flag in FLAGS]
+            expected = [EXPECTED[kind].get(flag, 0) for flag in FLAGS]
             assert flags == expected, f"kind {kind}: compiled flags {flags}, expected {expected}"
         else:
-            assert fields[2:] == ["1", "1", "0", "0", "0", "0", "0", "0", "1", "0"]
+            assert fields[2:] == ["1", "1", "0", "0", "0", "0", "0", "0", "1", "0", "0"]
