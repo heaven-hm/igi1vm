@@ -33,6 +33,7 @@ runtime through libunicorn.
 - [VM Specification](#specification)
 - [Verification](#verification)
 - [GUI](#gui)
+- [Branches](#branches)
 - [License](#license)
 
 <a id="features"></a>
@@ -469,6 +470,15 @@ byte-identically.
 model where one exists; with `--oracle-cases N` it also runs the same code
 through the retail `Qvm_Run` in Unicorn and compares pc, sp, error code, stack
 values and stack types. `--seed` makes every sweep reproducible.
+
+<a id="branches"></a>
+
+## 🌿 Branches
+
+| Branch | Purpose |
+| --- | --- |
+| `main` | The stable VM tree |
+| `develop` | The latest updated work |
 
 <a id="license"></a>
 
