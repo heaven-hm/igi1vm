@@ -146,11 +146,15 @@ if true; then
     fi
     ENGINE_CC="${ENGINE_CC:-cc}"
     ENGINE_HEAD=$(git -C "$ENGINE_SRC" rev-parse HEAD 2>/dev/null || echo unknown)
+    # The VM Runtime replaces Game_Start (0x401000) with its viewer entry; the
+    # engine's recompiler takes host entry hooks from IGI_RUNTIME_HOOKS.
+    ENGINE_RUNTIME_HOOKS="0x00401000=rt_viewer_game_start"
     ENGINE_STAMP="$BUILD/engine.stamp"
     mkdir -p "$ENGINE" "$ENGINE_GEN" "$ENGINE_OBJ/core" "$ENGINE_OBJ/src"
     # The engine's generators write into the tree they run in (src/ C11 bridge
     # rewrites), so they run on a staged copy and never touch the submodule.
-    if [ ! -f "$ENGINE_STAMP" ] || [ "$(cat "$ENGINE_STAMP")" != "$ENGINE_HEAD" ] || [ ! -f "$ENGINE_GEN/src_dispatch.c" ]; then
+    ENGINE_STAMP_KEY="$ENGINE_HEAD $ENGINE_RUNTIME_HOOKS"
+    if [ ! -f "$ENGINE_STAMP" ] || [ "$(cat "$ENGINE_STAMP")" != "$ENGINE_STAMP_KEY" ] || [ ! -f "$ENGINE_GEN/src_dispatch.c" ]; then
         echo "== staging and generating the VM Runtime engine ($ENGINE_HEAD)"
         # rsync -a keeps each unchanged source's mtime, so an object built
         # against the previous head's headers would look up to date after a
@@ -162,18 +166,18 @@ if true; then
         rsync -a --delete --exclude .git "$ENGINE_SRC/" "$ENGINE/"
         python3 "$ENGINE/tools/gen_src_bridge.py" "$RETAIL_EXE" "$ENGINE_GEN" > "$ENGINE_GEN/bridge.log" 2>&1 || {
             tail -20 "$ENGINE_GEN/bridge.log"; exit 1; }
-        python3 "$ENGINE/tools/recomp/gen.py" "$RETAIL_EXE" "$ENGINE_GEN" "$ENGINE_GEN/src_native_hooks.json" > "$ENGINE_GEN/recomp.log" 2>&1 || {
+        IGI_RUNTIME_HOOKS="$ENGINE_RUNTIME_HOOKS" python3 "$ENGINE/tools/recomp/gen.py" "$RETAIL_EXE" "$ENGINE_GEN" "$ENGINE_GEN/src_native_hooks.json" > "$ENGINE_GEN/recomp.log" 2>&1 || {
             tail -20 "$ENGINE_GEN/recomp.log"; exit 1; }
-        printf '%s\n' "$ENGINE_HEAD" > "$ENGINE_STAMP"
+        printf '%s\n' "$ENGINE_STAMP_KEY" > "$ENGINE_STAMP"
     fi
     echo "== compiling the VM Runtime engine ($ENGINE_CC)"
     ENGINE_CFLAGS=$(pkg-config --cflags sdl2)
     ENGINE_LIBS=$(pkg-config --libs sdl2)
-    ENGINE_INCLUDES="-I$ENGINE/runtime/include -I$ENGINE/shim/include -I$ENGINE/src -I$ENGINE -I$ENGINE_GEN $ENGINE_CFLAGS"
+    ENGINE_INCLUDES="-I$ROOT/runtime/include -I$ENGINE/runtime/include -I$ENGINE/shim/include -I$ENGINE/src -I$ENGINE -I$ENGINE_GEN $ENGINE_CFLAGS"
     ENGINE_PREFIX="-include $ROOT/tools/engine_symbol_prefix.h"
     ENGINE_CODE="-O2 -fwrapv -fno-strict-aliasing -fsigned-char -w -Wno-int-conversion -Wno-incompatible-pointer-types -Wno-incompatible-function-pointer-types -Wno-return-type -Wno-deprecated-non-prototype -Wno-unused-variable -Wno-parentheses-equality -Dmain=igi_engine_main -DIGI_PORT_VERSION=\"$(cat "$ROOT/VERSION")\""
     : > "$ENGINE_OBJ/list.txt"
-    for source in "$ENGINE"/runtime/src/*.c "$ENGINE"/shim/src/*.c "$ENGINE_GEN/src_dispatch.c"; do
+    for source in "$ENGINE"/runtime/src/*.c "$ROOT"/runtime/src/*.c "$ENGINE"/shim/src/*.c "$ENGINE_GEN/src_dispatch.c"; do
         printf '%s|%s|core\n' "$source" "$ENGINE_OBJ/core/$(basename "$source" .c).o" >> "$ENGINE_OBJ/list.txt"
     done
     while IFS= read -r relative; do

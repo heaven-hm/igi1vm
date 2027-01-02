@@ -1,0 +1,196 @@
+{
+  "entries": [
+    {
+      "path": "extern/igi-engine/runtime/src/difftest.c",
+      "rule": "fake-stand-in",
+      "match": "fake_hook",
+      "reason": "guest-side differential-oracle hook permitted by AGENTS.md section 6 (retail comparison phase only)"
+    },
+    {
+      "path": "extern/igi-engine/runtime/src/difftest.c",
+      "rule": "fake-stand-in",
+      "match": "FakeFn",
+      "reason": "argument record of the differential oracle's guest-side callee hook"
+    },
+    {
+      "path": "extern/igi-engine/runtime/src/difftest.c",
+      "rule": "fake-stand-in",
+      "match": "FakeCall",
+      "reason": "call log written by the differential oracle's guest-side callee hook"
+    },
+    {
+      "path": "extern/igi-engine/runtime/src/difftest.c",
+      "rule": "fake-stand-in",
+      "match": "MAX_FAKES",
+      "reason": "fixed capacity of the differential oracle's guest-side callee hook table"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/kernel32.c",
+      "rule": "fake-stand-in",
+      "match": "FAKE_MODULE_BASE",
+      "reason": "Win32 KERNEL32 shim: synthetic base address of the host module-handle table"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/kernel32.c",
+      "rule": "fake-stand-in",
+      "match": "fake_clock",
+      "reason": "Win32 KERNEL32 shim: scripted host clock for deterministic time in tests"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/kernel32.c",
+      "rule": "fake-stand-in",
+      "match": "fake_us",
+      "reason": "Win32 KERNEL32 shim: microsecond value of the scripted host clock"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/kernel32.c",
+      "rule": "fake-stand-in",
+      "match": "fake_step",
+      "reason": "Win32 KERNEL32 shim: step applied by the scripted host clock"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/user32.c",
+      "rule": "fake-stand-in",
+      "match": "HDC_FAKE",
+      "reason": "Win32 USER32/GDI32 shim: reserved pseudo-handle for the host window device context"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/user32.c",
+      "rule": "fake-stand-in",
+      "match": "HICON_FAKE",
+      "reason": "Win32 USER32 shim: reserved pseudo-handle for the host window icon"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/user32.c",
+      "rule": "fake-stand-in",
+      "match": "HCURSOR_FAKE",
+      "reason": "Win32 USER32 shim: reserved pseudo-handle for the host window cursor"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/user32.c",
+      "rule": "hardcoded-game-data",
+      "match": "WM_SIZE",
+      "reason": "Win32 USER32 message constant (host window boundary, not game data)"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/d3d7.c",
+      "rule": "hardcoded-game-data",
+      "match": "D3DLIGHT7_SIZE",
+      "reason": "Direct3D 7 API structure size in the host renderer shim (Win32 boundary)"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/d3d7.c",
+      "rule": "raw-guest-poke",
+      "match": "g_mem",
+      "reason": "Direct3D 7 shim reads vertex buffers from emulated guest memory (host 3D boundary)"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/ddraw.c",
+      "rule": "raw-guest-poke",
+      "match": "g_mem",
+      "reason": "DirectDraw shim blits the emulated display surface (host display boundary)"
+    },
+    {
+      "path": "extern/igi-engine/shim/src/ddraw.c",
+      "rule": "hardcoded-game-data",
+      "match": "00000000-0000-0000-0000-000000000000",
+      "reason": "all-zero DirectDraw driver GUID the host display shim enumerates (Win32 boundary)"
+    },
+    {
+      "path": "extern/igi-engine/runtime/include/runtime.h",
+      "rule": "hardcoded-game-data",
+      "match": "THUNK_STRIDE",
+      "reason": "runtime import-thunk table stride (host import bridge, not game data)"
+    },
+    {
+      "path": "extern/igi-engine/runtime/src/crt_startup.c",
+      "rule": "hardcoded-game-data",
+      "match": "CRT_STARTUPINFOA_SIZE",
+      "reason": "Win32 STARTUPINFOA structure size used by the host CRT entry shim"
+    },
+    {
+      "path": "extern/igi-engine/runtime/src/src_win32_bridge.c",
+      "rule": "hardcoded-game-data",
+      "match": "BOUNCE_BYTES",
+      "reason": "host-import bounce buffer size in the Win32 bridge (host plumbing, not game data)"
+    },
+    {
+      "path": "runtime/src/viewer_script.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:",
+      "reason": "viewer script host-path resolution strips the game resource prefix before the shim file lookup"
+    },
+    {
+      "path": "runtime/src/viewer_human.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:MISSIONS/location0/COMMON/",
+      "reason": "the mission's animation container: the level start loads it before the level's own, and its BANM chunk names only the bone animation files this install carries (the human section's model container comes from the ini)"
+    },
+    {
+      "path": "runtime/src/viewer_human.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:common/",
+      "reason": "the game's animation resource prefix the model loader takes as its anim directory (the same value viewer_model.c passes to Model_SetAnimDir)"
+    },
+    {
+      "path": "runtime/src/viewer_audio_status.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:menusystem/ingamemenu.res",
+      "reason": "the game's in-game menu resource that carries the status-message fonts (font1.fnt/font4.fnt); the viewer's level-less status screen loads it through the game's MenuManager"
+    },
+    {
+      "path": "runtime/src/viewer_level.c",
+      "rule": "hardcoded-game-data",
+      "match": "OBJECTS.QVM",
+      "reason": "the mission's object placement script: the level kind runs the section's script, else the mission's own OBJECTS.QVM under the mission directory"
+    },
+    {
+      "path": "runtime/src/viewer_level.c",
+      "rule": "hardcoded-game-data",
+      "match": "terrain/terrain",
+      "reason": "the mission terrain path the game's own level start loads from the mission directory"
+    },
+    {
+      "path": "runtime/src/viewer_level.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:%s/",
+      "reason": "the game's own LOCAL: resource prefix the mission directory paths are built with"
+    },
+    {
+      "path": "runtime/src/viewer_level.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:common/",
+      "reason": "the game's animation resource prefix the model loader takes as its anim directory (the same value viewer_model.c passes to Model_SetAnimDir)"
+    },
+    {
+      "path": "runtime/src/viewer_level.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:magicobj",
+      "reason": "the magic-object definition script the flow handler loads at startup; the level's object create handlers read its types"
+    },
+    {
+      "path": "runtime/src/viewer_level.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:animtrigger",
+      "reason": "the animation-trigger definition script the flow handler loads at startup"
+    },
+    {
+      "path": "runtime/src/viewer_level.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:physicsobj",
+      "reason": "the physics-object definition script the flow handler loads at startup"
+    },
+    {
+      "path": "runtime/src/viewer_level.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:common/sprites/sprites.res",
+      "reason": "the common sprite resource the game's level start loads before its objects (Sprite_Load reads it)"
+    },
+    {
+      "path": "runtime/src/viewer_level.c",
+      "rule": "hardcoded-game-data",
+      "match": "LOCAL:common/textures/textures.res",
+      "reason": "the common texture resource the game's level start loads before its objects"
+    }
+  ]
+}
