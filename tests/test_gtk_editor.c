@@ -974,6 +974,122 @@ int main(int argc, char **argv)
     }
 
 
+    /* A .mtp model pack lists every model in its MODS chunk, and its path
+     * gives the game folder that holds it (a scratch copy works the same). */
+    {
+        const char *pack_names_file = "/tmp/igi1vm_model_pack_list.mtp";
+        const char *pack_text_file = "/tmp/igi1vm_model_pack_text.txt";
+        const char *pack_root = "/tmp/igi1vm_pack_game";
+        const char *pack_folder = "/tmp/igi1vm_pack_game/MISSIONS/location0/COMMON";
+        const char *nested_pack = "/tmp/igi1vm_pack_game/MISSIONS/location0/COMMON/location0.mtp";
+        const char *select_ini = "/tmp/igi1vm_pack_select.ini";
+        remove(pack_names_file);
+        remove(pack_text_file);
+        remove(select_ini);
+        mkdir(pack_root, 0700);
+        mkdir("/tmp/igi1vm_pack_game/MISSIONS", 0700);
+        mkdir("/tmp/igi1vm_pack_game/MISSIONS/location0", 0700);
+        mkdir(pack_folder, 0700);
+        const char *pack_models[] = { "switch", "mapcomputer", "108_04_1" };
+        unsigned char body[128];
+        size_t body_length = 4;
+        body[0] = 3;
+        body[1] = 0;
+        body[2] = 0;
+        body[3] = 0;
+        for (int index = 0; index < 3; index++) {
+            size_t length = strlen(pack_models[index]);
+            memcpy(body + body_length, pack_models[index], length);
+            body_length += length;
+            body[body_length++] = 0;
+        }
+        unsigned char form[4096];
+        size_t form_length = 0;
+        long form_size = (long)(4 + 8 + body_length + (body_length & 1));
+        memcpy(form, "FORM", 4);
+        form[4] = (unsigned char)(form_size >> 24);
+        form[5] = (unsigned char)(form_size >> 16);
+        form[6] = (unsigned char)(form_size >> 8);
+        form[7] = (unsigned char)form_size;
+        memcpy(form + 8, "MTP ", 4);
+        memcpy(form + 12, "MODS", 4);
+        form[16] = (unsigned char)(body_length >> 24);
+        form[17] = (unsigned char)(body_length >> 16);
+        form[18] = (unsigned char)(body_length >> 8);
+        form[19] = (unsigned char)body_length;
+        memcpy(form + 20, body, body_length);
+        form_length = 20 + body_length + (body_length & 1);
+        FILE *pack_stream = fopen(pack_names_file, "wb");
+        if (pack_stream != NULL) {
+            fwrite(form, 1, form_length, pack_stream);
+            fclose(pack_stream);
+        }
+        write_text(pack_text_file, "not a pack\n");
+        char listed[8][64];
+        int listed_count = igi_runtime_model_pack_models(
+            pack_names_file, (char *)listed, 64, 8);
+        CHECK(listed_count == 3 && strcmp(listed[0], "switch") == 0 &&
+                  strcmp(listed[1], "mapcomputer") == 0 &&
+                  strcmp(listed[2], "108_04_1") == 0,
+              "a .mtp pack lists every model in its MODS chunk");
+        CHECK(igi_runtime_model_pack_models(pack_text_file, (char *)listed, 64,
+                                            8) == -1,
+              "a file that is not a .mtp pack lists nothing");
+        remove(pack_names_file);
+        remove(pack_text_file);
+        remove(nested_pack);
+        char pack_game_dir[IGI_GTK_PATH_CHARS] = "";
+        char pack_relative[IGI_GTK_PATH_CHARS] = "";
+        pack_stream = fopen(nested_pack, "wb");
+        if (pack_stream != NULL) {
+            fwrite(form, 1, form_length, pack_stream);
+            fclose(pack_stream);
+        }
+        CHECK(igi_runtime_model_pack_game(nested_pack, pack_game_dir,
+                                          sizeof pack_game_dir, pack_relative,
+                                          sizeof pack_relative) == 1 &&
+                  strcmp(pack_game_dir, pack_root) == 0 &&
+                  strcmp(pack_relative,
+                         "MISSIONS/location0/COMMON/location0.mtp") == 0,
+              "a pack inside a game folder resolves that folder and its relative path");
+        CHECK(igi_runtime_pack_relative("/tmp/igi1vm_other_game", nested_pack,
+                                        pack_relative,
+                                        sizeof pack_relative) == 0,
+              "a pack outside a folder has no relative path in it");
+        write_text(select_ini,
+                   "[viewer]\nkind = human\nasset = 000_01_1\nview = first\n"
+                   "model_dir = LOCAL:old/\nmodel_file = old\nlevel = 4\n"
+                   "weapon = 5\nscript = LOCAL:old.qvm\n");
+        CHECK(igi_runtime_model_pack_select(select_ini, "viewer", nested_pack,
+                                            "MISSIONS/location0/COMMON/location0.mtp",
+                                            "108_04_1") == 1,
+              "a model pick writes the model run section");
+        char pack_value[IGI_GTK_INI_VALUE_CHARS] = "";
+        CHECK(igi_gtk_settings_read_value(select_ini, "viewer", "kind",
+                                          pack_value, sizeof(pack_value)) == 1 &&
+                  strcmp(pack_value, "model") == 0 &&
+                  igi_gtk_settings_read_value(select_ini, "viewer", "asset",
+                                              pack_value, sizeof(pack_value)) == 1 &&
+                  strcmp(pack_value, "108_04_1") == 0 &&
+                  igi_gtk_settings_read_value(select_ini, "viewer", "model_dir",
+                                              pack_value, sizeof(pack_value)) == 1 &&
+                  strcmp(pack_value, "LOCAL:MISSIONS/location0/COMMON/") == 0 &&
+                  igi_gtk_settings_read_value(select_ini, "viewer", "model_file",
+                                              pack_value, sizeof(pack_value)) == 1 &&
+                  strcmp(pack_value, "location0") == 0,
+              "the model pick names the picked model, its directory and container");
+        CHECK(igi_gtk_settings_read_value(select_ini, "viewer", "view",
+                                          pack_value, sizeof(pack_value)) == 0 ||
+                  pack_value[0] == '\0',
+              "the model pick clears the previous kind's keys");
+        remove(select_ini);
+        remove(nested_pack);
+        rmdir(pack_folder);
+        rmdir("/tmp/igi1vm_pack_game/MISSIONS/location0");
+        rmdir("/tmp/igi1vm_pack_game/MISSIONS");
+        rmdir(pack_root);
+    }
+
     /* The window must stay up with a broken script's compile error visible. */
     const char *broken_path = "/tmp/igi1vm_gtk_broken.qas";
     const char *broken_shot = "/tmp/igi1vm_gtk_broken.png";
@@ -1058,6 +1174,76 @@ int main(int argc, char **argv)
     }
     remove(fake_args);
     remove(fake_runtime);
+
+    /* Opening a model pack shows its model list, and the picked model is the
+     * one the runtime is asked to draw, from the pack's own game folder. */
+    if (access(gui_path, X_OK) == 0) {
+        const char *pack_gui_root = "/tmp/igi1vm_gui_pack_game";
+        const char *pack_gui_dir = "/tmp/igi1vm_gui_pack_game/MISSIONS/location0/COMMON";
+        const char *pack_gui_file = "/tmp/igi1vm_gui_pack_game/MISSIONS/location0/COMMON/location0.mtp";
+        const char *pack_gui_ini = "/tmp/igi1vm_gui_pack.ini";
+        const char *pack_gui_runtime = "/tmp/igi1vm_pack_fake_runtime.sh";
+        const char *pack_gui_args = "/tmp/igi1vm_pack_args.txt";
+        const char *pack_gui_shot = "/tmp/igi1vm_gui_pack.png";
+        remove(pack_gui_ini);
+        remove(pack_gui_args);
+        remove(pack_gui_runtime);
+        remove(pack_gui_shot);
+        mkdir(pack_gui_root, 0700);
+        mkdir("/tmp/igi1vm_gui_pack_game/MISSIONS", 0700);
+        mkdir("/tmp/igi1vm_gui_pack_game/MISSIONS/location0", 0700);
+        mkdir(pack_gui_dir, 0700);
+        {
+            static const unsigned char pack_gui_bytes[] = {
+                'F', 'O', 'R', 'M', 0, 0, 0, 46, 'M', 'T', 'P', ' ',
+                'M', 'O', 'D', 'S', 0, 0, 0, 33,
+                3, 0, 0, 0,
+                's', 'w', 'i', 't', 'c', 'h', 0,
+                'm', 'a', 'p', 'c', 'o', 'm', 'p', 'u', 't', 'e', 'r', 0,
+                '1', '0', '8', '_', '0', '4', '_', '1', 0, 0 };
+            FILE *stream = fopen(pack_gui_file, "wb");
+            if (stream != NULL) {
+                fwrite(pack_gui_bytes, 1, sizeof(pack_gui_bytes), stream);
+                fclose(stream);
+            }
+        }
+        write_text(pack_gui_ini,
+                   "[viewer]\nkind = model\n\n"
+                   "[runtime]\ngame_path = ${IGI_GAME_PATH}\n");
+        write_text(pack_gui_runtime,
+                   "#!/bin/sh\necho \"$@\" > /tmp/igi1vm_pack_args.txt\nexit 0\n");
+        chmod(pack_gui_runtime, 0755);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none IGI1VM_RUNTIME='%s' IGI1VM_INI='%s' '%s' '%s' "
+                 "--model mapcomputer --frames 20 --shot '%s' > /dev/null 2>&1",
+                 pack_gui_runtime, pack_gui_ini, gui_path, pack_gui_file,
+                 pack_gui_shot);
+        int status = system(gui_command);
+        char *pack_args = read_text(pack_gui_args);
+        CHECK(status == 0 && pack_args != NULL &&
+                  strstr(pack_args, "--viewer viewer") != NULL &&
+                  strstr(pack_args, "--game-dir /tmp/igi1vm_gui_pack_game") != NULL &&
+                  strstr(pack_args, "--shadow") == NULL,
+              "a pack model run points the runtime at the pack's own game folder");
+        free(pack_args);
+        char pack_saved[IGI_GTK_INI_VALUE_CHARS] = "";
+        CHECK(igi_gtk_settings_read_value(pack_gui_ini, "viewer", "asset",
+                                          pack_saved, sizeof(pack_saved)) == 1 &&
+                  strcmp(pack_saved, "mapcomputer") == 0 &&
+                  igi_gtk_settings_read_value(pack_gui_ini, "viewer", "model_dir",
+                                              pack_saved, sizeof(pack_saved)) == 1 &&
+                  strcmp(pack_saved, "LOCAL:MISSIONS/location0/COMMON/") == 0,
+              "the GUI writes the picked model and its container to the run section");
+        remove(pack_gui_ini);
+        remove(pack_gui_args);
+        remove(pack_gui_runtime);
+        remove(pack_gui_shot);
+        remove(pack_gui_file);
+        rmdir(pack_gui_dir);
+        rmdir("/tmp/igi1vm_gui_pack_game/MISSIONS/location0");
+        rmdir("/tmp/igi1vm_gui_pack_game/MISSIONS");
+        rmdir(pack_gui_root);
+    }
 
     /* A console command shares the OUTPUT stream and reports its result. */
     const char *console_out = "/tmp/igi1vm_gtk_console.txt";
