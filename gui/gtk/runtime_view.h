@@ -20,6 +20,9 @@ int igi_runtime_kind_count(void);
 const IgiRuntimeKind *igi_runtime_kind_at(int index);
 /* The catalog entry for `kind`, or NULL when the runtime does not know it. */
 const IgiRuntimeKind *igi_runtime_kind_find(const char *kind);
+/* 1 for the playable kind (the real game: the game's own loop runs until the
+ * window is closed or the VM is stopped). */
+int igi_runtime_kind_is_playable(const char *kind);
 
 /* The first section whose `kind` key equals `kind` (e.g. "hud"). */
 int igi_runtime_find_section_kind(const char *ini_path, const char *kind,
