@@ -34,4 +34,10 @@ const char *igi1vm_ini_section_name(int index);
 char *igi1vm_ini_expand(const char *value, const char *game_path, char *buffer,
                         size_t size);
 
+/* Rewrite `key = value` under `section`, keeping every other line, comment
+ * and section untouched; a missing key is added to its section and a missing
+ * section is appended. */
+int igi1vm_ini_write_value(const char *path, const char *section,
+                           const char *key, const char *value);
+
 #endif

@@ -45,6 +45,15 @@ int igi_runtime_game_dir(const char *ini_path, char *directory,
                          size_t directory_size, char *message,
                          size_t message_size);
 
+/* Point the model view of `section` at the compiled script: its model key
+ * becomes the asset (or the script's base name when no key is referenced)
+ * and the .mtp container beside the compiled file gives model_dir and
+ * model_file.  Returns 1 when model identity values were written. */
+int igi_runtime_apply_model_identity(const char *ini_path, const char *section,
+                                     const char *image_path,
+                                     const char *origin_path,
+                                     const char *game_dir);
+
 /* Create a fresh scratch shadow directory (TMPDIR/igi1vm-shadow-XXXXXX). */
 int igi_runtime_make_shadow(char *directory, size_t directory_size);
 

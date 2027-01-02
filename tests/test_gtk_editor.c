@@ -459,6 +459,33 @@ int main(int argc, char **argv)
               igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
           "the Settings kind list carries the section kinds");
 
+    /* A compiled model script's own model key becomes the viewer asset. */
+    {
+        const char *model_qsc = "/tmp/igi1vm_gtk_model.qsc";
+        const char *model_qvm = "/tmp/igi1vm_gtk_model.qvm";
+        write_text(model_qsc,
+                   "Task_New(-1, \"EditRigidObj\", \"\", 0, 0, 0, \"335_01_1\");\n");
+        char model_message[IGI_GTK_MESSAGE_CHARS] = "";
+        int model_compiled = igi1vm_compile_qsc(model_qsc, model_qvm,
+                                                model_message,
+                                                sizeof(model_message)) == IGI1VM_OK;
+        const char *model_ini = "/tmp/igi1vm_gtk_model.ini";
+        write_text(model_ini, "[viewer]\nkind = model\nasset = mapcomputer\n");
+        CHECK(model_compiled &&
+                  igi_runtime_apply_model_identity(model_ini, "viewer",
+                                                   model_qvm, model_qvm,
+                                                   "/tmp/igi1vm_gtk_game") == 1,
+              "the compiled model identity is applied to the viewer section");
+        char model_value[128] = "";
+        CHECK(igi_gtk_settings_read_value(model_ini, "viewer", "asset",
+                                          model_value, sizeof(model_value)) == 1 &&
+                  strcmp(model_value, "335_01_1") == 0,
+              "the viewer model asset is the compiled script's model key");
+        remove(model_qsc);
+        remove(model_qvm);
+        remove(model_ini);
+    }
+
     const char *rt_ini_path = "/tmp/igi1vm_gtk_runtime.ini";
     const char *rt_game_dir = "/tmp/igi1vm_gtk_game";
     const char *rt_compiled = "/tmp/igi1vm_gtk_compiled.qvm";

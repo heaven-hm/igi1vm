@@ -186,9 +186,10 @@ igi1vm runtime list
 igi1vm --viewer model --frames 30 --capture shot.png --game-dir ~/Downloads/IGI
 ```
 
-The shipped `[model]` section shows the mission control room's `mapcomputer`
-model (`asset = mapcomputer`, `model_dir = LOCAL:MISSIONS/location0/COMMON/`,
-`model_file = location0`, `width = 1280`, `height = 960`).
+A run started from a compiled script takes that script's own identity: its
+`DefineWeaponType` id for a HUD section and its model key (with the `.mtp`
+container beside the script) for a model section. No demo weapon, asset,
+ammo or health value is shipped in `igi1vm.ini`.
 
 <a id="sandbox"></a>
 
@@ -356,7 +357,8 @@ strip with its keyboard shortcut.
 ./build/igi1vm compile ak47.qsc -o shadow/WEAPONS/AK47/WEAPON.QVM
 ./build/igi1vm --viewer hud --ini igi1vm.ini --game-dir ~/Downloads/IGI \
     --shadow shadow --frames 3 --capture hud.png --logs
-# -> viewer-hud: ... weapon 5 'AK47' clip 45 ammo 45 ... ; hud.png shows 45/120
+# -> the shadow's compiled weapon script defines the weapon id; the HUD shows
+#    that weapon's own name, icon and clip size.
 ```
 
 

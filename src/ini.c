@@ -179,3 +179,176 @@ char *igi1vm_ini_expand(const char *value, const char *game_path, char *buffer,
     buffer[used] = '\0';
     return buffer;
 }
+
+/* ---- writing one key --------------------------------------------------- */
+
+typedef struct ini_out_buffer {
+    char *text;
+    size_t length;
+    size_t capacity;
+} ini_out_buffer;
+
+static int ini_out_append(ini_out_buffer *buffer, const char *text, size_t length)
+{
+    if (buffer->length + length + 1 > buffer->capacity) {
+        size_t capacity = buffer->capacity == 0 ? 4096 : buffer->capacity * 2;
+        while (capacity < buffer->length + length + 1)
+            capacity *= 2;
+        char *grown = (char *)realloc(buffer->text, capacity);
+        if (grown == NULL)
+            return 0;
+        buffer->text = grown;
+        buffer->capacity = capacity;
+    }
+    memcpy(buffer->text + buffer->length, text, length);
+    buffer->length += length;
+    buffer->text[buffer->length] = '\0';
+    return 1;
+}
+
+static int ini_out_append_string(ini_out_buffer *buffer, const char *text)
+{
+    return ini_out_append(buffer, text, strlen(text));
+}
+
+/* Rewrite `key = value` under `section`, keeping every other line, comment
+ * and section untouched; a missing key is added to its section and a missing
+ * section is appended. */
+int igi1vm_ini_write_value(const char *path, const char *section,
+                           const char *key, const char *value)
+{
+    if (path == NULL || section == NULL || key == NULL || value == NULL)
+        return 0;
+    FILE *input = fopen(path, "rb");
+    char *existing = NULL;
+    size_t existing_length = 0;
+    if (input != NULL) {
+        fseek(input, 0, SEEK_END);
+        long size = ftell(input);
+        rewind(input);
+        if (size > 0) {
+            existing = (char *)malloc((size_t)size);
+            if (existing != NULL) {
+                existing_length = fread(existing, 1, (size_t)size, input);
+                if (existing_length != (size_t)size) {
+                    free(existing);
+                    existing = NULL;
+                    existing_length = 0;
+                }
+            }
+        }
+        fclose(input);
+    }
+
+    ini_out_buffer output = { NULL, 0, 0 };
+    char entry[1024];
+    snprintf(entry, sizeof entry, "%s = %s\n", key, value);
+    char current[80] = "";
+    int in_target = 0;
+    int seen_section = 0;
+    int wrote_value = 0;
+
+    size_t position = 0;
+    while (position < existing_length) {
+        size_t line_start = position;
+        while (position < existing_length && existing[position] != '\n')
+            position++;
+        size_t line_end = position;
+        if (position < existing_length && existing[position] == '\n')
+            position++;
+        size_t raw_length = position - line_start;
+        size_t text_length = line_end - line_start;
+        if (text_length > 0 && existing[line_start + text_length - 1] == '\r')
+            text_length--;
+        char line[1024];
+        size_t copy_length = text_length < sizeof line - 1 ? text_length : sizeof line - 1;
+        memcpy(line, existing + line_start, copy_length);
+        line[copy_length] = '\0';
+        char *start = trim_left(line);
+        trim_right(start);
+        if (*start == '[') {
+            if (in_target && !wrote_value) {
+                if (!ini_out_append_string(&output, entry)) {
+                    free(existing);
+                    free(output.text);
+                    return 0;
+                }
+                wrote_value = 1;
+            }
+            char *close = strchr(start, ']');
+            if (close != NULL) {
+                *close = '\0';
+                snprintf(current, sizeof current, "%s", trim_left(start + 1));
+                trim_right(current);
+                in_target = strcmp(current, section) == 0;
+                if (in_target) {
+                    seen_section = 1;
+                    wrote_value = 0;
+                }
+            }
+            if (!ini_out_append(&output, existing + line_start, raw_length)) {
+                free(existing);
+                free(output.text);
+                return 0;
+            }
+            continue;
+        }
+        int is_target_key = 0;
+        if (in_target && *start != '\0' && *start != ';' && *start != '#') {
+            char key_line[1024];
+            snprintf(key_line, sizeof key_line, "%s", start);
+            char *equals = strchr(key_line, '=');
+            if (equals != NULL) {
+                *equals = '\0';
+                trim_right(key_line);
+                is_target_key = strcmp(trim_left(key_line), key) == 0;
+            }
+        }
+        if (is_target_key) {
+            if (!wrote_value) {
+                if (!ini_out_append_string(&output, entry)) {
+                    free(existing);
+                    free(output.text);
+                    return 0;
+                }
+                wrote_value = 1;
+            }
+        } else if (!ini_out_append(&output, existing + line_start, raw_length)) {
+            free(existing);
+            free(output.text);
+            return 0;
+        }
+    }
+    free(existing);
+
+    if (in_target && !wrote_value && !ini_out_append_string(&output, entry)) {
+        free(output.text);
+        return 0;
+    }
+    if (!seen_section) {
+        if (output.length > 0 && output.text[output.length - 1] != '\n' &&
+            !ini_out_append_string(&output, "\n")) {
+            free(output.text);
+            return 0;
+        }
+        char header[128];
+        snprintf(header, sizeof header, "[%s]\n", section);
+        if ((output.length > 0 && !ini_out_append_string(&output, "\n")) ||
+            !ini_out_append_string(&output, header) ||
+            !ini_out_append_string(&output, entry)) {
+            free(output.text);
+            return 0;
+        }
+    }
+
+    FILE *stream = fopen(path, "wb");
+    int saved = 0;
+    if (stream != NULL) {
+        size_t written = fwrite(output.text != NULL ? output.text : "", 1,
+                                output.length, stream);
+        saved = written == output.length;
+        fclose(stream);
+    }
+    free(output.text);
+    return saved;
+}

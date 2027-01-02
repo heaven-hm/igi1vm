@@ -4,6 +4,7 @@
 #include "runtime_view.h"
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -12,6 +13,7 @@
 #include <unistd.h>
 
 #include "gtk_document.h"
+#include "igi1vm.h"
 
 /* The section kinds the Game Runtime dispatches on.  The Settings dialog
  * lists all of them so a section of any kind can be added or switched. */
@@ -293,4 +295,98 @@ int igi_runtime_prepare_shadow(const char *game_dir, const char *origin_path,
         return 0;
     }
     return 1;
+}
+
+/* ---- compiled model script identity ------------------------------------- */
+
+static const char *file_name_part(const char *path)
+{
+    const char *slash = path != NULL ? strrchr(path, '/') : NULL;
+    return slash != NULL ? slash + 1 : (path != NULL ? path : "");
+}
+
+static void path_directory(const char *path, char *out, size_t size)
+{
+    snprintf(out, size, "%s", path != NULL ? path : "");
+    char *slash = strrchr(out, '/');
+    if (slash != NULL)
+        *slash = '\0';
+}
+
+static void strip_file_extension(char *name)
+{
+    char *dot = strrchr(name, '.');
+    if (dot != NULL)
+        *dot = '\0';
+}
+
+/* The model container beside the compiled script: its directory (as the
+ * game's LOCAL: resource path) and the .mtp base name. */
+static int sibling_model_container(const char *origin_path, const char *game_dir,
+                                   char *model_dir, size_t model_dir_size,
+                                   char *model_file, size_t model_file_size)
+{
+    if (origin_path == NULL || origin_path[0] == '\0' || game_dir == NULL ||
+        game_dir[0] == '\0')
+        return 0;
+    char directory[IGI_GTK_PATH_CHARS];
+    path_directory(origin_path, directory, sizeof directory);
+    size_t game_length = strlen(game_dir);
+    while (game_length > 1 && game_dir[game_length - 1] == '/')
+        game_length--;
+    if (strncmp(directory, game_dir, game_length) != 0 ||
+        (directory[game_length] != '/' && directory[game_length] != '\0'))
+        return 0;
+    DIR *handle = opendir(directory);
+    if (handle == NULL)
+        return 0;
+    int found = 0;
+    struct dirent *entry;
+    while (!found && (entry = readdir(handle)) != NULL) {
+        if (!ends_with_ci(entry->d_name, ".mtp"))
+            continue;
+        snprintf(model_file, model_file_size, "%s", entry->d_name);
+        strip_file_extension(model_file);
+        found = 1;
+    }
+    closedir(handle);
+    if (!found)
+        return 0;
+    const char *inside = directory + game_length;
+    if (inside[0] == '/')
+        inside++;
+    snprintf(model_dir, model_dir_size, "LOCAL:%s%s", inside,
+             inside[0] != '\0' ? "/" : "");
+    return 1;
+}
+
+int igi_runtime_apply_model_identity(const char *ini_path, const char *section,
+                                     const char *image_path,
+                                     const char *origin_path,
+                                     const char *game_dir)
+{
+    if (ini_path == NULL || section == NULL || image_path == NULL ||
+        image_path[0] == '\0')
+        return 0;
+    char asset[128] = "";
+    char message[IGI_GTK_MESSAGE_CHARS] = "";
+    if (igi1vm_resolve_model_asset(image_path, asset, sizeof asset, message,
+                                   sizeof message) != IGI1VM_OK) {
+        snprintf(asset, sizeof asset, "%s", file_name_part(origin_path));
+        strip_file_extension(asset);
+    }
+    int applied = 0;
+    if (asset[0] != '\0' &&
+        igi_gtk_settings_write_value(ini_path, section, "asset", asset))
+        applied = 1;
+    char model_dir[IGI_GTK_PATH_CHARS];
+    char model_file[IGI_GTK_PATH_CHARS];
+    if (sibling_model_container(origin_path, game_dir, model_dir,
+                                sizeof model_dir, model_file,
+                                sizeof model_file)) {
+        igi_gtk_settings_write_value(ini_path, section, "model_dir", model_dir);
+        igi_gtk_settings_write_value(ini_path, section, "model_file", model_file);
+        applied = 1;
+    }
+    return applied;
 }

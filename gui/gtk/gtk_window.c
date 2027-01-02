@@ -1323,8 +1323,14 @@ static int runtime_screen_start(IgiGtkWindow *self)
     }
 
     snprintf(self->runtime_section, sizeof(self->runtime_section), "%s", "viewer");
-    if (self->script_kind[0] == '\0')
-        snprintf(self->script_kind, sizeof(self->script_kind), "%s", "script");
+    if (self->script_kind[0] == '\0') {
+        const char *origin = tab->document.origin_path[0] != '\0'
+                                 ? tab->document.origin_path
+                                 : tab->document.source_path;
+        const IgiScriptType *type = igi_script_type_at(igi_script_type_for_path(origin));
+        if (type != NULL)
+            snprintf(self->script_kind, sizeof(self->script_kind), "%s", type->kind);
+    }
     igi_gtk_settings_write_value(ini_path, "viewer", "kind", self->script_kind);
     /* The HUD view shows the weapon the opened weapon definition declares, so
      * the section's `weapon` follows the script rather than the previous one. */
@@ -1346,6 +1352,16 @@ static int runtime_screen_start(IgiGtkWindow *self)
         log_level(self, IGI_OUTPUT_WARN, message);
         runtime_screen_status(self, "runtime: no game folder");
         return 1;
+    }
+    if (strcmp(self->script_kind, "model") == 0) {
+        const char *origin = tab->document.origin_path[0] != '\0'
+                                 ? tab->document.origin_path
+                                 : tab->document.source_path;
+        if (igi_runtime_apply_model_identity(ini_path, "viewer",
+                                             tab->document.image_path, origin,
+                                             game_dir)) {
+            log_message(self, "runtime: model identity applied to [viewer]");
+        }
     }
     if (!igi_runtime_make_shadow(self->runtime_shadow_dir,
                                  sizeof(self->runtime_shadow_dir))) {

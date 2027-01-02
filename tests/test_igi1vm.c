@@ -269,6 +269,40 @@ int main(void)
     write_text(source_path, "NOT_AN_OPCODE\n");
     assert(igi1vm_compile(source_path, binary_path, error, sizeof error) != IGI1VM_OK);
 
+    /* The ini writer rewrites one key and keeps the rest of the section. */
+    {
+        const char *ini_path = "/tmp/igi1vm_test_identity.ini";
+        write_text(ini_path, "; keep\n[hud]\nkind = hud\nweapon = 5\n");
+        assert(igi1vm_ini_write_value(ini_path, "hud", "weapon", "3"));
+        assert(igi1vm_ini_write_value(ini_path, "viewer", "model_file", "level1"));
+        assert(igi1vm_ini_load(ini_path));
+        assert(strcmp(igi1vm_ini_get("hud", "weapon"), "3") == 0);
+        assert(strcmp(igi1vm_ini_get("hud", "kind"), "hud") == 0);
+        assert(strcmp(igi1vm_ini_get("viewer", "model_file"), "level1") == 0);
+        remove(ini_path);
+    }
+
+    /* A compiled model script names its model key. */
+    {
+        const char *model_qsc = "/tmp/igi1vm_test_model.qsc";
+        const char *model_qvm = "/tmp/igi1vm_test_model.qvm";
+        write_text(model_qsc,
+                   "Task_New(-1, \"EditRigidObj\", \"\", 0, 0, 0, \"335_01_1\");\n");
+        assert(igi1vm_compile_qsc(model_qsc, model_qvm, error, sizeof error) ==
+               IGI1VM_OK);
+        char asset[128] = "";
+        assert(igi1vm_resolve_model_asset(model_qvm, asset, sizeof asset, error,
+                                          sizeof error) == IGI1VM_OK);
+        assert(strcmp(asset, "335_01_1") == 0);
+        write_text(model_qsc, "GOStart(0);\n");
+        assert(igi1vm_compile_qsc(model_qsc, model_qvm, error, sizeof error) ==
+               IGI1VM_OK);
+        assert(igi1vm_resolve_model_asset(model_qvm, asset, sizeof asset, error,
+                                          sizeof error) != IGI1VM_OK);
+        remove(model_qsc);
+        remove(model_qvm);
+    }
+
     printf("igi1vm unit tests passed (version %s)\n", igi1vm_version());
     return 0;
 }
