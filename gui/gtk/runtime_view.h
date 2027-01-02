@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 Game Runtime bridge: resolves the runtime section and game
+ * igi1vm GTK4 VM Runtime bridge: resolves the runtime section and game
  * folder from igi1vm.ini, and stages the edited script image into a shadow
  * directory so the runtime reads the edited QVM instead of the game copy.
  */

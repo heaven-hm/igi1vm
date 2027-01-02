@@ -7,6 +7,6 @@ generated/
 # C-Plus failed-compile scratch
 gui/.cplus-tmp-*.c
 
-# Game Runtime run artifacts (runtime/src/main.c opens these in the working directory)
+# VM Runtime run artifacts (runtime/src/main.c opens these in the working directory)
 igi.log
 native_inventory.log

@@ -121,10 +121,10 @@ if true; then
             -o "$OBJ/core/$name.o" -- $CORE_CODE
     done
 
-    # ---- Game Runtime engine (extern/igi-engine submodule) -----------------
-    # The one igi1vm binary carries the QVM toolchain and the Game Runtime: the
+    # ---- VM Runtime engine (extern/igi-engine submodule) -----------------
+    # The one igi1vm binary carries the QVM toolchain and the VM Runtime: the
     # engine submodule is built here and linked into the same executable.  Its
-    # `main` is renamed (igi_engine_main) so src/main.c routes the Game Runtime
+    # `main` is renamed (igi_engine_main) so src/main.c routes the VM Runtime
     # commands to it, and tools/engine_symbol_prefix.h renames the engine's copy
     # of the recovered routines the two sides share (Qvm_*, Script_*, ...).
     #
@@ -137,11 +137,11 @@ if true; then
     ENGINE_GEN="$BUILD/engine-gen"
     ENGINE_OBJ="$OBJ/engine"
     if [ ! -f "$ENGINE_SRC/runtime/src/main.c" ]; then
-        echo "error: the Game Runtime engine submodule is missing; run: git submodule update --init extern/igi-engine" >&2
+        echo "error: the VM Runtime engine submodule is missing; run: git submodule update --init extern/igi-engine" >&2
         exit 1
     fi
     if ! pkg-config --exists sdl2 2>/dev/null; then
-        echo "error: SDL2 is required for the Game Runtime engine (macOS: brew install sdl2)" >&2
+        echo "error: SDL2 is required for the VM Runtime engine (macOS: brew install sdl2)" >&2
         exit 1
     fi
     ENGINE_CC="${ENGINE_CC:-cc}"
@@ -151,7 +151,7 @@ if true; then
     # The engine's generators write into the tree they run in (src/ C11 bridge
     # rewrites), so they run on a staged copy and never touch the submodule.
     if [ ! -f "$ENGINE_STAMP" ] || [ "$(cat "$ENGINE_STAMP")" != "$ENGINE_HEAD" ] || [ ! -f "$ENGINE_GEN/src_dispatch.c" ]; then
-        echo "== staging and generating the Game Runtime engine ($ENGINE_HEAD)"
+        echo "== staging and generating the VM Runtime engine ($ENGINE_HEAD)"
         # rsync -a keeps each unchanged source's mtime, so an object built
         # against the previous head's headers would look up to date after a
         # submodule pin bump (measured: a changed ViewerConfig layout left
@@ -166,7 +166,7 @@ if true; then
             tail -20 "$ENGINE_GEN/recomp.log"; exit 1; }
         printf '%s\n' "$ENGINE_HEAD" > "$ENGINE_STAMP"
     fi
-    echo "== compiling the Game Runtime engine ($ENGINE_CC)"
+    echo "== compiling the VM Runtime engine ($ENGINE_CC)"
     ENGINE_CFLAGS=$(pkg-config --cflags sdl2)
     ENGINE_LIBS=$(pkg-config --libs sdl2)
     ENGINE_INCLUDES="-I$ENGINE/runtime/include -I$ENGINE/shim/include -I$ENGINE/src -I$ENGINE -I$ENGINE_GEN $ENGINE_CFLAGS"
@@ -232,7 +232,7 @@ if true; then
     RUNTIME_INPUTS=""
     for object in "$OBJ"/core/*.o; do
         [ "$object" = "$OBJ/core/src_main.c.o" ] && continue
-        # The Game Runtime command router belongs to igi1vm only; the editor
+        # The VM Runtime command router belongs to igi1vm only; the editor
         # window and the tests do not link the engine.
         [ "$object" = "$OBJ/core/src_engine.c.o" ] && continue
         RUNTIME_INPUTS="$RUNTIME_INPUTS $object"

@@ -716,6 +716,29 @@ int main(int argc, char **argv)
     remove(stream_out);
     remove(stream_shot);
 
+    /* Console runtime mode starts the runtime headless without a capture. */
+    const char *fake_runtime = "/tmp/igi1vm_fake_runtime.sh";
+    const char *fake_args = "/tmp/igi1vm_fake_runtime_args.txt";
+    if (access(gui_path, X_OK) == 0 && access(weapon_path, R_OK) == 0) {
+        write_text(fake_runtime,
+                   "#!/bin/sh\necho \"$@\" > /tmp/igi1vm_fake_runtime_args.txt\nexit 0\n");
+        chmod(fake_runtime, 0755);
+        remove(fake_args);
+        snprintf(gui_command, sizeof(gui_command),
+                 "GTK_A11Y=none IGI1VM_RUNTIME='%s' '%s' '%s' --runtime-mode console "
+                 "--actions vm-start --frames 10 --shot /tmp/igi1vm_mode.png > /dev/null 2>&1",
+                 fake_runtime, gui_path, weapon_path);
+        int status = system(gui_command);
+        char *runtime_args = read_text(fake_args);
+        CHECK(status == 0 && runtime_args != NULL &&
+                  strstr(runtime_args, "--mode console") != NULL &&
+                  strstr(runtime_args, "--capture") == NULL,
+              "Console runtime mode runs the VM Runtime without a capture path");
+        free(runtime_args);
+    }
+    remove(fake_args);
+    remove(fake_runtime);
+
     /* A console command shares the OUTPUT stream and reports its result. */
     const char *console_out = "/tmp/igi1vm_gtk_console.txt";
     const char *console_shot = "/tmp/igi1vm_gtk_console.png";

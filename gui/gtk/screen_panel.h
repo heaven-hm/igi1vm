@@ -1,5 +1,5 @@
 /*
- * igi1vm GTK4 live VM screen: the frames the Game Runtime draws for the
+ * igi1vm GTK4 live VM screen: the frames the VM Runtime draws for the
  * running VM session, refreshed while the session runs, with the VM status.
  */
 #ifndef IGI1VM_GTK_SCREEN_PANEL_H

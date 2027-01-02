@@ -5,7 +5,7 @@
  * script view and runs it through the game's own code: each tab owns a
  * document (open / save / compile / decompile through the public C API in
  * include/igi1vm.h), and the window adds find/replace via GtkSourceSearch, an
- * OUTPUT log, a VM inspector, the live Game Runtime screen, and a dark/light
+ * OUTPUT log, a VM inspector, the live VM Runtime screen, and a dark/light
  * theme persisted in igi1vm.ini.
  */
 #include <gtk/gtk.h>
@@ -76,6 +76,8 @@ struct IgiGtkWindow {
 
     GtkWidget *vm_state_label;
     GtkWidget *script_type_dropdown;
+    GtkWidget *runtime_mode_dropdown;
+    char runtime_mode[16];
     GtkWidget *script_view_label;
     int script_type_index;
     int script_type_updating;
@@ -558,6 +560,40 @@ static void on_tab_close_clicked(GtkButton *button, gpointer user_data)
     IgiGtkTab *tab = (IgiGtkTab *)user_data;
     if (tab->window != NULL)
         close_tab(tab->window, tab);
+}
+
+void igi_gtk_window_set_runtime_mode(IgiGtkWindow *self, const char *mode)
+{
+    if (self == NULL)
+        return;
+    const char *value = (mode != NULL && strcmp(mode, "console") == 0) ? "console" : "game";
+    snprintf(self->runtime_mode, sizeof(self->runtime_mode), "%s", value);
+    if (self->runtime_mode_dropdown != NULL) {
+        int selected = strcmp(value, "console") == 0 ? 1 : 0;
+        if (gtk_drop_down_get_selected(GTK_DROP_DOWN(self->runtime_mode_dropdown)) !=
+            (guint)selected)
+            gtk_drop_down_set_selected(GTK_DROP_DOWN(self->runtime_mode_dropdown),
+                                       (guint)selected);
+    }
+    char ini_path[IGI_GTK_PATH_CHARS];
+    igi_gtk_settings_path(ini_path, sizeof(ini_path));
+    igi_gtk_settings_write_value(ini_path, "viewer", "runtime_mode", value);
+}
+
+const char *igi_gtk_window_runtime_mode(IgiGtkWindow *self)
+{
+    if (self == NULL || self->runtime_mode[0] == '\0')
+        return "game";
+    return self->runtime_mode;
+}
+
+static void on_runtime_mode_changed(GtkDropDown *dropdown, GParamSpec *spec,
+                                    gpointer user_data)
+{
+    (void)spec;
+    IgiGtkWindow *self = (IgiGtkWindow *)user_data;
+    guint selected = gtk_drop_down_get_selected(dropdown);
+    igi_gtk_window_set_runtime_mode(self, selected == 1 ? "console" : "game");
 }
 
 static void script_type_set_selection(IgiGtkWindow *self, int index)
@@ -1091,7 +1127,7 @@ static void vm_refresh_preview(IgiGtkWindow *self)
         igi_screen_panel_show_file(self->screen_panel, self->screen_frame_path);
 }
 
-/* ---- Game Runtime live screen ------------------------------------------- */
+/* ---- VM Runtime live screen ------------------------------------------- */
 
 static int runtime_line_is_error(const char *line)
 {
@@ -1239,11 +1275,15 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
                  "%s/igi1vm-runtime-%ld.log", temp, (long)getpid());
     }
 
-    const char *argv[24];
+    int console_mode = strcmp(self->runtime_mode, "console") == 0;
+    int playable = igi_runtime_kind_is_playable(self->script_kind);
+    const char *argv[26];
     int count = 0;
     argv[count++] = program;
     argv[count++] = "--viewer";
     argv[count++] = self->runtime_section;
+    argv[count++] = "--mode";
+    argv[count++] = console_mode ? "console" : "game";
     argv[count++] = "--ini";
     argv[count++] = ini_path;
     argv[count++] = "--game-dir";
@@ -1252,7 +1292,7 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
         argv[count++] = "--shadow";
         argv[count++] = self->runtime_shadow_dir;
     }
-    if (!igi_runtime_kind_is_playable(self->script_kind)) {
+    if (!playable && !console_mode) {
         argv[count++] = "--frames";
         argv[count++] = "2";
         argv[count++] = "--capture";
@@ -1260,6 +1300,10 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
     }
     argv[count++] = "--logs";
     argv[count] = NULL;
+    char **spawn_env = NULL;
+    if (console_mode) {
+        spawn_env = g_environ_setenv(g_get_environ(), "IGI_HEADLESS", "1", TRUE);
+    }
 
     self->runtime_log_offset = 0;
     int log_fd = open(self->screen_log_path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
@@ -1270,13 +1314,15 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
     }
     GPid pid = 0;
     GError *error = NULL;
-    gboolean spawned = g_spawn_async_with_fds(NULL, (char **)argv, NULL,
+    gboolean spawned = g_spawn_async_with_fds(NULL, (char **)argv, spawn_env,
                                               G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL,
                                               &pid, -1, log_fd, log_fd, &error);
     close(log_fd);
+    if (spawn_env != NULL)
+        g_strfreev(spawn_env);
     if (!spawned) {
         log_level(self, IGI_OUTPUT_ERROR,
-                  error != NULL ? error->message : "runtime: cannot start the Game Runtime");
+                  error != NULL ? error->message : "runtime: cannot start the VM Runtime");
         if (error != NULL)
             g_error_free(error);
         self->runtime_error = 1;
@@ -1325,14 +1371,17 @@ static gboolean runtime_poll_tick(gpointer user_data)
         self->runtime_poll_timer = 0;
         return G_SOURCE_REMOVE;
     }
-    if (igi_screen_panel_show_file(self->screen_panel, self->screen_frame_path))
+    if (strcmp(self->runtime_mode, "console") != 0 &&
+        igi_screen_panel_show_file(self->screen_panel, self->screen_frame_path))
         vm_refresh_preview(self);
     if (self->runtime_refresh && self->runtime_active &&
         self->vm_state == IGI_VM_STATE_RUNNING && !self->runtime_error) {
         runtime_screen_spawn(self);
         return G_SOURCE_CONTINUE;
     }
-    runtime_screen_status(self, "runtime: screen shown");
+    runtime_screen_status(self, strcmp(self->runtime_mode, "console") == 0
+                                    ? "runtime: Console run finished"
+                                    : "runtime: screen shown");
     self->runtime_poll_timer = 0;
     return G_SOURCE_REMOVE;
 }
@@ -1409,12 +1458,14 @@ static int runtime_screen_start(IgiGtkWindow *self)
 
     self->runtime_active = 1;
     int playable = igi_runtime_kind_is_playable(self->script_kind);
-    self->runtime_refresh = playable ? 0 : 1;
+    int console_mode = strcmp(self->runtime_mode, "console") == 0;
+    self->runtime_refresh = (playable || console_mode) ? 0 : 1;
     self->runtime_error = 0;
     self->runtime_log_offset = 0;
     self->runtime_pid = 0;
-    runtime_screen_status(self, playable ? "VM: RUNNING   runtime: playable mode"
-                                         : "VM: RUNNING   runtime: viewer screen");
+    runtime_screen_status(self, console_mode ? "VM: RUNNING   runtime: Console"
+                                             : (playable ? "VM: RUNNING   runtime: Game"
+                                                         : "VM: RUNNING   runtime: Game (viewer)"));
     runtime_screen_spawn(self);
     return 1;
 }
@@ -2404,6 +2455,16 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     GtkWidget *root = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
     gtk_window_set_child(self->window, root);
 
+    snprintf(self->runtime_mode, sizeof(self->runtime_mode), "%s", "game");
+    {
+        char ini_path[IGI_GTK_PATH_CHARS];
+        char saved_mode[16] = "";
+        igi_gtk_settings_path(ini_path, sizeof(ini_path));
+        if (igi_gtk_settings_read_value(ini_path, "viewer", "runtime_mode", saved_mode,
+                                        sizeof(saved_mode)) == 1 &&
+            strcmp(saved_mode, "console") == 0)
+            snprintf(self->runtime_mode, sizeof(self->runtime_mode), "%s", "console");
+    }
     GtkWidget *type_bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
     gtk_widget_set_margin_start(type_bar, 8);
     gtk_widget_set_margin_end(type_bar, 8);
@@ -2423,6 +2484,17 @@ IgiGtkWindow *igi_gtk_window_new(GtkApplication *application)
     g_signal_connect(self->script_type_dropdown, "notify::selected",
                      G_CALLBACK(on_script_type_changed), self);
     gtk_box_append(GTK_BOX(type_bar), self->script_type_dropdown);
+    GtkWidget *mode_caption = gtk_label_new("VM Runtime");
+    gtk_widget_set_margin_start(mode_caption, 16);
+    gtk_box_append(GTK_BOX(type_bar), mode_caption);
+    const char *mode_labels[] = { "Game", "Console", NULL };
+    GtkStringList *mode_model = gtk_string_list_new(mode_labels);
+    self->runtime_mode_dropdown = gtk_drop_down_new(G_LIST_MODEL(mode_model), NULL);
+    g_signal_connect(self->runtime_mode_dropdown, "notify::selected",
+                     G_CALLBACK(on_runtime_mode_changed), self);
+    if (strcmp(self->runtime_mode, "console") == 0)
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(self->runtime_mode_dropdown), 1);
+    gtk_box_append(GTK_BOX(type_bar), self->runtime_mode_dropdown);
     self->script_view_label = gtk_label_new("");
     gtk_label_set_xalign(GTK_LABEL(self->script_view_label), 0.0f);
     gtk_widget_add_css_class(self->script_view_label, "igi-dim");

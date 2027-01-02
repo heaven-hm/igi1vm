@@ -20,6 +20,7 @@ typedef struct LaunchOptions {
     const char *output_path;
     const char *actions;
     const char *console_command;
+    const char *runtime_mode;
     char program_path[1024];
     int frames;
     int dump_output_at;
@@ -80,6 +81,10 @@ static int parse_arguments(int argc, char **argv, LaunchOptions *options)
             options->actions = argv[++index];
             continue;
         }
+        if (strcmp(argument, "--runtime-mode") == 0 && index + 1 < argc) {
+            options->runtime_mode = argv[++index];
+            continue;
+        }
         if (strcmp(argument, "--console") == 0 && index + 1 < argc) {
             options->console_command = argv[++index];
             continue;
@@ -132,6 +137,8 @@ static void on_activate(GtkApplication *application, gpointer user_data)
     state->window = igi_gtk_window_new(application);
     igi_gtk_window_set_program_path(state->window, state->options.program_path);
     igi_gtk_window_install_accelerators(application);
+    if (state->options.runtime_mode != NULL)
+        igi_gtk_window_set_runtime_mode(state->window, state->options.runtime_mode);
     if (state->options.theme != NULL)
         igi_gtk_window_set_theme(state->window, state->options.theme);
     for (guint index = 0; index < state->options.open_paths->len; index++) {

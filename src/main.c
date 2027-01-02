@@ -46,7 +46,7 @@ static void print_usage(FILE *stream)
         "  qsc <in.qvm> [out.qsc]         run <in.qvm>        inspect <in.qvm>\n"
         "  weapon <in.qvm>                version             help\n"
         "\n"
-        "Game Runtime (the linked engine; sections come from the same igi1vm.ini):\n"
+        "VM Runtime (the linked engine; sections come from the same igi1vm.ini):\n"
         "  igi1vm start runtime-game <name> [--frames N] [--logs]\n"
         "                                 [--capture out.png] [--game-dir DIR]\n"
         "  igi1vm start runtime-cli <name> [...]   run the viewer's section\n"
