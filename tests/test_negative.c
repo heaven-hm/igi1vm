@@ -125,6 +125,32 @@ int main(void)
        this path used to fault while the assembler cleaned up its label list. */
     expect_compile_failure("undefined_label", "BRA missing_label\n", "Unknown label");
 
+    /* An output path inside a missing directory must come back as an I/O
+       error: the recovered assembler and QSC compiler both faulted on the
+       failed fopen of their output instead of reporting it. */
+    {
+        char directory_error[512] = {0};
+        write_text("/tmp/igi1vm_neg_missing_dir.qas", "PUSH 1\nBRK\n");
+        igi1vm_status compile_status = igi1vm_compile(
+            "/tmp/igi1vm_neg_missing_dir.qas",
+            "/tmp/igi1vm_missing_directory/out.qvm", directory_error,
+            sizeof directory_error);
+        CHECK(compile_status == IGI1VM_ERROR_IO &&
+                  strstr(directory_error, "does not exist") != NULL,
+              "assembler reports a missing output directory as an I/O error");
+        remove("/tmp/igi1vm_neg_missing_dir.qas");
+        memset(directory_error, 0, sizeof directory_error);
+        write_text("/tmp/igi1vm_neg_missing_dir.qsc", "PUSH 1\nBRK\n");
+        compile_status = igi1vm_compile_qsc(
+            "/tmp/igi1vm_neg_missing_dir.qsc",
+            "/tmp/igi1vm_missing_directory/out.qvm", directory_error,
+            sizeof directory_error);
+        CHECK(compile_status == IGI1VM_ERROR_IO &&
+                  strstr(directory_error, "does not exist") != NULL,
+              "QSC compiler reports a missing output directory as an I/O error");
+        remove("/tmp/igi1vm_neg_missing_dir.qsc");
+    }
+
     uint8_t buffer[1024];
     uint8_t error[512];
     char message[512];
