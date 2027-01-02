@@ -25,8 +25,12 @@ the compiled script or the game's own definitions, never from a section default.
 The VM Runtime has two modes, chosen by `--mode console|game` (or a section's
 `mode` key):
 
-- `console` — no UI window, logs only. **This is the default.**
+- `console` — no UI window, logs only.
 - `game` — the runtime opens its game window and renders.
+
+`start runtime <section>` runs in `console` mode by default. A single-process
+`--viewer` run opens the game window unless `--mode console` is passed or the
+section sets `mode = console`.
 
 Aliases: `runtime-console` / `runtime-game` and `--console` / `--game`.
 
@@ -35,7 +39,7 @@ Section keys shared by every kind:
 | key | meaning |
 | --- | --- |
 | `kind` | what the section shows (this page) |
-| `mode` | `console` or `game` (default `console`) |
+| `mode` | `console` or `game`; default `console` for `start runtime` |
 | `capture` | PNG to save the last presented frame to (`--capture` overrides) |
 | `width`, `height` | capture size in pixels (the display mode stays the game's) |
 | `frames` | frame budget (default 30; `--frames` overrides); ignored for `game` |
