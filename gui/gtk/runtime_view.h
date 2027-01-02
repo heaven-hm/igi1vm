@@ -28,6 +28,12 @@ int igi_runtime_kind_is_playable(const char *kind);
  * playable game mode), 0 for captured viewer frames. */
 int igi_runtime_kind_is_playable(const char *kind);
 
+/* The frame budget a captured viewer run needs for its thing to be on the
+ * last frame: the status message fades in and wraps its text over the first
+ * frames of the game's status screen, while the other kinds draw on the first
+ * frame. */
+int igi_runtime_viewer_frames_for_kind(const char *kind);
+
 /* The section keys `kind` needs for the runtime to show it (asset/model_dir/
  * model_file for model and human, view/anim for human, weapon/ammo/mag/health
  * for hud, asset for sound and status, script for script, level for game),

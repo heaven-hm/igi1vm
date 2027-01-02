@@ -1528,9 +1528,12 @@ static void runtime_screen_spawn(IgiGtkWindow *self)
      * and no capture, so it stays up until the person presses Stop or closes
      * the window.  A viewer section is a bounded capture run, and a Console
      * run has no capture path either. */
+    char viewer_frames[16];
+    snprintf(viewer_frames, sizeof(viewer_frames), "%d",
+             igi_runtime_viewer_frames_for_kind(self->script_kind));
     if (!playable && !console_mode) {
         argv[count++] = "--frames";
-        argv[count++] = "2";
+        argv[count++] = viewer_frames;
         argv[count++] = "--capture";
         argv[count++] = self->screen_frame_path;
     }

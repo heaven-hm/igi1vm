@@ -56,6 +56,16 @@ int igi_runtime_kind_is_playable(const char *kind)
     return kind != NULL && strcmp(kind, "game") == 0;
 }
 
+int igi_runtime_viewer_frames_for_kind(const char *kind)
+{
+    /* The status message text is laid out by the game's own status screen a
+     * few frames in (fade in, then the text wraps); a 2-frame capture never
+     * shows it. */
+    if (kind != NULL && strcmp(kind, "status") == 0)
+        return 120;
+    return 2;
+}
+
 /* The section keys each kind needs for the runtime to show it: a human model
  * and view, a sound asset, a status message id, the script path, a model and
  * its container, the HUD weapon, or the playable mission level. */
@@ -894,16 +904,94 @@ static int script_human_model(const char *script_text, char *asset,
                               is_script_model_token, asset, asset_size);
 }
 
-/* The message id a StatusMessage task in the script names. */
+/* The ')' that closes the Task_New(...) call at `call_open`, skipping quoted
+ * strings; NULL when the call does not close. */
+static const char *task_call_end(const char *call_open)
+{
+    int depth = 0;
+    int quoted = 0;
+    for (const char *scan = call_open; *scan != '\0'; scan++) {
+        if (quoted) {
+            if (*scan == '\\' && scan[1] != '\0') {
+                scan++;
+                continue;
+            }
+            if (*scan == '"')
+                quoted = 0;
+            continue;
+        }
+        if (*scan == '"') {
+            quoted = 1;
+            continue;
+        }
+        if (*scan == '(') {
+            depth++;
+        } else if (*scan == ')') {
+            depth--;
+            if (depth == 0)
+                return scan;
+        }
+    }
+    return NULL;
+}
+
+/* The first message-id token between `start` and `end` (one Task_New call's
+ * arguments), or 0. */
+static int message_id_between(const char *start, const char *end, char *message,
+                              size_t message_size)
+{
+    const char *cursor = start;
+    while (cursor < end) {
+        const char *open = cursor;
+        while (open < end && *open != '"')
+            open++;
+        if (open + 1 >= end)
+            return 0;
+        const char *close = open + 1;
+        while (close < end && *close != '"')
+            close++;
+        if (close >= end)
+            return 0;
+        size_t length = (size_t)(close - open - 1);
+        if (is_message_id_token(open + 1, length)) {
+            if (message != NULL && message_size > 0) {
+                if (length >= message_size)
+                    length = message_size - 1;
+                memcpy(message, open + 1, length);
+                message[length] = '\0';
+            }
+            return 1;
+        }
+        cursor = close + 1;
+    }
+    return 0;
+}
+
+/* The message id a StatusMessage task in the script names: the id is read
+ * from a Task_New(..., "StatusMessage", ...) call, never from a resource id
+ * that happens to follow the word StatusMessage elsewhere in the file (a
+ * level's Gun tasks name WEAPON_ID_AK47 before the first message task). */
 static int script_message_id(const char *script_text, char *message,
                              size_t message_size)
 {
     if (message != NULL && message_size > 0)
         message[0] = '\0';
-    if (script_text == NULL || strstr(script_text, "\"StatusMessage\"") == NULL)
+    if (script_text == NULL)
         return 0;
-    return quoted_token_after(script_text, "\"StatusMessage\"",
-                              is_message_id_token, message, message_size);
+    const char *cursor = script_text;
+    while ((cursor = strstr(cursor, "Task_New(")) != NULL) {
+        const char *call_open = cursor + strlen("Task_New");
+        const char *call_end = task_call_end(call_open);
+        if (call_end == NULL)
+            return 0;
+        const char *task_type = strstr(call_open, "\"StatusMessage\"");
+        if (task_type != NULL && task_type < call_end &&
+            message_id_between(task_type + strlen("\"StatusMessage\""),
+                               call_end, message, message_size))
+            return 1;
+        cursor = call_end + 1;
+    }
+    return 0;
 }
 
 /* 1 when the relative path runs through a LEVELn folder or is a model pack:
