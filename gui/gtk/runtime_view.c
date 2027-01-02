@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include "igi1vm.h"
+#include "igi1vm_ini.h"
 #include "gtk_document.h"
 
 /* The section kinds the VM Runtime dispatches on.  The Settings dialog
@@ -183,57 +184,19 @@ int igi_runtime_section_activate(const char *ini_path, const char *section)
     return igi_gtk_settings_write_value(ini_path, "runtime", "active", section);
 }
 
-static int directory_exists(const char *path)
-{
-    struct stat status;
-    return path != NULL && path[0] != '\0' && stat(path, &status) == 0 &&
-           S_ISDIR(status.st_mode);
-}
-
 int igi_runtime_game_dir(const char *ini_path, char *directory,
                          size_t directory_size, char *message,
                          size_t message_size)
 {
     if (directory == NULL || directory_size == 0)
         return 0;
-    directory[0] = '\0';
-    const char *environment = getenv("IGI_GAME_PATH");
-    if (environment != NULL && environment[0] != '\0') {
-        if (directory_exists(environment)) {
-            snprintf(directory, directory_size, "%s", environment);
-            return 1;
-        }
-        set_message(message, message_size, "IGI_GAME_PATH is not a directory");
+    char reason[IGI_GTK_MESSAGE_CHARS] = "";
+    if (!igi1vm_settings_resolve_game_path(ini_path, directory, directory_size,
+                                           reason, sizeof reason)) {
+        set_message(message, message_size, reason);
         return 0;
     }
-    if (ini_path != NULL) {
-        IgiGtkIniRow rows[IGI_GTK_INI_MAX_ROWS];
-        int count = igi_gtk_settings_read_rows(ini_path, rows,
-                                               (int)(sizeof(rows) / sizeof(rows[0])));
-        for (int index = 0; index < count; index++) {
-            if (strcmp(rows[index].section, "runtime") == 0 &&
-                strcmp(rows[index].key, "game_path") == 0) {
-                const char *value = rows[index].value;
-                if (strstr(value, "${IGI_GAME_PATH}") == NULL &&
-                    directory_exists(value)) {
-                    snprintf(directory, directory_size, "%s", value);
-                    return 1;
-                }
-            }
-        }
-    }
-    const char *home = getenv("HOME");
-    if (home != NULL && home[0] != '\0') {
-        char fallback[IGI_GTK_PATH_CHARS];
-        snprintf(fallback, sizeof(fallback), "%s/Downloads/IGI", home);
-        if (directory_exists(fallback)) {
-            snprintf(directory, directory_size, "%s", fallback);
-            return 1;
-        }
-    }
-    set_message(message, message_size,
-                "No game folder: set IGI_GAME_PATH or [runtime] game_path");
-    return 0;
+    return 1;
 }
 
 int igi_runtime_make_shadow(char *directory, size_t directory_size)

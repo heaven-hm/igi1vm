@@ -1476,6 +1476,11 @@ static int runtime_screen_start(IgiGtkWindow *self)
         runtime_screen_status(self, "runtime: no game folder");
         return 1;
     }
+    {
+        char line[IGI_GTK_PATH_CHARS + 32];
+        snprintf(line, sizeof(line), "runtime: game path %s", game_dir);
+        log_message(self, line);
+    }
     if (!igi_runtime_make_shadow(self->runtime_shadow_dir,
                                  sizeof(self->runtime_shadow_dir))) {
         self->runtime_shadow_dir[0] = '\0';
@@ -2787,6 +2792,8 @@ int igi_gtk_window_save_screenshot(IgiGtkWindow *window, const char *path)
     if (window == NULL || path == NULL)
         return 0;
     GtkWidget *widget = GTK_WIDGET(window->window);
+    if (window->settings_window != NULL)
+        widget = GTK_WIDGET(window->settings_window);
     int width = gtk_widget_get_width(widget);
     int height = gtk_widget_get_height(widget);
     if (width <= 0 || height <= 0)
