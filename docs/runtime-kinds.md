@@ -235,6 +235,32 @@ camera sits at the mission's player start. Log: `viewer: level loaded`.
 is the one the script VM runs; with `--shadow`, the edited `OBJECTS.QVM` in the
 shadow directory is the copy that places the objects.
 
+## vehicle — a level's placed vehicle, drawn with its own script values
+
+| ini key | meaning |
+| --- | --- |
+| `kind = vehicle` | (`object` is an alias) |
+| `level` | the mission whose `OBJECTS` script is run (default 1) |
+| `asset` | the placement's task id in `OBJECTS.QVM`; left out, the first placed vehicle is taken |
+| `script` | the mission's `OBJECTS` script image; left out, the mission's own `OBJECTS.QVM` |
+
+**What appears:** the vehicle the mission's `OBJECTS` script places — a
+`Car`, `Heli`, `Plane` or `Train` task — loaded and drawn by the game's own
+object code, with its definition (the one the level's vehicle script in
+`physicsobj/` registers through `PhysicsObjLoad`) read back and logged. The
+camera frames the vehicle from its bound radius. Log:
+
+```
+viewer-vehicle: task 1099 type 'Car' name 'Car_1099' model '622_01_1' position (...)
+viewer-vehicle: vehicle definition '<TRUCK>' ('<TRUCKDESC>') for '622_01_1': type 245, mass 3000.0, size 2.20 7.80 3.00
+```
+
+**Limits:** no driving, no mission flow, no HUD, no player. An edited
+`OBJECTS.QVM` placement (its model key, id, name or position) changes what is
+drawn and logged; an edited vehicle script (`physicsobj/CARS/<name>/CAR.QVM`)
+changes the definition the log reports, and the wheels and other parts it
+names.
+
 ## weapon — the player's weapon held in the player's hands
 
 | ini key | meaning |

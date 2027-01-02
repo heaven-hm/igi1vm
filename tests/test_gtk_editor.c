@@ -456,13 +456,17 @@ int main(int argc, char **argv)
     CHECK(igi_script_type_for_path("/games/IGI/MISSIONS/location0/LEVEL12/MISSION.QVM") == 6 &&
               strcmp(igi_script_type_at(6)->kind, "level") == 0,
           "a level mission script is auto-detected as Map/Level (level view)");
+    CHECK(igi_script_type_for_path(
+              "/games/IGI/MISSIONS/location0/LEVEL1/physicsobj/CARS/cutscene_truck/CAR.QVM") == 10 &&
+              strcmp(igi_script_type_at(10)->kind, "vehicle") == 0,
+          "a vehicle script is auto-detected as Vehicle");
     CHECK(igi_script_type_for_path("/games/IGI/humanplayer/humanplayer.qvm") == 4,
           "a human script is auto-detected as Human");
     CHECK(igi_script_type_for_path("/games/IGI/COMMON/AI/SETTINGS.QVM") == 2,
           "an AI script is auto-detected as AI");
     CHECK(igi_script_type_for_path("/tmp/unknown.qvm") == igi_script_type_count() - 1,
           "an unknown script falls back to Script/misc");
-    CHECK(igi_script_kind_count() == 8 &&
+    CHECK(igi_script_kind_count() == 9 &&
               igi_script_kind_at(igi_script_kind_count() - 1) != NULL,
           "the Settings kind list carries the section kinds");
     CHECK(igi_script_type_for_kind("status") >= 0 &&
@@ -682,6 +686,7 @@ int main(int argc, char **argv)
               igi_runtime_kind_find("hud") != NULL,
           "an unknown kind is not in the catalog");
     CHECK(igi_runtime_kind_find("level") != NULL &&
+              igi_runtime_kind_find("vehicle") != NULL &&
               igi_runtime_kind_find("config") == NULL,
           "the catalog lists the level kind and no kind the runtime would only present as its model default");
     CHECK(igi_runtime_kind_is_playable("game") == 1 &&
@@ -929,6 +934,22 @@ int main(int argc, char **argv)
                                               run_value, sizeof(run_value)) == 1 &&
                   run_value[0] == '\0',
               "a level script runs itself and leaves the model default cleared");
+
+        /* a vehicle script names its level and runs the level's OBJECTS script */
+        CHECK(igi_runtime_section_prepare_identity(
+                  identity_ini, "viewer", "vehicle",
+                  "MISSIONS/location0/LEVEL2/physicsobj/CARS/cutscene_truck/CAR.QVM",
+                  "/games/IGI/MISSIONS/location0/LEVEL2/physicsobj/CARS/cutscene_truck/CAR.QVM",
+                  "DefinePhysicsObjType(1, \"CAR\", 0, 3000.0);\n", identity_summary,
+                  sizeof(identity_summary)) == 1 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "level",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value, "2") == 0 &&
+                  igi_gtk_settings_read_value(identity_ini, "viewer", "script",
+                                              run_value, sizeof(run_value)) == 1 &&
+                  strcmp(run_value,
+                         "LOCAL:MISSIONS/location0/LEVEL2/OBJECTS.QVM") == 0,
+              "a vehicle script selects its level and runs the level's OBJECTS script");
 
         /* a human script selects the human view with the skeleton and view */
         const char *human_text =

@@ -31,7 +31,7 @@ RUNTIME_ALLOWED_KEYS = {"mode", "game_path"}
 SCRIPT_ALLOWED_KEYS = {"mode", "script", "description"}
 RUNTIME_KINDS = {
     "model", "human", "player", "hud", "sound", "script", "level", "status",
-    "message", "game", "config",
+    "message", "game", "config", "vehicle",
 }
 
 DEMO_TOKENS = [
