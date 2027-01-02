@@ -87,9 +87,11 @@ struct IgiGtkWindow {
     char screen_log_path[IGI_GTK_PATH_CHARS];
     char runtime_program[IGI_GTK_PATH_CHARS];
     char runtime_shadow_dir[IGI_GTK_PATH_CHARS];
+    char runtime_load_folder[IGI_GTK_PATH_CHARS];
     char runtime_section[64];
     char runtime_summary[384];
     char runtime_status[256];
+    int runtime_safe_mode;
     int runtime_active;
     int runtime_refresh;
     int runtime_error;
@@ -279,6 +281,7 @@ static void runtime_screen_pause(IgiGtkWindow *self);
 static void runtime_screen_resume(IgiGtkWindow *self);
 static void runtime_screen_status(IgiGtkWindow *self, const char *status);
 static void runtime_screen_kill_child(IgiGtkWindow *self);
+static void runtime_remove_shadow(IgiGtkWindow *self);
 static void runtime_screen_spawn(IgiGtkWindow *self);
 static gboolean runtime_poll_tick(gpointer user_data);
 
@@ -1181,6 +1184,7 @@ static void runtime_screen_status(IgiGtkWindow *self, const char *status)
 
 static void runtime_screen_kill_child(IgiGtkWindow *self)
 {
+    runtime_remove_shadow(self);
     if (self->runtime_poll_timer != 0) {
         g_source_remove(self->runtime_poll_timer);
         self->runtime_poll_timer = 0;
@@ -1201,6 +1205,39 @@ static void runtime_screen_kill_child(IgiGtkWindow *self)
         }
         self->runtime_pid = 0;
     }
+}
+
+/* The Safe Mode line names the folder the run loads from: keep it in the VM
+ * strip so the run shows whether it was Safe Mode and what folder it read. */
+static void runtime_note_load_folder(IgiGtkWindow *self, const char *line)
+{
+    const char *folder = strstr(line, "loading from ");
+    if (folder == NULL)
+        return;
+    folder += strlen("loading from ");
+    size_t length = strcspn(folder, " (");
+    if (length >= sizeof(self->runtime_load_folder))
+        length = sizeof(self->runtime_load_folder) - 1;
+    memcpy(self->runtime_load_folder, folder, length);
+    self->runtime_load_folder[length] = '\0';
+    if (!self->runtime_active)
+        return;
+    char status[512];
+    snprintf(status, sizeof(status),
+             "VM: RUNNING   runtime: %s   %s   Safe Mode: %s   loading from %s",
+             strcmp(self->runtime_mode, "console") == 0 ? "Console" : "Game",
+             self->runtime_summary, self->runtime_safe_mode ? "on" : "off",
+             self->runtime_load_folder);
+    runtime_screen_status(self, status);
+}
+
+/* Remove the staged copy of the changed files once the run has ended. */
+static void runtime_remove_shadow(IgiGtkWindow *self)
+{
+    if (self->runtime_shadow_dir[0] == '\0')
+        return;
+    igi_runtime_remove_shadow(self->runtime_shadow_dir);
+    self->runtime_shadow_dir[0] = '\0';
 }
 
 /* Stream the viewer's log into OUTPUT as it runs: each complete line is read
@@ -1239,9 +1276,12 @@ static int runtime_stream_log(IgiGtkWindow *self)
                               strncmp(line, "shadow", 6) == 0 ||
                               strncmp(line, "script", 6) == 0 ||
                               strncmp(line, "capture", 7) == 0 ||
-                              strncmp(line, "hud", 3) == 0;
+                              strncmp(line, "hud", 3) == 0 ||
+                              strncmp(line, "safe-mode", 9) == 0;
             if (!is_error && (line[0] == '[' || !informative))
                 continue;
+            if (strncmp(line, "safe-mode:", 10) == 0)
+                runtime_note_load_folder(self, line);
             char message[IGI_GTK_MESSAGE_CHARS + 32];
             snprintf(message, sizeof(message), "runtime: %s", line);
             if (is_error) {
@@ -1404,6 +1444,7 @@ static gboolean runtime_poll_tick(gpointer user_data)
     if (had_error || !exit_ok) {
         self->runtime_error = 1;
         self->runtime_refresh = 0;
+        runtime_remove_shadow(self);
         runtime_screen_status(self, "VM: ERROR   runtime failed - see OUTPUT");
         self->runtime_poll_timer = 0;
         return G_SOURCE_REMOVE;
@@ -1412,6 +1453,7 @@ static gboolean runtime_poll_tick(gpointer user_data)
         /* The game's own loop ended: the person closed the game window. */
         self->runtime_active = 0;
         self->runtime_refresh = 0;
+        runtime_remove_shadow(self);
         runtime_screen_status(self, "VM: STOPPED   playable game closed");
         self->runtime_poll_timer = 0;
         return G_SOURCE_REMOVE;
@@ -1424,6 +1466,7 @@ static gboolean runtime_poll_tick(gpointer user_data)
         runtime_screen_spawn(self);
         return G_SOURCE_CONTINUE;
     }
+    runtime_remove_shadow(self);
     runtime_screen_status(self, strcmp(self->runtime_mode, "console") == 0
                                     ? "runtime: Console run finished"
                                     : "runtime: screen shown");
@@ -1476,8 +1519,17 @@ static int runtime_screen_start(IgiGtkWindow *self)
         runtime_screen_status(self, "runtime: no game folder");
         return 1;
     }
-    if (!igi_runtime_make_shadow(self->runtime_shadow_dir,
-                                 sizeof(self->runtime_shadow_dir))) {
+    /* Safe Mode: on, the changed file is staged into a temporary run folder the
+     * VM Runtime loads from (the game folder is never written); off, the run
+     * loads the game folder directly. */
+    self->runtime_safe_mode = igi_runtime_safe_mode(ini_path);
+    self->runtime_load_folder[0] = '\0';
+    if (self->runtime_safe_mode) {
+        if (!igi_runtime_make_shadow(self->runtime_shadow_dir,
+                                     sizeof(self->runtime_shadow_dir))) {
+            self->runtime_shadow_dir[0] = '\0';
+        }
+    } else {
         self->runtime_shadow_dir[0] = '\0';
     }
     char relative[IGI_GTK_PATH_CHARS] = "";
@@ -1489,10 +1541,13 @@ static int runtime_screen_start(IgiGtkWindow *self)
             log_level(self, IGI_OUTPUT_WARN, message);
         } else {
             char line[IGI_GTK_MESSAGE_CHARS];
-            snprintf(line, sizeof(line), "runtime: shadowed %s with the compiled image",
-                     relative);
+            snprintf(line, sizeof(line),
+                     "runtime: Safe Mode on: staged %s in %s for the temporary run folder",
+                     relative, self->runtime_shadow_dir);
             log_message(self, line);
         }
+    } else if (!self->runtime_safe_mode) {
+        log_message(self, "runtime: Safe Mode off: the run loads the game folder directly");
     }
 
     /* The run's section comes from the compiled script, never from an ini
@@ -1555,8 +1610,9 @@ static int runtime_screen_start(IgiGtkWindow *self)
     self->runtime_pid = 0;
     {
         char status[512];
-        snprintf(status, sizeof(status), "VM: RUNNING   runtime: %s   %s",
-                 console_mode ? "Console" : "Game", self->runtime_summary);
+        snprintf(status, sizeof(status), "VM: RUNNING   runtime: %s   %s   Safe Mode: %s",
+                 console_mode ? "Console" : "Game", self->runtime_summary,
+                 self->runtime_safe_mode ? "on" : "off");
         runtime_screen_status(self, status);
     }
     runtime_screen_spawn(self);
@@ -1570,6 +1626,7 @@ static void runtime_screen_stop(IgiGtkWindow *self)
     self->runtime_refresh = 0;
     self->runtime_error = 0;
     self->runtime_summary[0] = '\0';
+    self->runtime_load_folder[0] = '\0';
     if (self->runtime_status[0] == '\0' ||
         strncmp(self->runtime_status, "VM: ERROR", 9) == 0)
         runtime_screen_status(self, "");

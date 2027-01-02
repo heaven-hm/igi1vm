@@ -52,7 +52,12 @@ static void print_usage(FILE *stream)
         "  igi1vm start runtime-cli <name> [...]   run the viewer's section\n"
         "  igi1vm ps | stop | restart | pause | resume <mode> <name>\n"
         "  igi1vm runtime list                     list the viewer sections\n"
-        "  igi1vm --viewer <name> [--frames N]     run the viewer in this process\n");
+        "  igi1vm --viewer <name> [--frames N]     run the viewer in this process\n"
+        "\n"
+        "Safe Mode ([runtime] safe_mode, on by default):\n"
+        "  --safe-mode             copy the changed files into a temporary run folder\n"
+        "                          and load from there; the game folder is never written\n"
+        "  --no-safe-mode          load the game folder directly\n");
 }
 
 static int report_status(igi1vm_status status, const char *error)

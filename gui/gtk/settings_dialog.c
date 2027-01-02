@@ -24,7 +24,9 @@ typedef struct IgiSettingsState {
     GtkWidget *grid;
     GtkWidget *kinds_grid;
     GtkWidget *path_label;
+    GtkWidget *safe_mode_toggle;
     GtkWidget *status_label;
+    int safe_mode_updating;
     IgiSettingsEntry entries[IGI_GTK_INI_MAX_ROWS];
     int entry_count;
     char path[IGI_GTK_PATH_CHARS];
@@ -37,6 +39,34 @@ typedef struct IgiKindButton {
 } IgiKindButton;
 
 static void settings_load_rows(IgiSettingsState *state);
+
+/* Safe Mode: on, changed files are copied into a temporary run folder the VM
+ * Runtime loads from; off, a run loads the game folder directly. */
+static void on_safe_mode_toggled(GtkCheckButton *button, gpointer user_data)
+{
+    IgiSettingsState *state = (IgiSettingsState *)user_data;
+    if (state->safe_mode_updating)
+        return;
+    int enabled = gtk_check_button_get_active(button) ? 1 : 0;
+    if (!igi_runtime_set_safe_mode(state->path, enabled)) {
+        gtk_label_set_text(GTK_LABEL(state->status_label),
+                           "Cannot write igi1vm.ini");
+        return;
+    }
+    gtk_label_set_text(GTK_LABEL(state->status_label),
+                       enabled ? "Safe Mode on: runs load from a temporary run folder"
+                               : "Safe Mode off: runs load the game folder directly");
+}
+
+static void settings_load_safe_mode(IgiSettingsState *state)
+{
+    if (state->safe_mode_toggle == NULL)
+        return;
+    state->safe_mode_updating = 1;
+    gtk_check_button_set_active(GTK_CHECK_BUTTON(state->safe_mode_toggle),
+                                igi_runtime_safe_mode(state->path) ? TRUE : FALSE);
+    state->safe_mode_updating = 0;
+}
 
 static void settings_clear_grid(IgiSettingsState *state)
 {
@@ -236,6 +266,7 @@ static void settings_load_rows(IgiSettingsState *state)
     settings_clear_grid(state);
     igi_gtk_settings_path(state->path, sizeof(state->path));
     gtk_label_set_text(GTK_LABEL(state->path_label), state->path);
+    settings_load_safe_mode(state);
 
     IgiGtkIniRow rows[IGI_GTK_INI_MAX_ROWS];
     int count = igi_gtk_settings_read_rows(state->path, rows, IGI_GTK_INI_MAX_ROWS);
@@ -399,6 +430,23 @@ GtkWindow *igi_settings_dialog_new(GtkWindow *parent)
     gtk_widget_add_css_class(state->path_label, "igi-small");
     gtk_widget_add_css_class(state->path_label, "igi-dim");
     gtk_box_append(GTK_BOX(root), state->path_label);
+
+    GtkWidget *safe_mode_box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    state->safe_mode_toggle = gtk_check_button_new_with_label("Safe Mode");
+    gtk_widget_set_tooltip_text(state->safe_mode_toggle,
+                                "Copy the changed files into a temporary run folder; "
+                                "the game folder is never written");
+    g_signal_connect(state->safe_mode_toggle, "toggled",
+                     G_CALLBACK(on_safe_mode_toggled), state);
+    gtk_box_append(GTK_BOX(safe_mode_box), state->safe_mode_toggle);
+    GtkWidget *safe_mode_hint =
+        gtk_label_new("Runs load the changed files from a temporary folder; off, the game folder directly");
+    gtk_label_set_xalign(GTK_LABEL(safe_mode_hint), 0.0f);
+    gtk_widget_add_css_class(safe_mode_hint, "igi-small");
+    gtk_widget_add_css_class(safe_mode_hint, "igi-dim");
+    gtk_widget_set_hexpand(safe_mode_hint, TRUE);
+    gtk_box_append(GTK_BOX(safe_mode_box), safe_mode_hint);
+    gtk_box_append(GTK_BOX(root), safe_mode_box);
 
     GtkWidget *scroller = gtk_scrolled_window_new();
     gtk_widget_set_vexpand(scroller, TRUE);
