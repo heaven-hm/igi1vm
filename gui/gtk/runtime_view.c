@@ -11,6 +11,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "igi1vm.h"
 #include "gtk_document.h"
 
 /* The section kinds the Game Runtime dispatches on.  The Settings dialog
@@ -298,4 +299,53 @@ int igi_runtime_prepare_shadow(const char *game_dir, const char *origin_path,
         return 0;
     }
     return 1;
+}
+
+/* Write the run's viewer section from the compiled image: its kind, the
+ * game-relative path of the compiled image (as a LOCAL: script the runtime
+ * loads through the shadow directory) and the weapon the image's
+ * DefineWeaponType call declares, resolved through the game's own image
+ * reader.  A previous run's script and weapon are cleared when the image
+ * declares none, so no earlier section value decides the run.
+ *
+ * A `hud` run names no script: the HUD's WeaponType_LoadAll loads the weapon
+ * definitions itself (the shadowed compiled image is the one it reads), and a
+ * viewer script run sets the QVM-only flag, which would make that load fail.
+ * Returns 1 and writes the weapon id into `weapon` when the image declares
+ * one. */
+int igi_runtime_section_prepare_run(const char *ini_path, const char *section,
+                                    const char *kind, const char *relative_script,
+                                    const char *compiled_image, char *weapon,
+                                    size_t weapon_size)
+{
+    if (weapon != NULL && weapon_size > 0)
+        weapon[0] = '\0';
+    if (ini_path == NULL || section == NULL || section[0] == '\0')
+        return 0;
+    if (kind != NULL && kind[0] != '\0' &&
+        !igi_runtime_section_switch(ini_path, section, kind))
+        return 0;
+    int hud_kind = kind != NULL && strcmp(kind, "hud") == 0;
+    char script_value[IGI_GTK_PATH_CHARS + 16];
+    if (!hud_kind && relative_script != NULL && relative_script[0] != '\0')
+        snprintf(script_value, sizeof(script_value), "LOCAL:%s", relative_script);
+    else
+        script_value[0] = '\0';
+    if (!igi_gtk_settings_write_value(ini_path, section, "script", script_value))
+        return 0;
+    int has_weapon = 0;
+    if (compiled_image != NULL && compiled_image[0] != '\0') {
+        igi1vm_weapon_info info;
+        char weapon_message[128] = "";
+        if (igi1vm_resolve_weapon_id(compiled_image, &info, weapon_message,
+                                     sizeof(weapon_message)) == IGI1VM_OK) {
+            has_weapon = 1;
+            if (weapon != NULL && weapon_size > 0)
+                snprintf(weapon, weapon_size, "%d", (int)info.id);
+        }
+    }
+    if (!igi_gtk_settings_write_value(ini_path, section, "weapon",
+                                      has_weapon ? weapon : ""))
+        return 0;
+    return has_weapon ? 1 : 0;
 }

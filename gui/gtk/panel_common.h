@@ -8,7 +8,7 @@
 #include <gtk/gtk.h>
 
 /* Install the panel CSS on the default display.  Safe to call more than
- * once; the app (or the demo) calls it once before creating panels. */
+ * once; the application calls it once before creating panels. */
 void igi_panels_install_css(void);
 
 /* A panel header: an uppercase title on the left, room for trailing controls

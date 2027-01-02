@@ -165,8 +165,10 @@ to C callers as `igi1vm_decompile_qsc` and `igi1vm_compile_qsc` in
 The same binary runs the Game Runtime viewer — a visual runtime that shows the
 one thing a section names (a model, a sound or a status message) in the game's
 own renderer; a viewer section never boots a level or starts a mission. The
-sections live in the same `igi1vm.ini`: a block with a `kind`, an `asset` and
-its render grid, with `[runtime] active` naming the default.
+sections live in the same `igi1vm.ini`: a block with a `kind`; the target
+(asset, weapon, script) comes from the run or from the game's own definitions,
+never from a section default. The GUI builds the `[viewer]` section from the
+compiled script; a CLI run names the section it runs.
 
 A section with `kind = game` is the **playable mode**: the real game on the
 section's `level`, with its own 30 FPS loop, input and HUD, and a shadow folder
@@ -192,9 +194,8 @@ igi1vm runtime list
 igi1vm --viewer model --frames 30 --capture shot.png --game-dir ~/Downloads/IGI
 ```
 
-The shipped `[model]` section shows the mission control room's `mapcomputer`
-model (`asset = mapcomputer`, `model_dir = LOCAL:MISSIONS/location0/COMMON/`,
-`model_file = location0`, `width = 1280`, `height = 960`).
+The shipped viewer sections carry only their `kind` (and a description); the
+game's own definitions supply the model, weapon and HUD values at run time.
 
 <a id="sandbox"></a>
 
@@ -335,12 +336,12 @@ strip with its keyboard shortcut.
   the session runs, with **Open larger**). The runtime reads the compiled image
   through a **script shadow directory** (`--shadow`, #522): the edited QVM is
   staged at the same relative path under the game folder, so the runtime runs
-  the edited script instead of the game install's stale copy. A `kind = hud`
-  viewer section draws the game's HUD from the weapon definitions the runtime
-  loads; starting the VM from an opened weapon definition script writes the
-  weapon id its `DefineWeaponType(...)` call declares into the `[viewer]`
-  section's `weapon` key, so the HUD shows the Desert Eagle, the AK47 or
-  whichever weapon is open rather than the one configured before. A
+  the edited script instead of the game install's stale copy. The run's
+  `[viewer]` section is built from that compiled script — its `kind`, its
+  `script` and, for a weapon script, the `weapon` its compiled image's
+  `DefineWeaponType(...)` call declares — so a `kind = hud` run draws the HUD
+  for the weapon that is open (never an ini default) and an edited clip size
+  shows. The VM strip names the section and weapon it is running. A
   `kind = model` section draws the named model with the free camera.
 * **Errors stay visible** — a script compile error (bad syntax, bad opcode,
   broken config) stops the start with `runtime: ...` in the red OUTPUT line and
@@ -357,12 +358,17 @@ strip with its keyboard shortcut.
 * **CLI equivalent** — the same chain without the window:
 
 ```sh
-./build/igi1vm --qsc weapons/AK47/WEAPON.QVM -o ak47.qsc
-# edit ak47.qsc (for example clip size 30 -> 45)
-./build/igi1vm compile ak47.qsc -o shadow/WEAPONS/AK47/WEAPON.QVM
-./build/igi1vm --viewer hud --ini igi1vm.ini --game-dir ~/Downloads/IGI \
-    --shadow shadow --frames 3 --capture hud.png --logs
-# -> viewer-hud: ... weapon 5 'AK47' clip 45 ammo 45 ... ; hud.png shows 45/120
+./build/igi1vm --qsc WEAPONS/DESERTEAGLE/WEAPON.QVM -o deagle.qsc
+# edit deagle.qsc (for example the clip size)
+./build/igi1vm compile deagle.qsc -o shadow/WEAPONS/DESERTEAGLE/WEAPON.QVM
+cat > hud.ini <<'EOF'
+[hud]
+kind = hud
+weapon = 3          ; the weapon id the edited script defines
+EOF
+./build/igi1vm --viewer hud --ini hud.ini --game-dir ~/Downloads/IGI \
+    --shadow shadow --capture hud.png --logs
+# -> viewer-hud: ... weapon 3 'DEagle' clip ... ammo ... ; hud.png shows that weapon
 ```
 
 
